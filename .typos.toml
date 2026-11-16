@@ -21,4 +21,4 @@ HSA = "HSA"
 PNGs = "PNGs"
 
 [files]
-extend-exclude = ["Cargo.lock"]
+extend-exclude = ["Cargo.lock", "third_party"]
