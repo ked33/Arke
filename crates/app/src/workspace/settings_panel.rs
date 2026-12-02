@@ -2341,25 +2341,6 @@ fn about_star() -> AnyElement {
         .into_any_element()
 }
 
-fn about_link(
-    id: &'static str,
-    label: Cow<'static, str>,
-    on_click: impl Fn(&mut App) + 'static,
-) -> AnyElement {
-    let name = label.to_string();
-    div()
-        .id(id)
-        .debug_selector(move || id.to_owned())
-        .a11y(gpui::Role::Link, name)
-        .key_stop()
-        .cursor_pointer()
-        .text_color(theme::signal())
-        .hover(Styled::underline)
-        .child(label.into_owned())
-        .on_click(move |_, _, cx| on_click(cx))
-        .into_any_element()
-}
-
 /// Groups a page's items by `groups` (item indices per group, in order). Unlisted items are dropped;
 /// a bad index is caught by a debug assertion.
 fn regroup(
