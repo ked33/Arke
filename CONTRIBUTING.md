@@ -130,4 +130,8 @@ read-only token; only the final job, which uploads what was built, can write to 
 x64 and `arke-<version>-arm64.exe`, each with a `.sha256` used by the updater and release notes).
 ARM64 needs the MSVC ARM64 build tools; `--arch x64` builds only x64. `cargo xtask publish <channel>` uploads to the repo in
 `release.toml` and needs `GITHUB_TOKEN`; with `--prebuilt` it uploads what is already in `dist/`
-instead of building.
+instead of building. Each published file has a `.sha256` and a minisign `.minisig` (signed with
+`MINISIGN_SECRET_KEY`; the public key is in `crates/app/src/update_sig.rs`), and a stable release's
+copies under names without the version (`arke.exe`, `arke-arm64.exe`, `arke-setup.exe`,
+`arke-arm64-setup.exe`, the README's download links) have their own `.sha256` and `.minisig`, so a
+download through those links can be verified too (`minisign -Vm arke.exe -P <public key>`).
