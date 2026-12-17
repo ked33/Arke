@@ -48,7 +48,7 @@ secur32 = "secur32"
 WNET_OPEN_ENUM_USAGE = "WNET_OPEN_ENUM_USAGE"
 
 [files]
-# The README translations are prose in other languages.
+# The README and CONTRIBUTING translations are prose in other languages.
 extend-exclude = [
   "Cargo.lock",
   # Pinyin readings of Chinese characters (#217), not English words
@@ -62,4 +62,11 @@ extend-exclude = [
   "README.ru.md",
   "README.fr.md",
   "README.ko.md",
+  "CONTRIBUTING.ja.md",
+  "CONTRIBUTING.de.md",
+  "CONTRIBUTING.es.md",
+  "CONTRIBUTING.pt-BR.md",
+  "CONTRIBUTING.ru.md",
+  "CONTRIBUTING.fr.md",
+  "CONTRIBUTING.ko.md",
 ]
