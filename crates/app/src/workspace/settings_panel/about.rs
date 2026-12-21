@@ -7,7 +7,7 @@ use std::borrow::Cow;
 use gpui::{AnyElement, ClickEvent, Context, Entity, Focusable as _, Window, div, prelude::*};
 use rust_i18n::t;
 
-use super::rows::{card, icon_col, set, sub_row_with, switch, text_button};
+use super::rows::{card, icon_col, readable, set, sub_row_with, switch, text_button};
 use super::{Page, SettingsEvent, SettingsPanel};
 use crate::assets::Icon;
 use crate::text_input::{InputEvent, TextInput};
@@ -171,24 +171,24 @@ fn about_header() -> AnyElement {
                     div()
                         .text_size(theme::fs_20())
                         .font_weight(theme::FW_STRONG)
-                        .child("Arke"),
+                        .child(readable("Arke")),
                 )
                 .child(
                     div()
                         .text_size(theme::fs_13())
-                        .child(t!(TAGLINE).into_owned()),
+                        .child(readable(t!(TAGLINE).into_owned())),
                 )
                 .child(
                     div()
                         .text_size(theme::fs_13())
                         .text_color(theme::text_muted())
-                        .child(
+                        .child(readable(
                             t!(
                                 "settings.version_line",
                                 version = crate::build_info::describe()
                             )
                             .into_owned(),
-                        ),
+                        )),
                 )
                 .child(about_star()),
         )
