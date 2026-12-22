@@ -120,6 +120,7 @@ impl Workspace {
         let look = theme::look();
         if look != self.look_seen {
             self.look_seen = look;
+            crate::window_place::follow_scale(window, cx);
             window.refresh();
         }
     }
