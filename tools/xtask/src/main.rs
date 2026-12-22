@@ -1493,7 +1493,7 @@ fn main() -> ExitCode {
         Some("sign-check") => cmd_sign_check(),
         Some("gpui-patches") => gpui_patches::run(&root(), rest),
         _ => Err(anyhow!(
-            "usage: cargo xtask <change|status|version|release-version|i18n|licenses|build|publish|sign-check|gpui-patches> ..."
+            "usage: cargo xtask <change|status|version|release-version|i18n|build|publish|sign-check|gpui-patches> ..."
         )),
     };
     match result {
