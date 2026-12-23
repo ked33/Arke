@@ -446,6 +446,7 @@ enum State {
 }
 
 /// What FEAT said.
+#[expect(clippy::struct_excessive_bools, reason = "one for each command")]
 #[derive(Clone, Copy, Default)]
 struct Features {
     /// MLST and MLSD.
