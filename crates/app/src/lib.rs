@@ -110,6 +110,7 @@ mod home;
 #[cfg(windows)]
 mod host_pipe;
 mod instance;
+mod json_store;
 mod key_reorder;
 mod known_places;
 mod layout;
