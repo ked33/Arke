@@ -160,6 +160,7 @@ mod views;
 #[cfg(windows)]
 mod virtual_drop;
 mod whats_new;
+mod whats_new_steps;
 mod windows;
 mod workspace_foot;
 mod workspaces_more;
