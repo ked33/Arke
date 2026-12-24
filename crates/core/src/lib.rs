@@ -147,6 +147,7 @@ pub mod selection;
 pub mod service;
 pub mod site;
 pub mod sort;
+pub mod tags;
 pub mod takeover;
 pub mod thumb_cache;
 pub mod thumbs;
@@ -157,6 +158,7 @@ pub mod tree;
 mod tree_watch;
 pub mod typeahead;
 pub mod url_shortcut;
+pub mod vcs;
 pub mod verify;
 pub mod watches;
 #[cfg(windows)]

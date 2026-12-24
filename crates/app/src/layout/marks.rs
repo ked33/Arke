@@ -22,11 +22,15 @@ pub(crate) enum Mark {
     /// Forward, Refresh and the pen, a sidebar section's heading (Home's and the Shelf's rows,
     /// the tabs' heading).
     Item(Item),
+    /// A drive or folder under This PC or Network, by its [`place_key`].
+    Place(u64),
     /// The sidebar's top row: a place of the navigation group.
     SidebarTop,
     /// The sidebar's places, under the headings too: the sidebar region reaches past its last
     /// heading to the rows under it.
     SidebarPlaces,
+    /// The sidebar's bottom row: a place of the Shelf and the Recycle Bin.
+    SidebarFoot,
     /// The active pane's bar: a place of the navigation group.
     PaneBar,
     /// The other pane's bar, in a split tab: the editor draws the same bar there, following.
@@ -35,6 +39,14 @@ pub(crate) enum Mark {
     Tile(Item),
     /// The editor's dock, under the window's content.
     Dock,
+}
+
+/// What the place at `path` goes by in the editor, wherever it moves.
+pub(crate) fn place_key(path: &std::path::Path) -> u64 {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut hasher = std::hash::DefaultHasher::new();
+    path.hash(&mut hasher);
+    hasher.finish()
 }
 
 /// The bounds noted in one window.

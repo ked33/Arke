@@ -19,6 +19,7 @@ fn restores_last_session_tabs(cx: &mut TestAppContext) {
     });
     let session = Session {
         workspace: None,
+        split: None,
         tabs: vec![
             SessionTab {
                 panes: vec![PathBuf::from(r"C:\t")],
@@ -30,6 +31,7 @@ fn restores_last_session_tabs(cx: &mut TestAppContext) {
                 home: false,
                 page: None,
                 expanded: Vec::new(),
+                searches: Vec::new(),
                 other: serde_json::Map::new(),
             },
             SessionTab {
@@ -42,6 +44,7 @@ fn restores_last_session_tabs(cx: &mut TestAppContext) {
                 home: false,
                 page: None,
                 expanded: Vec::new(),
+                searches: Vec::new(),
                 other: serde_json::Map::new(),
             },
         ],
@@ -110,6 +113,7 @@ fn restores_home_from_the_last_session(cx: &mut TestAppContext) {
     });
     let session = Session {
         workspace: None,
+        split: None,
         tabs: vec![SessionTab {
             panes: vec![PathBuf::from(r"C:\t")],
             active_pane: 0,
@@ -120,6 +124,7 @@ fn restores_home_from_the_last_session(cx: &mut TestAppContext) {
             home: true,
             page: None,
             expanded: Vec::new(),
+            searches: Vec::new(),
             other: serde_json::Map::new(),
         }],
         active: 0,
@@ -193,6 +198,7 @@ fn the_cold_start_is_timed_on_the_tab_shown(cx: &mut TestAppContext) {
     fs.insert_many(r"C:\b", 4);
     let session = crate::settings::Session {
         workspace: None,
+        split: None,
         tabs: vec![saved_tab(r"C:\a", false), saved_tab(r"C:\b", false)],
         active: 1,
         other: serde_json::Map::new(),
@@ -222,6 +228,7 @@ fn a_folder_under_home_is_not_a_cold_start(cx: &mut TestAppContext) {
     fs.insert_many(r"C:\a", 3);
     let session = crate::settings::Session {
         workspace: None,
+        split: None,
         tabs: vec![saved_tab(r"C:\a", true)],
         active: 0,
         other: serde_json::Map::new(),
@@ -244,6 +251,7 @@ fn a_later_folder_is_not_the_cold_starts_listing(cx: &mut TestAppContext) {
     fs.hang(r"C:\a");
     let session = crate::settings::Session {
         workspace: None,
+        split: None,
         tabs: vec![saved_tab(r"C:\a", false)],
         active: 0,
         other: serde_json::Map::new(),
@@ -275,6 +283,7 @@ fn a_window_opened_on_request_is_timed_from_the_request(cx: &mut TestAppContext)
     fs.insert_many(r"C:\a", 3);
     let session = crate::settings::Session {
         workspace: None,
+        split: None,
         tabs: vec![saved_tab(r"C:\a", false)],
         active: 0,
         other: serde_json::Map::new(),

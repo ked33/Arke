@@ -58,6 +58,17 @@ fn is_absent(owner: &str) -> bool {
     ABSENT.lock().contains(owner)
 }
 
+/// The pinned commands whose program the last check found gone from this PC.
+pub(super) fn absent_pins(settings: &crate::settings::Settings) -> Vec<String> {
+    (settings.menu_pinned.iter())
+        .filter(|key| {
+            let owner = settings.menu_pin_owners.get(*key);
+            owner.is_some_and(|owner| is_absent(owner))
+        })
+        .cloned()
+        .collect()
+}
+
 /// Forgets what the checks found, for a test that shares its process with others.
 #[cfg(test)]
 pub(crate) fn forget_absent() {
@@ -216,11 +227,12 @@ pub(crate) enum ShellMenuEvent {
         menu: u64,
         apps: Vec<crate::shell::TypeApp>,
     },
-    /// The programs' own icons of the apps added in Settings, for the rows of the context menu
-    /// `menu` (its serial; `explorer/menu/open_with.rs`).
+    /// The programs' own icons of the apps added in Settings and of the user's commands, for the
+    /// rows of the context menu `menu` (its serial; `explorer/menu/open_with.rs`), by the row's
+    /// command.
     AddedAppIcons {
         menu: u64,
-        icons: Vec<(std::path::PathBuf, arke_core::thumbs::Thumbnail)>,
+        icons: Vec<(super::MenuCommand, arke_core::thumbs::Thumbnail)>,
     },
     /// One drag-and-drop handler's menu for a drop menu (`explorer/menu/drop_parts.rs`), the
     /// handler `order`th in its folder's list.

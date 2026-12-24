@@ -142,9 +142,10 @@ impl Explorer {
         Some(keys)
     }
 
-    /// A new query, or no results: nothing chosen yet.
+    /// A new query, or no results: nothing chosen yet, and nothing renamed.
     pub(super) fn reset_search_pick(&mut self) {
         self.search_pick = SearchPick::default();
+        self.search.renamed.clear();
     }
 
     /// Whether hit `ix` is selected.
@@ -157,7 +158,7 @@ impl Explorer {
     }
 
     /// Hit `ix` is selected (`false` past the end).
-    fn hit_ix_selected(&self, ix: usize) -> bool {
+    pub(super) fn hit_ix_selected(&self, ix: usize) -> bool {
         self.search
             .results
             .as_ref()
@@ -361,7 +362,7 @@ impl Explorer {
     /// chose; `why` says what stays where it is. A selection the user made keeps the hits that are
     /// still there. Returns whether anything is shown otherwise than before.
     pub(super) fn show_search_results(&mut self, results: SearchResults, why: Fresh) -> bool {
-        let mut results = self.without_gone(results);
+        let mut results = self.with_renamed(self.without_gone(results));
         // The hits shown until now, when these are the same query's.
         let before = self
             .search
@@ -388,6 +389,8 @@ impl Explorer {
             (None, _) if self.similar_focused() => None,
             // The user took the selection away: a change elsewhere doesn't bring one.
             (None, Some(_)) if self.search_pick.picked => None,
+            // Nothing is picked out of the whole shelf, as in a folder just opened.
+            (None, _) if self.shows_shelf() && self.nothing_to_search() => None,
             (None, _) => Some(0),
         };
         self.search.results = Some(results);

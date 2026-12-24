@@ -435,9 +435,10 @@ fn group_of(entry: &Entry, column: SortColumn, folders_apart: bool, today: Today
     match column {
         SortColumn::Name => name_group(entry),
         SortColumn::Modified => date_group(entry.modified, today),
-        // By Dimensions and Length too: those arrive in the background, so sections can't be made
-        // from them without regrouping as they come; the sections are the files' types instead.
-        SortColumn::Type | SortColumn::Dimensions | SortColumn::Length => {
+        // By Dimensions, Length and Bitrate too: those arrive in the background, so sections can't
+        // be made from them without regrouping as they come; the sections are the files' types
+        // instead.
+        SortColumn::Type | SortColumn::Dimensions | SortColumn::Length | SortColumn::Bitrate => {
             arke_core::format::type_label(entry)
         }
         SortColumn::Size => size_group(entry),
@@ -777,7 +778,7 @@ impl Explorer {
                     run = Some(match run {
                         Some(r) if r.end == *ix => r.start..ix + 1,
                         Some(r) => {
-                            out.extend(self.render_rows(r, focused, Vec::new(), cx));
+                            out.extend(self.render_rows(r, focused, cx));
                             *ix..ix + 1
                         }
                         None => *ix..ix + 1,
@@ -791,7 +792,7 @@ impl Explorer {
                     collapsed,
                 }) => {
                     if let Some(r) = run.take() {
-                        out.extend(self.render_rows(r, focused, Vec::new(), cx));
+                        out.extend(self.render_rows(r, focused, cx));
                     }
                     let (start, count, span) = (*start, *count, *span);
                     out.push(self.group_header(
@@ -807,7 +808,7 @@ impl Explorer {
             }
         }
         if let Some(r) = run {
-            out.extend(self.render_rows(r, focused, Vec::new(), cx));
+            out.extend(self.render_rows(r, focused, cx));
         }
         out
     }
