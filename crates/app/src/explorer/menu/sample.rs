@@ -7,7 +7,6 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use gpui::{RenderImage, SharedString};
-use rust_i18n::t;
 
 use super::access::own_access;
 use super::build::{

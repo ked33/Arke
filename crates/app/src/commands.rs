@@ -17,7 +17,6 @@ use gpui::{
     Action, App, Entity, Global, KeyBinding, KeyBindingContextPredicate, KeybindingKeystroke,
     Keystroke, OperatingSystem,
 };
-use rust_i18n::t;
 
 use crate::custom_commands::CustomCommand;
 use crate::settings::SettingsStore;

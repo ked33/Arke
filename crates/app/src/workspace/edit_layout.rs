@@ -55,7 +55,6 @@ use gpui::{
     MouseButton, MouseDownEvent, Pixels, SharedString, Stateful, WeakEntity, Window, div, point,
     prelude::*, px, size, svg,
 };
-use rust_i18n::t;
 
 use super::Workspace;
 use super::sidebar_keys::Part;

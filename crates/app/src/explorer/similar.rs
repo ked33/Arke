@@ -27,7 +27,6 @@ use gpui::{
     AnyElement, ClickEvent, Context, MouseButton, MouseDownEvent, Pixels, ScrollStrategy,
     SharedString, Window, div, prelude::*, px, svg,
 };
-use rust_i18n::t;
 
 use super::groups::Groups;
 use super::{Explorer, Step};

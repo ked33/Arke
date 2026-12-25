@@ -28,7 +28,6 @@ use gpui::{
     EventEmitter, FocusHandle, Focusable, Global, Pixels, ScrollHandle, Stateful, StyledText,
     Subscription, Window, canvas, div, prelude::*, svg,
 };
-use rust_i18n::t;
 
 mod media;
 

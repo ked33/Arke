@@ -8,7 +8,6 @@
 use std::borrow::Cow;
 
 use gpui::{AnyElement, Context};
-use rust_i18n::t;
 
 use super::rows::{card, choice, choice_with, needs, sub_row, switch};
 use super::startup::{folder_row, unless_folder};
