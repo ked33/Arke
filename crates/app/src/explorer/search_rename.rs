@@ -1,4 +1,4 @@
-//! Renaming in search results (#2295). The box and the rename itself are the list's (`ops.rs`),
+//! Renaming in search results (#2295). The box and the rename itself are the list's (`ops/rename.rs`),
 //! with the hits' paths below the search root as the rows' names, as the rows of expanded folders
 //! have theirs.
 //!
