@@ -12,13 +12,12 @@
 
 use std::borrow::Cow;
 
+use arke_core::SortColumn;
 use rust_i18n::t;
 
 use crate::explorer::ViewMode;
 use crate::explorer::drop_policy::DragDefault;
-use crate::settings::{
-    FolderOrder, NavScope, NewTabAction, Settings, SortBy, StartLocation, TabLayout,
-};
+use crate::settings::{FolderOrder, NavScope, NewTabAction, Settings, StartLocation, TabLayout};
 
 /// The file manager someone is coming from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,7 +81,7 @@ impl Source {
 const EXPLORER: &[Item] = &[
     Item::SingleClick(false),
     Item::Folders(FolderOrder::First),
-    Item::Sort(SortBy::Name, false),
+    Item::Sort(SortColumn::Name, false),
     Item::View(ViewMode::Details),
     Item::ShowHidden(false),
     Item::ShowExtensions(true),
@@ -102,7 +101,7 @@ const EXPLORER: &[Item] = &[
 const COMMANDER: &[Item] = &[
     Item::SingleClick(false),
     Item::Folders(FolderOrder::AlwaysFirst),
-    Item::Sort(SortBy::Name, false),
+    Item::Sort(SortColumn::Name, false),
     Item::View(ViewMode::Details),
     Item::ShowHidden(false),
     Item::ShowExtensions(false),
@@ -121,7 +120,7 @@ const COMMANDER: &[Item] = &[
 const OPUS: &[Item] = &[
     Item::SingleClick(false),
     Item::Folders(FolderOrder::AlwaysFirst),
-    Item::Sort(SortBy::Name, false),
+    Item::Sort(SortColumn::Name, false),
     Item::View(ViewMode::Details),
     Item::ShowExtensions(true),
     Item::FullDates(true),
@@ -133,7 +132,7 @@ const OPUS: &[Item] = &[
 const FINDER: &[Item] = &[
     Item::SingleClick(false),
     Item::Folders(FolderOrder::Mixed),
-    Item::Sort(SortBy::Name, false),
+    Item::Sort(SortColumn::Name, false),
     Item::View(ViewMode::Icons),
     Item::ShowHidden(false),
     Item::HideDotfiles(true),
@@ -153,7 +152,7 @@ pub(crate) enum Item {
     SingleClick(bool),
     Folders(FolderOrder),
     /// Column and descending.
-    Sort(SortBy, bool),
+    Sort(SortColumn, bool),
     View(ViewMode),
     ShowHidden(bool),
     HideDotfiles(bool),
