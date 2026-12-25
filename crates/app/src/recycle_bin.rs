@@ -46,7 +46,7 @@ use gpui::{
     EventEmitter, FocusHandle, Focusable, KeyBinding, KeyDownEvent, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, PinchEvent, Pixels, Point, ScrollEvent, ScrollStrategy,
     SharedString, Subscription, TouchPhase, UniformListScrollHandle, WeakEntity, Window, actions,
-    anchored, canvas, deferred, div, point, prelude::*, px, svg, uniform_list,
+    canvas, deferred, div, point, prelude::*, px, svg, uniform_list,
 };
 use rust_i18n::t;
 
@@ -59,6 +59,7 @@ use arke_core::{Entry, EntryKind};
 
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
+use crate::components::click_away;
 use crate::explorer::restore_undo::Restoring;
 use crate::explorer::{
     ConfirmButton, ConfirmKeys, Cues, DragPreview, DraggedFiles, Explorer, IconSize, MenuConfirm,
@@ -70,6 +71,7 @@ use crate::explorer::{
     wheel_notches,
 };
 use crate::folder_views::{FolderView, FolderViewStore, Picked};
+use crate::keynav::step_around;
 use crate::media::{ItemPicture, MediaKey};
 use crate::op_center::OpCenter;
 use crate::page_filter::{FilterItems, FilterPage, FilterTarget, ItemFilter, SearchBox};
@@ -1400,12 +1402,7 @@ impl RecycleBin {
     /// Up and Down in the menu: the row before or after, round the ends.
     fn menu_step(&mut self, forward: bool, cx: &mut Context<Self>) {
         let count = self.menu_picks().len();
-        self.menu_row = Some(match (self.menu_row, forward) {
-            (None, true) => 0,
-            (None, false) => count - 1,
-            (Some(row), true) => (row + 1) % count,
-            (Some(row), false) => (row + count - 1) % count,
-        });
+        self.menu_row = Some(step_around(self.menu_row, count, forward));
         cx.notify();
     }
 
@@ -3160,32 +3157,11 @@ impl RecycleBin {
             cx,
         );
         let viewport = window.viewport_size();
-        let scrim = deferred(
-            anchored().position(point(px(0.), px(0.))).child(
-                div()
-                    .id("recycle-menu-scrim")
-                    .w(viewport.width)
-                    .h(viewport.height)
-                    .occlude()
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                            cx.stop_propagation();
-                            this.menu = None;
-                            cx.notify();
-                        }),
-                    )
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                            cx.stop_propagation();
-                            this.menu = None;
-                            cx.notify();
-                        }),
-                    ),
-            ),
-        )
-        .with_priority(1);
+        let close = cx.listener(|this, _: &MouseDownEvent, _, cx| {
+            this.menu = None;
+            cx.notify();
+        });
+        let scrim = click_away("recycle-menu-scrim", viewport, close).with_priority(1);
         Some(scrim.into_any_element())
     }
 
