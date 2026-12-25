@@ -665,6 +665,8 @@ impl Explorer {
                     error = err
                 )
                 .into_owned())));
+            } else {
+                crate::explorer::packed::say_copies_stay_copies(&path, &tx);
             }
         });
     }
