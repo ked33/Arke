@@ -255,8 +255,7 @@ impl Explorer {
         }
         let marks = self.marks(&entries, &names, shown.iter().copied(), images, icon, cx);
         let renaming = self
-            .renaming
-            .as_ref()
+            .list_renaming()
             .map(|r| (Arc::clone(&r.name), (r.input.clone(), r.problem)));
         let single = self.selection.len() <= 1;
         let unread = self
@@ -408,6 +407,7 @@ impl Explorer {
         let arrow = picture.and_then(|_| decor.arrow_on_picture(icon));
         // A picture's name shows when hovered (or always while it is renamed); anything else's
         // under its icon.
+        let renaming = rename.is_some();
         let caption = match rename {
             Some(rename) => Some(
                 div()
@@ -419,7 +419,7 @@ impl Explorer {
                         entry,
                         Some(rename),
                         SharedString::default(),
-                        RenamePlace::Caption,
+                        RenamePlace::Tile,
                         None,
                         theme::s_24(),
                         None,
@@ -447,8 +447,8 @@ impl Explorer {
 
             .group(group.clone())
             .absolute()
-            // Nothing drawn in a tile reaches past it.
-            .overflow_hidden()
+            // Nothing drawn in a tile reaches past it, but the rename box, which grows down.
+            .when(!renaming, Styled::overflow_hidden)
             .rounded(radius)
             .bg(theme::wash())
             .map(|tile| decor.dress(tile))
