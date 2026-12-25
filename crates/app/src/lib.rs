@@ -120,6 +120,7 @@ mod localized;
 mod low_memory;
 mod media;
 mod media_budget;
+mod menu_entries;
 mod menu_layout;
 mod menu_names;
 mod menu_order;
