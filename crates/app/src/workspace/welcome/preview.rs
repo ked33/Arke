@@ -576,7 +576,7 @@ fn columns(shape: Shape) -> Vec<Column> {
     }
     if shape.attributes_column {
         columns.push((
-            crate::prefs::attributes_title().into_owned(),
+            crate::prefs::Col::Attributes.label().into_owned(),
             Some(80.),
             |_, entry| {
                 // As the list writes an ordinary file's.
