@@ -55,6 +55,8 @@
         reason = "a failing test should stop right there"
     )
 )]
+// The files of a page get their dates (`web/page.rs`); the web build has a nightly toolchain.
+#![cfg_attr(target_family = "wasm", feature(fs_set_times))]
 
 // First, so the `t!` and `tn!` macros are visible in every module below.
 #[macro_use]
@@ -182,6 +184,8 @@ mod update_quiet;
 mod update_route;
 mod update_sig;
 mod video_host;
+#[cfg(target_family = "wasm")]
+pub mod web;
 mod whats_new;
 mod window_place;
 mod workspace;
@@ -602,6 +606,8 @@ fn app_main(mut args: Args) {
         .with_assets(Assets)
         .with_quit_mode(QuitMode::Explicit);
     app.run(move |cx: &mut App| {
+        #[cfg(target_family = "wasm")]
+        web::load_fonts(cx);
         if elevated && !resident {
             cx.set_global(explorer::AdminAlone);
         }
