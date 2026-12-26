@@ -497,7 +497,7 @@ toast.op_progress:
   zh-TW: "%{op}：已處理 %{done} 項"
   zh-CN: "%{op}：已处理 %{done} 项"
   de: "%{op}: %{done} erledigt"
-  es: "%{op}: %{done} completado"
+  es: "%{op}: completados: %{done}"
   pt-BR: "%{op}: %{done} concluídos"
   ja: "%{op}: %{done} 完了"
   ru: "%{op}: готово %{done}"
@@ -678,7 +678,7 @@ archive_password.intro:
   zh-TW: 「%{name}」有密碼保護。
   zh-CN: “%{name}”受密码保护。
   de: "„%{name}“ ist kennwortgeschützt."
-  es: "«%{name}» está protegido con contraseña."
+  es: "“%{name}” está protegido con contraseña."
   pt-BR: "“%{name}” é protegido por senha."
   ja: 「%{name}」はパスワードで保護されています。
   ru: "«%{name}» защищен паролем."
@@ -714,7 +714,7 @@ archive_password.wrong:
   zh-TW: 密碼不正確，請再試一次。
   zh-CN: 密码不正确，请重试。
   de: Das Kennwort ist falsch. Versuchen Sie es erneut.
-  es: La contraseña no es correcta. Inténtalo de nuevo.
+  es: La contraseña no es correcta. Inténtelo de nuevo.
   pt-BR: A senha está incorreta. Tente novamente.
   ja: パスワードが正しくありません。もう一度入力してください。
   ru: "Неверный пароль. Попробуйте еще раз."
@@ -1561,7 +1561,7 @@ fail.hint_permanent:
   zh-TW: "要永久刪除，請用「%{action}」。"
   zh-CN: "要永久删除，请用“%{action}”。"
   de: Zum endgültigen Löschen „%{action}“ verwenden.
-  es: "Para eliminarlo permanentemente, use «%{action}»."
+  es: "Para eliminarlo permanentemente, use “%{action}”."
   pt-BR: "Para excluir permanentemente, use “%{action}”."
   ja: "完全に削除するには「%{action}」を使います。"
   ru: "Чтобы удалить окончательно, используйте «%{action}»."
@@ -1903,7 +1903,7 @@ ops.lossy_skipped_one:
   zh-TW: "已略過「%{name}」：目的地無法保留它的屬性"
   zh-CN: "已跳过“%{name}”：目标位置无法保留它的属性"
   de: "„%{name}“ übersprungen: Das Ziel kann seine Eigenschaften nicht behalten"
-  es: "Se omitió «%{name}»: el destino no puede conservar sus propiedades"
+  es: "Se omitió “%{name}”: el destino no puede conservar sus propiedades"
   pt-BR: "“%{name}” ignorado: o destino não consegue manter as propriedades dele"
   ja: "「%{name}」をスキップしました: 宛先ではプロパティを保持できません"
   ru: "Пропущен «%{name}»: назначение не может сохранить его свойства"
@@ -2715,7 +2715,7 @@ ops.cancelled:
   zh-TW: 已取消%{op}
   zh-CN: 已取消%{op}
   de: "%{op} abgebrochen"
-  es: "%{op} cancelado"
+  es: "Cancelado: %{op}"
   pt-BR: "%{op} cancelado"
   ja: "%{op}をキャンセルしました"
   ru: "%{op}: отменено"
@@ -3401,7 +3401,7 @@ error.drive_locked:
   zh-TW: 這個磁碟機已被 BitLocker 鎖定。解除鎖定後才能看到裡面的內容。
   zh-CN: 此驱动器已被 BitLocker 锁定。解除锁定后才能查看其中的内容。
   de: "Dieses Laufwerk ist durch BitLocker gesperrt. Entsperren Sie es, um den Inhalt zu sehen."
-  es: "Esta unidad está bloqueada por BitLocker. Desbloquéala para ver su contenido."
+  es: "Esta unidad está bloqueada por BitLocker. Desbloquéela para ver su contenido."
   pt-BR: "Esta unidade está bloqueada pelo BitLocker. Desbloqueie-a para ver o conteúdo."
   ja: "このドライブは BitLocker でロックされています。ロックを解除すると中身を表示できます。"
   ru: "Этот диск заблокирован BitLocker. Разблокируйте его, чтобы увидеть содержимое."
@@ -3420,7 +3420,7 @@ error.drive_unformatted:
   zh-TW: Windows 讀不到這個磁碟機：它還沒格式化，或檔案系統是 Windows 不認得的。格式化後就能使用，但會清除上面所有資料。
   zh-CN: Windows 无法读取此驱动器：它尚未格式化，或文件系统是 Windows 不认识的。格式化后即可使用，但会清除其上的所有数据。
   de: "Windows kann dieses Laufwerk nicht lesen: Es ist nicht formatiert, oder sein Dateisystem ist Windows unbekannt. Durch Formatieren wird es nutzbar, dabei wird alles darauf gelöscht."
-  es: "Windows no puede leer esta unidad: no está formateada o su sistema de archivos no es uno que Windows conozca. Al formatearla se puede usar, pero se borra todo su contenido."
+  es: "Windows no puede leer esta unidad: no está formateada o Windows no reconoce su sistema de archivos. Si la formatea, podrá usarla, pero se borrará todo su contenido."
   pt-BR: "O Windows não consegue ler esta unidade: ela não está formatada ou seu sistema de arquivos é desconhecido para o Windows. Formatá-la a torna utilizável, mas apaga tudo o que há nela."
   ja: "Windows はこのドライブを読み取れません。フォーマットされていないか、Windows が認識できないファイルシステムです。フォーマットすると使えるようになりますが、中身はすべて消去されます。"
   ru: "Windows не может прочитать этот диск: он не отформатирован или его файловая система неизвестна Windows. После форматирования диск станет пригодным, но все данные на нём будут стёрты."
@@ -3458,7 +3458,7 @@ error.folder_protected:
   zh-TW: "這是 Windows 自己的資料夾，你的帳號沒有權限開啟。"
   zh-CN: "这是 Windows 自己的文件夹，你的帐户没有权限打开。"
   de: "Dieser Ordner gehört zu Windows, und Ihr Konto hat keine Berechtigung, ihn zu öffnen."
-  es: "Esta carpeta es propia de Windows y tu cuenta no tiene permiso para abrirla."
+  es: "Esta carpeta es propia de Windows y su cuenta no tiene permiso para abrirla."
   pt-BR: "Esta pasta é do próprio Windows, e sua conta não tem permissão para abri-la."
   ja: "これは Windows 自身のフォルダーで、お使いのアカウントには開くアクセス許可がありません。"
   ru: "Это собственная папка Windows, и у вашей учётной записи нет разрешения её открыть."
@@ -3495,7 +3495,7 @@ error.auto_retry:
   zh-TW: " · 伺服器恢復連線後會自動開啟"
   zh-CN: " · 服务器恢复后会自动打开"
   de: " · Öffnet automatisch, sobald der Server wieder erreichbar ist"
-  es: " · Se abre automáticamente cuando el servidor vuelva"
+  es: " · Se abrirá automáticamente cuando el servidor vuelva a estar disponible"
   pt-BR: " · Abre automaticamente quando o servidor voltar"
   ja: " · サーバーが復旧すると自動的に開きます"
   ru: " · Откроется автоматически, когда сервер вернется"
@@ -4828,7 +4828,7 @@ ops.state_asking:
   zh-TW: "等待你的選擇"
   zh-CN: "等待你的选择"
   de: Wartet auf deine Auswahl
-  es: Esperando tu elección
+  es: Esperando su elección
   pt-BR: Aguardando sua escolha
   ja: 選択を待っています
   ru: "Ожидание вашего выбора"
@@ -5171,7 +5171,7 @@ version.added:
   zh-TW: "已加入，尚未提交"
   zh-CN: "已添加，尚未提交"
   de: Hinzugefügt, noch nicht committet
-  es: Añadido, sin confirmar
+  es: Agregado, sin confirmar
   pt-BR: Adicionado, ainda sem commit
   ja: 追加済み、未コミット
   ru: "Добавлено, ещё не зафиксировано"
@@ -5424,7 +5424,7 @@ shelf.put_all:
   zh-TW: "全部放到「%{name}」"
   zh-CN: "全部放到“%{name}”"
   de: "Alle in „%{name}“ ablegen"
-  es: "Llevar todo a «%{name}»"
+  es: "Llevar todo a “%{name}”"
   pt-BR: "Levar tudo para “%{name}”"
   ja: "すべてを「%{name}」へ"
   ru: "Всё — в «%{name}»"
@@ -5442,7 +5442,7 @@ shelf.put_picked_one:
   zh-TW: "把選取的 %{count} 個放到「%{name}」"
   zh-CN: "把选中的 %{count} 个放到“%{name}”"
   de: "Das ausgewählte Element in „%{name}“ ablegen"
-  es: "Llevar el elemento seleccionado a «%{name}»"
+  es: "Llevar el elemento seleccionado a “%{name}”"
   pt-BR: "Levar o item selecionado para “%{name}”"
   ja: "選択した %{count} 個を「%{name}」へ"
   ru: "Выбранный элемент — в «%{name}»"
@@ -5460,7 +5460,7 @@ shelf.put_picked_other:
   zh-TW: "把選取的 %{count} 個放到「%{name}」"
   zh-CN: "把选中的 %{count} 个放到“%{name}”"
   de: "Die %{count} ausgewählten in „%{name}“ ablegen"
-  es: "Llevar los %{count} seleccionados a «%{name}»"
+  es: "Llevar los %{count} seleccionados a “%{name}”"
   pt-BR: "Levar os %{count} selecionados para “%{name}”"
   ja: "選択した %{count} 個を「%{name}」へ"
   ru: "Выбранные (%{count}) — в «%{name}»"
@@ -6090,7 +6090,7 @@ conflict.said_all:
   zh-TW: "%{count} 項已設為「%{choice}」，按「%{go}」開始"
   zh-CN: "%{count} 项已设为“%{choice}”，按“%{go}”开始"
   de: "Auf „%{choice}“ gesetzt: %{count}. Zum Starten „%{go}“ drücken"
-  es: "Elegido «%{choice}»: %{count}. Pulse «%{go}» para empezar"
+  es: "Elegido “%{choice}”: %{count}. Presione “%{go}” para empezar"
   pt-BR: "Definido como “%{choice}”: %{count}. Pressione “%{go}” para começar"
   ja: "%{count} 項目を「%{choice}」に設定しました。「%{go}」を押すと始まります"
   ru: "Выбрано «%{choice}»: %{count}. Нажмите «%{go}», чтобы начать"
