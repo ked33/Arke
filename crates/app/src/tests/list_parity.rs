@@ -158,6 +158,12 @@ fn shows_items_like_every_list(list: &List, cx: &mut VisualTestContext) {
     list.expect(cx, &[1, 3], "two check boxes");
     cx.simulate_click(boxes[1], none);
     list.expect(cx, &[3], "one of them again");
+    // Beside a box and up to the row's edges is still the box (#2739).
+    let edge = row / 2. - px(2.);
+    cx.simulate_click(boxes[1] + point(px(-16.), edge), none);
+    list.expect(cx, &[1, 3], "below and left of a box, in its row");
+    cx.simulate_click(boxes[1] + point(px(12.), -edge), none);
+    list.expect(cx, &[3], "above and right of it");
     cx.simulate_keystrokes("shift-down");
     list.expect(cx, &[1, 2], "Shift+Down from the box last pressed");
     kit::change(cx, |s| {

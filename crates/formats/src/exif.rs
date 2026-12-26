@@ -442,13 +442,16 @@ pub fn previews<R: Read + Seek + ?Sized>(r: &mut R, head: &[u8], len: u64) -> Pr
 pub struct Previews {
     /// Where JPEGs may be: (offset, length) in the file.
     pub jpegs: Vec<(u64, u64)>,
+    /// Small copies stored uncompressed.
     pub plain: Vec<PlainPicture>,
 }
 
 /// A small copy of the photo stored uncompressed: red, green and blue, a byte each, row by row.
 #[derive(Debug)]
 pub struct PlainPicture {
+    /// In pixels.
     pub width: u32,
+    /// In pixels.
     pub height: u32,
     /// Its rows in order, in pieces: (offset, length) in the file.
     pub strips: Vec<(u64, u64)>,

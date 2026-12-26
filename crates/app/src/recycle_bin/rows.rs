@@ -20,7 +20,7 @@ use gpui::{
 use super::select::BinItem;
 use super::{BinCut, RecycleBin, size_text};
 use crate::a11y::A11yExt as _;
-use crate::explorer::checks::{CheckList, item_group, on_tile};
+use crate::explorer::checks::{CheckList, in_row, item_group, on_tile};
 use crate::explorer::{
     Decoration, DragPreview, DraggedFiles, Facts, HoverInfo, HoverList, HoverPick, Marks,
     PointList, RecycledDrag, Spot, ViewMode, ZoomList, ZoomTarget, has_ring, icon_zoom, row_height,
@@ -202,7 +202,10 @@ impl RecycleBin {
         let el = row_shell(el, row, row_height(self.display.density, false), wash)
             .map(|el| drawn.decor.dress(el))
             .children(self.cursor_probe(row))
-            .children(self.check_of(row, &item.now, drawn.selected, cx))
+            .children(
+                self.check_of(row, &item.now, drawn.selected, cx)
+                    .map(in_row),
+            )
             .child(
                 drawn
                     .decor
@@ -409,7 +412,7 @@ impl RecycleBin {
         now: &Arc<str>,
         selected: bool,
         cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    ) -> Option<Stateful<Div>> {
         self.display.checkboxes.then(|| {
             let now = Arc::clone(now);
             let check = move |this: &mut Self, cx: &mut Context<Self>| this.check(&now, row, cx);

@@ -6,11 +6,11 @@
 //! A folder, search results and the Recycle Bin have them alike ([`CheckList`]).
 
 use gpui::{
-    AnyElement, Context, Div, MouseButton, MouseDownEvent, SharedString, Window, div, prelude::*,
-    px, svg,
+    AnyElement, Context, Div, MouseButton, MouseDownEvent, Pixels, SharedString, Stateful, Window,
+    div, prelude::*, px, svg,
 };
 
-use super::{Explorer, TypedList};
+use super::{Explorer, TypedList, layout};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::theme;
@@ -79,14 +79,15 @@ pub(crate) trait CheckList: TypedList {
     fn check_all(&mut self, all: bool, cx: &mut Context<Self>);
 
     /// The box of the item drawn as `ix`, which `check` selects or takes out of the selection.
-    /// Always visible while something is selected, otherwise only on hover.
+    /// Always visible while something is selected, otherwise only on hover. [`in_row`] or
+    /// [`on_tile`] puts it in its place, with more room around it to press than the box takes.
     fn item_checkbox(
         &self,
         ix: usize,
         selected: bool,
         check: impl Fn(&mut Self, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> Stateful<Div> {
         let picking = self.any_checked();
         let state = if selected { Check::On } else { Check::Off };
         div()
@@ -94,8 +95,6 @@ pub(crate) trait CheckList: TypedList {
             .a11y(gpui::Role::CheckBox, t!("a11y.select_item"))
             .aria_toggled(crate::a11y::toggled(selected))
             .flex_none()
-            .p(px(2.))
-            .m(px(-2.))
             .cursor_pointer()
             .child(
                 check_box(state, picking)
@@ -112,7 +111,6 @@ pub(crate) trait CheckList: TypedList {
                     check(this, cx);
                 }),
             )
-            .into_any_element()
     }
 
     /// Header select-all: clears when everything is selected, otherwise selects all.
@@ -148,13 +146,27 @@ pub(crate) trait CheckList: TypedList {
     }
 }
 
-/// An item's box in its tile's top-left corner.
-pub(crate) fn on_tile(check: AnyElement) -> Div {
-    div()
-        .absolute()
-        .top(theme::s_6())
-        .left(theme::s_6())
-        .child(check)
+/// An item's box, the first thing in its row, which takes presses over the row's whole height, from
+/// the row's start to half way to what comes after it (#2739). The box stays where it is.
+pub(crate) fn in_row(check: Stateful<Div>) -> Stateful<Div> {
+    press_room(check, layout::row_pad_l(), layout::col_gap() / 2.)
+}
+
+/// `el`, in the middle of a full-height row, taking presses over the row's height and `left` and
+/// `right` of it. What it holds, and what is beside it, stays where it is.
+pub(super) fn press_room(el: Stateful<Div>, left: Pixels, right: Pixels) -> Stateful<Div> {
+    el.h_full()
+        .flex()
+        .items_center()
+        .pl(left)
+        .ml(-left)
+        .pr(right)
+        .mr(-right)
+}
+
+/// An item's box in its tile's top-left corner, which takes presses up to that corner.
+pub(crate) fn on_tile(check: Stateful<Div>) -> Stateful<Div> {
+    check.absolute().top_0().left_0().p(theme::s_6())
 }
 
 impl CheckList for Explorer {
@@ -199,7 +211,7 @@ impl Explorer {
         ix: usize,
         selected: bool,
         cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    ) -> Option<Stateful<Div>> {
         self.display.show_checkboxes.then(|| {
             let check = move |this: &mut Self, cx: &mut Context<Self>| this.toggle_checked(ix, cx);
             self.item_checkbox(ix, selected, check, cx)

@@ -687,8 +687,8 @@ pub fn can_shell_archive_thumbnail(entry: &Entry) -> bool {
         && kind_for_extension(entry.extension()) == FileKind::Archive
 }
 
-/// A camera's raw file (#333): its thumbnail and preview are the JPEG it carries
-/// ([`crate::raw`]), read without a raw decoder. Only the parts holding it are read, so there is
+/// A camera's raw file (#333): its thumbnail and preview are the JPEG it carries, or the small
+/// uncompressed picture a converted DNG has instead (#2980; [`crate::raw`]), read without a raw decoder. Only the parts holding it are read, so there is
 /// no size limit; never a cloud placeholder, which reading would download.
 pub fn can_raw_thumbnail(entry: &Entry) -> bool {
     entry.kind == EntryKind::File

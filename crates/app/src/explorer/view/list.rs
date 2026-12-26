@@ -18,7 +18,7 @@ use gpui::{
     MouseDownEvent, Overflow, Pixels, RenderImage, SharedString, Window, div, prelude::*, px, svg,
 };
 
-use super::super::checks::{item_group, on_tile};
+use super::super::checks::{in_row, item_group, on_tile};
 use super::super::drop_policy::Role;
 use super::super::hover_info::Spot;
 use super::super::layout;
@@ -543,9 +543,10 @@ impl Explorer {
     }
 
     /// A row's Name column: checkbox, tree lead, icon and name, as wide as the header's Name
-    /// (filling the row in the column view).
+    /// (filling the row in the column view), and as tall as the row.
     fn name_block(&self) -> gpui::Div {
         div()
+            .h_full()
             .flex()
             .items_center()
             .gap(layout::col_gap())
@@ -590,7 +591,7 @@ impl Explorer {
                     .map(|(_, rename)| rename.clone());
                 let is_selected = self.selection.contains(&entry.name);
                 let is_cursor = has_ring(cursor == Some(ix), is_selected, chosen);
-                let check = self.check_of(ix, is_selected, cx);
+                let check = self.check_of(ix, is_selected, cx).map(in_row);
                 // Where an input method's composition shows (`typing.rs`).
                 let ime_anchor =
                     (focused && cursor == Some(ix)).then(|| self.typing.cursor_probe());
@@ -1599,7 +1600,7 @@ impl Explorer {
         let is_selected = self.hit_selected(ix, hit);
         let chosen = self.search_selected_count();
         let is_cursor = has_ring(cursor == Some(ix), is_selected, chosen);
-        let check = self.check_of(ix, is_selected, cx);
+        let check = self.check_of(ix, is_selected, cx).map(in_row);
         self.row_shell(ix, is_selected, is_cursor, focused, cx)
             .a11y_item(ix, is_selected, cursor == Some(ix), || {
                 self.row_a11y_label(&name, entry, decor, Some((hit, location.as_str())))
