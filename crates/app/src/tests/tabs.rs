@@ -4895,10 +4895,11 @@ fn ctrl_click_opens_pages_in_background_tabs(cx: &mut TestAppContext) {
     assert_eq!(tab_names(cx).len(), 5);
 }
 
-/// A split pane drops the Type column only when its columns leave Name less than its minimum:
-/// switched on, it shows in panes with room for it, as the setting says, and not in narrow ones.
+/// Where a split pane's columns leave Name less than its minimum, Type goes behind the others, past
+/// the pane's edge (#3010): what is seen without scrolling is what it would be without Type. In
+/// panes with room it is where it was put.
 #[gpui::test]
-fn split_panes_show_the_type_column_when_there_is_room(cx: &mut TestAppContext) {
+fn split_panes_put_the_type_column_last_when_narrow(cx: &mut TestAppContext) {
     use crate::prefs::Col;
     let fs = folders(&[r"C:\a", r"C:\b"]);
     let (ws, cx) = setup_workspace(cx, fs, r"C:\a");
@@ -4907,18 +4908,31 @@ fn split_panes_show_the_type_column_when_there_is_room(cx: &mut TestAppContext) 
     cx.simulate_resize(gpui::size(gpui::px(2400.), gpui::px(900.)));
     split_to(&ws, cx, r"C:\b");
     cx.run_until_parked();
-    // Each pane has its own header; both are as wide, so they show the same columns.
-    let types = |cx: &mut VisualTestContext| {
-        let name = Col::Type.label().into_owned();
-        super::tests_columns::header_read(cx)
-            .iter()
-            .filter(|header| **header == name)
-            .count()
-    };
-    assert_eq!(types(cx), 2, "a wide split pane shows Type");
+    let columns = |cx: &mut VisualTestContext| first.update(cx, |v, _| v.header_columns_for_test());
+    let order =
+        |cx: &mut VisualTestContext| columns(cx).into_iter().map(|c| c.0).collect::<Vec<_>>();
+    let as_put = [Col::Name, Col::Modified, Col::Type, Col::Size];
+    let last = [Col::Name, Col::Modified, Col::Size, Col::Type];
+    assert_eq!(order(cx), as_put, "room for it");
     cx.simulate_resize(gpui::size(gpui::px(900.), gpui::px(900.)));
     cx.run_until_parked();
-    assert_eq!(types(cx), 0, "a narrow one leaves it out");
+    assert_eq!(order(cx), last, "behind the others");
+    let with_type = columns(cx);
+    let switch = |cx: &mut VisualTestContext, shown: bool| {
+        cx.update(|_, cx| {
+            crate::settings::SettingsStore::global(cx).update(cx, |store, cx| {
+                store.update(|s| s.show_type = shown, cx);
+            });
+        });
+        cx.run_until_parked();
+    };
+    switch(cx, false);
+    let without = columns(cx);
+    assert_eq!(with_type[..3], without[..], "Type takes no room from them");
+    switch(cx, true);
+    cx.simulate_resize(gpui::size(gpui::px(2400.), gpui::px(900.)));
+    cx.run_until_parked();
+    assert_eq!(order(cx), as_put, "back in its place");
 }
 
 /// Tabs drag with the favorites' reorder (`arke_ui::reorder`): the dragged tab's place stays
