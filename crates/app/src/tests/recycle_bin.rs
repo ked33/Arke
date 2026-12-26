@@ -1189,8 +1189,9 @@ fn the_bin_error_message_takes_the_keyboard(cx: &mut TestAppContext) {
     assert!(bin_focused(cx), "{:?}", bin_reads(cx));
 }
 
-/// Far down a long bin a rectangle takes the row under it at every display scale, as in a folder
-/// (#1449): rows are drawn in whole device pixels, and a computed height is off by a row there.
+/// Far down a long bin a rectangle takes the row under it at every interface and display scale, as
+/// in a folder (#1449): rows are drawn in whole device pixels, and a computed height is off by a
+/// row there.
 #[gpui::test]
 fn a_marquee_takes_the_bin_rows_under_it(cx: &mut TestAppContext) {
     use gpui::{Modifiers, MouseButton, point, px};
@@ -1208,8 +1209,13 @@ fn a_marquee_takes_the_bin_rows_under_it(cx: &mut TestAppContext) {
         .collect();
     let (_page, cx) = open_bin_page(cx, &shell);
     wait_screen(cx, "the bin is listed", |cx| !bin_rows(cx).is_empty());
-    for scale in [1., 1.25, 1.5, 1.75, 2.25] {
+    let looks = crate::theme::SCALES
+        .into_iter()
+        .flat_map(|pct| [1., 1.25, 1.5, 1.75, 2.25].map(|scale| (pct, scale)));
+    for (pct, scale) in looks {
+        crate::theme::set_scale(pct);
         cx.simulate_scale_factor_change(scale);
+        cx.update(|window, _| window.refresh());
         cx.run_until_parked();
         scroll_bin_to_end(cx);
         let list = cx.debug_bounds("recycle-list").expect("the list is drawn");
@@ -1231,11 +1237,12 @@ fn a_marquee_takes_the_bin_rows_under_it(cx: &mut TestAppContext) {
             cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
             // The newest first.
             let name = format!("f{:03}.txt", ITEMS - row);
-            assert_eq!(bin_selected(cx), [name], "{scale}");
+            assert_eq!(bin_selected(cx), [name], "{pct}% at {scale}");
             checked += 1;
         }
-        assert!(checked > 2, "{scale}: {checked}");
+        assert!(checked > 2, "{pct}% at {scale}: {checked}");
     }
+    crate::theme::set_scale(100);
 }
 
 /// #812: a rectangle dragged from the list's empty space selects the rows it reaches into, with
