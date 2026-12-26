@@ -41,6 +41,8 @@ const VIEW_DEFAULTS: &[&str] = &["Explorer", "RecycleBin"];
 const LIST: &[&str] = &["FileList"];
 /// Every list of items: the Recycle Bin's too.
 const LISTS: &[&str] = &["FileList", "RecycleItems"];
+/// A folder, and the items of the Recycle Bin, where deleting is for good and asks first (#2997).
+const DELETES: &[&str] = &["Explorer", "RecycleItems"];
 /// Where Tab walks the window's stops (`workspace/sidebar_keys.rs`).
 const TAB_STOPS: &[&str] = &[
     "FileList",
@@ -499,14 +501,14 @@ pub(crate) static COMMANDS: &[Command] = &[
     ),
     command!(
         files "delete",
-        EXPLORER,
+        DELETES,
         // Ctrl+D as in File Explorer.
         ["delete", "ctrl-d"],
         crate::explorer::ops::DeleteFiles
     ),
     command!(
         files "delete_permanently",
-        EXPLORER,
+        DELETES,
         ["shift-delete"],
         crate::explorer::ops::DeletePermanently
     ),
