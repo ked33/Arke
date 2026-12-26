@@ -462,8 +462,9 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   screen reader reads each row's key as in the menus themselves. Add group makes a submenu of your
   own, named as you like and opening beside its row as it does in the menu: drag items onto it or
   between its rows, pinned commands of other programs too, and rename it or take it apart below it.
-  From the keyboard Right goes into it and Left back, Alt+Right puts a row into it, Alt+Left takes
-  it out and F2 renames it. A menu leaves out a group that has nothing for it. "More options" opens
+  A click on its row closes it, and the next opens it again.
+  From the keyboard Right goes into it, Left back and then closes it, Alt+Right puts a row into it,
+  Alt+Left takes it out and F2 renames it. A menu leaves out a group that has nothing for it. "More options" opens
   the same way with the items other programs last had in that kind of menu: a click on an item's
   pin, Enter on it or dragging it out pins it to the menu, and the same way back unpins it. The menus of
   tabs, the title bar, the sidebar's headings, the Recycle Bin page and the path bar keep their own

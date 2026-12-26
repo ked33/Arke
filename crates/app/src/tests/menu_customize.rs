@@ -376,6 +376,39 @@ fn rows_that_move_as_one_have_the_keyboard_once(cx: &mut TestAppContext) {
     assert!(settings(cx).menu_layout.is_empty(), "the order as built");
 }
 
+/// Rows that move as one follow the pointer together, whichever was taken, one under the other as
+/// they are in the menu; a row that moves alone is lifted alone.
+#[gpui::test]
+fn rows_that_move_as_one_are_lifted_together(cx: &mut TestAppContext) {
+    let cx = menu_order_page(cx);
+    let lifted = |cx: &mut VisualTestContext, from: Bounds<Pixels>| -> Vec<Bounds<Pixels>> {
+        cx.simulate_mouse_down(from.center(), MouseButton::Left, Modifiers::none());
+        let at = from.center() + point(px(8.), px(2.));
+        cx.simulate_mouse_move(at, Some(MouseButton::Left), Modifiers::none());
+        refresh(cx);
+        let rows = [
+            "menu-editor lifted 0",
+            "menu-editor lifted 1",
+            "menu-editor lifted 2",
+            "menu-editor lifted 3",
+            "menu-editor lifted 4",
+        ];
+        let rows = rows.iter().map_while(|row| cx.debug_bounds(row)).collect();
+        cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+        refresh(cx);
+        rows
+    };
+    let first = drawn(cx, "menu-editor entry panes");
+    let last = first + point(px(0.), first.size.height * 3.);
+    for from in [first, last] {
+        let rows = lifted(cx, from);
+        assert_eq!(rows.len(), 4, "copy, move, extract and compress");
+        assert!(rows.iter().is_sorted_by(|a, b| a.bottom() <= b.top()));
+    }
+    let alone = drawn(cx, "menu-editor entry copy_path");
+    assert_eq!(lifted(cx, alone).len(), 1);
+}
+
 /// The first drag changes the one thing dragged: the menu's other rows stay in their order, with
 /// the lines between them (#1431). A line moved with the keyboard keeps the keyboard.
 #[gpui::test]

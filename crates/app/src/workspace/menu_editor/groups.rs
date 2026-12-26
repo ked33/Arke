@@ -2,16 +2,17 @@
 //! "Add group", which puts one above "More options" with its name ready to be typed.
 //!
 //! - One group is open at a time, beside its row as the real submenu opens, so the menu and the box
-//!   of hidden entries stay where they are; the first one is until another is asked for. Under it
-//!   are "Rename" and "Ungroup". While there is no group the page has no place for one.
+//!   of hidden entries stay where they are; the first one is until another is asked for. A click on
+//!   its row closes it again, and its place stays empty until one is opened. Under it are "Rename"
+//!   and "Ungroup". While there is no group the page has no place for one.
 //! - A row let go on a group goes into it, last; near the row's edges it goes above or below the
 //!   group instead. Held there, the group opens, to let go between two of its rows. Dragged out of
 //!   it, a row is in the menu again, or in the box.
 //! - Every group is shown for every kind of menu, muted where it has nothing for that kind (the
 //!   real menu then leaves it out), so that something can be put into it.
-//! - From the keyboard: Right or Enter on a group goes into it and Left back to its row; Alt+Right
-//!   puts a row into the nearest group above it, else the nearest below, and Alt+Left takes it out,
-//!   right below the group; F2 renames.
+//! - From the keyboard: Right or Enter on a group goes into it and Left back to its row, where Left
+//!   closes it; Alt+Right puts a row into the nearest group above it, else the nearest below, and
+//!   Alt+Left takes it out, right below the group; F2 renames.
 //! - "More options" and the entries that can't be turned off are only in the menu itself, and the
 //!   page says so when one is taken to a group.
 //! - "More options" opens in the same place (#2394), with the other programs' items as the last
@@ -246,13 +247,32 @@ fn nearest(shown: &[Shown], owner: &MenuOwner) -> Level {
     above.or_else(|| below.map(|(_, key)| key))
 }
 
-/// The group open now: the one asked for while it is there, else the first; without a group, "More
-/// options" while it has something in it.
+/// Which group the user wants open ([`open_in`]).
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Asked {
+    /// None was asked for yet: the first is open.
+    #[default]
+    Nothing,
+    /// The one known by this key, while it is there.
+    For(&'static str),
+    /// The open one was closed.
+    Closed,
+}
+
+/// The group open now: the one asked for while it is there, else the first, unless it was closed.
 pub(super) fn open_in(editor: &Editor, shown: &[Shown]) -> Level {
-    let asked = (editor.open).filter(|asked| all(shown).any(|(key, _)| key == *asked));
+    match editor.open {
+        Asked::Closed => None,
+        Asked::For(key) if all(shown).any(|(group, _)| group == key) => Some(key),
+        Asked::For(_) | Asked::Nothing => first(shown),
+    }
+}
+
+/// The group open from the start: the first; without a group, "More options" while it has
+/// something in it.
+pub(super) fn first(shown: &[Shown]) -> Level {
     let more = || all(shown).find(|(key, inside)| *key == MORE && !inside.rows.is_empty());
-    let first = || own(shown).next().or_else(more);
-    asked.or_else(|| first().map(|(key, _)| key))
+    own(shown).next().or_else(more).map(|(key, _)| key)
 }
 
 /// A group's name being typed.
@@ -279,10 +299,33 @@ pub(super) struct Held {
 pub(super) fn open(weak: &WeakEntity<SettingsPanel>, key: &'static str, cx: &mut App) {
     let _ = weak.update(cx, |panel, cx| {
         if let Some(editor) = panel.menu_editor.as_mut() {
-            editor.open = Some(key);
+            editor.open = Asked::For(key);
             cx.notify();
         }
     });
+}
+
+/// Closes the group `key`, the open one. The keyboard goes to its row when it was in it.
+pub(super) fn close(
+    weak: &WeakEntity<SettingsPanel>,
+    key: &'static str,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let rows = owners_at(&shown_now(weak, cx), Some(key));
+    let held = weak.update(cx, |panel, cx| {
+        let editor = panel.menu_editor.as_mut()?;
+        editor.open = Asked::Closed;
+        // What is put below the row the keyboard was last on isn't put into it unseen.
+        editor.in_group.set(false);
+        cx.notify();
+        let known = editor.focus.borrow();
+        let on = |owner| (known.get(&owner_key(owner))).is_some_and(|row| row.is_focused(window));
+        Some(rows.iter().any(on))
+    });
+    if held.ok().flatten() == Some(true) {
+        focus_group(weak, key, window, cx);
+    }
 }
 
 /// Notes whether the drag going on is `over` the row of the group `key`: it opens after as long as
@@ -299,7 +342,7 @@ pub(super) fn hold(weak: &WeakEntity<SettingsPanel>, key: &'static str, over: bo
         }
         editor.held = over.then(|| Held {
             key,
-            _opens: (editor.open != Some(key)).then(|| {
+            _opens: (editor.open != Asked::For(key)).then(|| {
                 cx.spawn(async move |_, cx| {
                     let delay = crate::spring::SPRING_DELAY;
                     cx.background_executor().timer(delay).await;
@@ -716,6 +759,20 @@ pub(super) fn top_of(rows: &[&Shown], at: usize, icons: Pixels) -> Pixels {
     })
 }
 
+/// The place beside the menu for the open group; empty while none is, so that the menu and the box
+/// don't move under the pointer that closes and opens one.
+pub(super) fn column() -> gpui::Div {
+    div()
+        .flex()
+        .flex_col()
+        .flex_basis(crate::theme::scaled_px(204.))
+        .flex_grow(1.)
+        .min_w_0()
+        .max_w(super::menu_w())
+        // As a real submenu lies on its menu's edge.
+        .ml(px(-3.))
+}
+
 /// The open group `key`, beside its row, `top` below the menu's own top, or as far up as it has to
 /// be to end with the menu; under it, what can be done with it.
 pub(super) fn panel(
@@ -784,15 +841,7 @@ pub(super) fn panel(
             }
         });
     let list = take_drops(list, level, weak);
-    div()
-        .flex()
-        .flex_col()
-        .flex_basis(crate::theme::scaled_px(204.))
-        .flex_grow(1.)
-        .min_w_0()
-        .max_w(super::menu_w())
-        // As a real submenu lies on its menu's edge.
-        .ml(px(-3.))
+    column()
         // The room above it, given up where the group is too long to begin beside its row.
         .child(div().flex_basis(px(0.)).flex_grow(1.).max_h(top))
         .child(list)
