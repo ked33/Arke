@@ -681,7 +681,7 @@ sidebar.group_removed:
   zh-TW: "已刪除分組「%{name}」，裡面的最愛還在清單裡"
   zh-CN: "已删除分组“%{name}”，其中的收藏仍在列表中"
   de: "Gruppe „%{name}“ gelöscht; ihre Favoriten bleiben in der Liste"
-  es: "Grupo «%{name}» eliminado; sus favoritos siguen en la lista"
+  es: "Grupo “%{name}” eliminado; sus favoritos siguen en la lista"
   pt-BR: "Grupo “%{name}” excluído; os favoritos dele continuam na lista"
   ja: "グループ「%{name}」を削除しました。お気に入りは一覧に残っています"
   ru: "Группа «%{name}» удалена; её избранное осталось в списке"
@@ -1656,7 +1656,7 @@ sidebar.add_back_defaults:
   zh-TW: 加回預設資料夾
   zh-CN: 加回默认文件夹
   de: Standardordner wieder hinzufügen
-  es: Volver a añadir las carpetas predeterminadas
+  es: Volver a agregar las carpetas predeterminadas
   pt-BR: Adicionar de volta as pastas padrão
   ja: 既定のフォルダーを戻す
   ru: "Вернуть стандартные папки"
@@ -3046,7 +3046,7 @@ cmd.toggle_takeover:
   zh-TW: 開啟或關閉「用 Arke 開啟資料夾」
   zh-CN: 开启或关闭“用 Arke 打开文件夹”
   de: „Ordner in Arke öffnen“ ein- oder ausschalten
-  es: Activar o desactivar «Abrir carpetas en Arke»
+  es: Activar o desactivar “Abrir carpetas en Arke”
   pt-BR: Ativar ou desativar “Abrir pastas no Arke”
   ja: 「フォルダーを Arke で開く」のオン/オフを切り替え
   ru: Включить или выключить «Открывать папки в Arke»
@@ -3766,7 +3766,7 @@ cmd.view_icons_extra_large:
   zh-TW: 超大圖示檢視
   zh-CN: 超大图标视图
   de: Ansicht „Extragroße Symbole“
-  es: Vista Iconos extragrandes
+  es: Vista Iconos muy grandes
   pt-BR: Exibição de ícones extragrandes
   ja: 特大アイコン表示
   ru: "Вид «Огромные значки»"
@@ -4254,7 +4254,7 @@ layout.tip:
   zh-TW: "拖曳按鈕就能移動它們；按 Esc 取消。"
   zh-CN: "拖动按钮即可移动它们；按 Esc 取消。"
   de: "Schaltflächen zum Verschieben ziehen; Esc bricht ab."
-  es: "Arrastra los botones para moverlos; Esc cancela."
+  es: "Arrastre los botones para moverlos; Esc cancela."
   pt-BR: "Arraste os botões para movê-los; Esc cancela."
   ja: "ボタンをドラッグして移動します。Esc でキャンセルします。"
   ru: "Перетаскивайте кнопки, чтобы переместить их; Esc — отмена."
@@ -4272,7 +4272,7 @@ layout.keys:
   zh-TW: "Shift+Alt 加方向鍵移動項目，Delete 隱藏，Enter 重新顯示；按 Esc 取消。"
   zh-CN: "Shift+Alt 加方向键移动项目，Delete 隐藏，Enter 重新显示；按 Esc 取消。"
   de: "Umschalt+Alt mit einer Pfeiltaste verschiebt das Element, Entf blendet es aus, Eingabe wieder ein; Esc bricht ab."
-  es: "Mayús+Alt con una tecla de flecha mueve el elemento, Supr lo oculta, Entrar lo vuelve a mostrar; Esc cancela."
+  es: "Mayús+Alt con una tecla de flecha mueve el elemento, Supr lo oculta, Intro lo vuelve a mostrar; Esc cancela."
   pt-BR: "Shift+Alt com uma seta move o item, Delete o oculta, Enter o mostra de novo; Esc cancela."
   ja: "Shift+Alt と方向キーで項目を移動、Delete で非表示、Enter で再表示します。Esc でキャンセルします。"
   ru: "Shift+Alt со стрелкой перемещает элемент, Delete скрывает его, Enter показывает снова; Esc — отмена."
@@ -4362,7 +4362,7 @@ layout.tray_empty:
   zh-TW: "把項目拖到這裡就會隱藏"
   zh-CN: "把项目拖到这里即可隐藏"
   de: "Element hierher ziehen, um es auszublenden"
-  es: "Arrastra un elemento aquí para ocultarlo"
+  es: "Arrastre un elemento aquí para ocultarlo"
   pt-BR: "Arraste um item para cá para ocultá-lo"
   ja: "ここへドラッグすると非表示になります"
   ru: "Перетащите сюда элемент, чтобы скрыть его"
@@ -4470,7 +4470,7 @@ layout.hidden_tag:
   zh-TW: "已隱藏，點一下顯示"
   zh-CN: "已隐藏，点击显示"
   de: "Ausgeblendet, zum Anzeigen klicken"
-  es: "Oculto, haz clic para mostrar"
+  es: "Oculto, haga clic para mostrar"
   pt-BR: "Oculto, clique para mostrar"
   ja: "非表示、クリックで表示"
   ru: "Скрыто, щелкните, чтобы показать"
@@ -4506,7 +4506,7 @@ layout.drop_here:
   zh-TW: "放到這裡"
   zh-CN: "放到这里"
   de: "Hier ablegen"
-  es: "Suelta aquí"
+  es: "Suelte aquí"
   pt-BR: "Solte aqui"
   ja: "ここにドロップ"
   ru: "Отпустите здесь"
@@ -4596,7 +4596,7 @@ layout.bin:
   zh-TW: "拖到這裡隱藏"
   zh-CN: "拖到这里隐藏"
   de: "Zum Ausblenden hier ablegen"
-  es: "Suelta aquí para ocultar"
+  es: "Suelte aquí para ocultar"
   pt-BR: "Solte aqui para ocultar"
   ja: "ここにドロップして非表示"
   ru: "Отпустите здесь, чтобы скрыть"
@@ -4902,7 +4902,7 @@ layout.hide_item:
   zh-TW: "隱藏「%{name}」"
   zh-CN: "隐藏“%{name}”"
   de: "„%{name}“ ausblenden"
-  es: "Ocultar «%{name}»"
+  es: "Ocultar “%{name}”"
   pt-BR: "Ocultar “%{name}”"
   ja: "「%{name}」を非表示"
   ru: "Скрыть «%{name}»"

@@ -334,7 +334,7 @@ tint.paper:
   zh-TW: 側邊欄與檔案區同色
   zh-CN: 侧边栏与文件区同色
   de: Seitenleiste wie Dateibereich
-  es: Barra lateral como los archivos
+  es: Barra lateral como el área de archivos
   pt-BR: Barra lateral como os arquivos
   ja: サイドバーをファイル領域と同じ色に
   ru: "Боковая панель как область файлов"
@@ -352,7 +352,7 @@ tint.white:
   zh-TW: 檔案區純白
   zh-CN: 文件区纯白
   de: Dateibereich in Weiß
-  es: Área de archivos en blanco
+  es: Área de archivos blanca
   pt-BR: Área de arquivos em branco
   ja: ファイル領域を白に
   ru: "Белая область файлов"
@@ -946,7 +946,7 @@ settings.chosen_folder:
   zh-TW: 指定的資料夾
   zh-CN: 指定的文件夹
   de: Ein Ordner Ihrer Wahl
-  es: Una carpeta que elijas
+  es: Una carpeta que elija
   pt-BR: Uma pasta à sua escolha
   ja: 指定したフォルダー
   ru: Выбранная папка
@@ -1090,7 +1090,7 @@ settings.checkboxes_desc:
   zh-TW: "不按 Ctrl 也能用滑鼠多選"
   zh-CN: "不按 Ctrl 也能用鼠标多选"
   de: Mehrere Elemente ohne Strg auswählen
-  es: Seleccione varios elementos sin mantener Ctrl
+  es: Seleccione varios elementos sin mantener presionada la tecla Ctrl
   pt-BR: Selecione vários itens sem segurar Ctrl
   ja: Ctrl キーを押さずに複数の項目を選択
   ru: "Выбор нескольких элементов без удержания Ctrl"
@@ -1432,7 +1432,7 @@ menuorder.add_line:
   zh-TW: "新增分隔線"
   zh-CN: "添加分隔线"
   de: "Trennlinie hinzufügen"
-  es: "Añadir separador"
+  es: "Agregar separador"
   pt-BR: "Adicionar separador"
   ja: "区切り線を追加"
   ru: "Добавить разделитель"
@@ -1450,7 +1450,7 @@ menuorder.no_line:
   zh-TW: "分隔線要放在兩個項目之間，請選取下面緊接著另一個項目的項目"
   zh-CN: "分隔线要放在两个项目之间，请选择下面紧接着另一个项目的项目"
   de: "Eine Trennlinie steht zwischen zwei Einträgen. Einen Eintrag auswählen, auf den direkt ein weiterer folgt"
-  es: "Un separador va entre dos elementos. Selecciona uno que tenga otro justo debajo"
+  es: "Un separador va entre dos elementos. Seleccione uno que tenga otro justo debajo"
   pt-BR: "Um separador fica entre dois itens. Selecione um que tenha outro logo abaixo"
   ja: "区切り線は 2 つの項目の間に入ります。すぐ下に別の項目がある項目を選んでください"
   ru: "Разделитель ставится между двумя пунктами. Выберите пункт, сразу под которым есть другой"
@@ -1594,7 +1594,7 @@ menuorder.group_empty:
   zh-TW: "把項目拖進來"
   zh-CN: "把项目拖进来"
   de: "Einträge hierher ziehen"
-  es: "Arrastra elementos aquí"
+  es: "Arrastre elementos aquí"
   pt-BR: "Arraste itens para cá"
   ja: "ここに項目をドラッグ"
   ru: "Перетащите сюда пункты"
@@ -1612,7 +1612,7 @@ menuorder.group_elsewhere:
   zh-TW: "這種選單裡沒有它的項目，所以不會顯示。可以把項目拖進來。"
   zh-CN: "这种菜单里没有它的项目，所以不会显示。可以把项目拖进来。"
   de: "Kein Eintrag dieser Gruppe kommt in diesem Menü vor, daher erscheint sie dort nicht. Einträge lassen sich trotzdem hierher ziehen."
-  es: "Ningún elemento de este grupo aparece en este tipo de menú, así que no se muestra en él. Aun así, puedes arrastrar elementos aquí."
+  es: "Ningún elemento de este grupo corresponde a este tipo de menú, así que el grupo no se muestra en él. Aun así, puede arrastrar elementos aquí."
   pt-BR: "Nenhum item deste grupo aparece neste tipo de menu, por isso ele não é exibido ali. Você ainda pode arrastar itens para cá."
   ja: "この種類のメニューにはこのグループの項目がないため、表示されません。ここに項目をドラッグすることはできます。"
   ru: "В меню этого вида нет пунктов этой группы, поэтому там она не показывается. Но пункты можно перетащить сюда."
@@ -1702,7 +1702,7 @@ menuorder.pin_keys:
   zh-TW: "Enter 鍵把其他程式的項目釘到選單，或取消釘選"
   zh-CN: "Enter 键把其他程序的项目固定到菜单，或取消固定"
   de: "Eingabe heftet den Eintrag eines anderen Programms an das Menü an oder löst ihn"
-  es: "Entrar ancla al menú el elemento de otro programa o lo desancla"
+  es: "Intro ancla al menú el elemento de otro programa o lo desancla"
   pt-BR: "Enter fixa no menu o item de outro programa ou o desafixa"
   ja: "Enter キーで他のプログラムの項目をメニューにピン留めするか、ピン留めを外します"
   ru: "Ввод закрепляет в меню пункт другой программы или открепляет его"
@@ -1738,7 +1738,7 @@ menuorder.more_unknown:
   zh-TW: "開過一次這種選單後，其他程式的項目就會列在這裡"
   zh-CN: "打开过一次这种菜单后，其他程序的项目就会列在这里"
   de: "Einträge anderer Programme erscheinen hier, sobald dieses Menü einmal geöffnet wurde"
-  es: "Los elementos de otros programas aparecen aquí cuando hayas abierto este tipo de menú"
+  es: "Los elementos de otros programas aparecerán aquí cuando haya abierto este tipo de menú"
   pt-BR: "Os itens de outros programas aparecem aqui depois que você abrir este tipo de menu"
   ja: "この種類のメニューを一度開くと、他のプログラムの項目がここに表示されます"
   ru: "Пункты других программ появятся здесь, когда вы хотя бы раз откроете такое меню"
@@ -1972,7 +1972,7 @@ report.paste_hint:
   zh-TW: "GitHub 表單只會填入最有用的記錄。完整內容在剪貼簿裡：在表單的 Log 欄按 Ctrl+V 取代；太長的話，把存好的檔案拖進去。"
   zh-CN: "GitHub 表单里只会填入最有用的日志。完整内容在剪贴板里：在表单的 Log 框按 Ctrl+V 替换；太长的话，把保存的文件拖进去。"
   de: "Das GitHub-Formular erhält nur die nützlichsten Protokollzeilen. Der vollständige Bericht liegt in der Zwischenablage: Drücken Sie Strg+V im Feld „Log“, um sie zu ersetzen. Ist er zu lang, ziehen Sie die gespeicherte Datei hinein."
-  es: "El formulario de GitHub recibe solo las líneas de registro más útiles. El informe completo está en el portapapeles: pulse Ctrl+V en el cuadro Log para sustituirlas. Si es demasiado largo, arrastre el archivo guardado."
+  es: "El formulario de GitHub recibe solo las líneas de registro más útiles. El informe completo está en el portapapeles: presione Ctrl+V en el cuadro Log para sustituirlas. Si es demasiado largo, arrastre el archivo guardado."
   pt-BR: "O formulário do GitHub recebe apenas as linhas de log mais úteis. O relatório completo está na área de transferência: pressione Ctrl+V na caixa Log para substituí-las. Se for longo demais, arraste o arquivo salvo para lá."
   ja: "GitHub のフォームには、特に役立つログの行だけが入ります。完全なレポートはクリップボードにあります。フォームの Log 欄で Ctrl+V を押すと置き換えられます。長すぎる場合は、保存したファイルをドラッグしてください。"
   ru: "В форму GitHub попадают только самые полезные строки журнала. Полный отчет находится в буфере обмена: нажмите Ctrl+V в поле Log, чтобы заменить их. Если он слишком длинный, перетащите в форму сохраненный файл."
@@ -3520,7 +3520,7 @@ settings.start:
   zh-TW: "新視窗開啟位置"
   zh-CN: "新窗口打开位置"
   de: Neue Fenster öffnen
-  es: Las ventanas nuevas abren en
+  es: Las ventanas nuevas se abren en
   pt-BR: Novas janelas abrem em
   ja: 新しいウィンドウで開く場所
   ru: "При открытии окна показывать"
@@ -3934,7 +3934,7 @@ settings.folder_views_desc:
   zh-TW: "資料夾會以上次選擇的檢視、排序、分組與欄位開啟。要連裡面的資料夾一起，在排序按鈕裡勾選「也套用到子資料夾」"
   zh-CN: "文件夹会以上次选择的视图、排序、分组和列打开。要连里面的文件夹一起，在排序按钮里勾选“也应用到子文件夹”"
   de: Ordner öffnen sich mit der zuletzt dort gewählten Ansicht, Sortierung, Gruppierung und den Spalten. Sollen sie auch für die Ordner darin gelten, unter der Sortierschaltfläche „Auch auf Unterordner anwenden“ ankreuzen
-  es: Las carpetas se reabren con la vista, el orden, la agrupación y las columnas que eligió por última vez. Para usarlos también en las carpetas que contienen, marque «Aplicar también a las subcarpetas» en el botón de ordenar
+  es: Las carpetas se reabren con la vista, el orden, la agrupación y las columnas que eligió por última vez. Para usarlos también en las carpetas que contienen, marque “Aplicar también a las subcarpetas” en el botón de ordenar
   pt-BR: As pastas reabrem com a exibição, a ordenação, o agrupamento e as colunas que você escolheu por último. Para usá-los também nas pastas dentro delas, marque “Aplicar também às subpastas” no botão de ordenação
   ja: フォルダーを開くと、前回選んだ表示、並べ替え、グループ化、列が適用されます。中のフォルダーにも使うには、並べ替えボタンの「サブフォルダーにも適用」をオンにします
   ru: "Папки открываются с видом, сортировкой, группировкой и столбцами, выбранными там в последний раз. Чтобы они действовали и во вложенных папках, отметьте «Применять и к вложенным папкам» под кнопкой сортировки"
@@ -4366,7 +4366,7 @@ settings.columns_desc:
   zh-TW: "名稱一定會顯示，拖曳欄位標題可調整順序"
   zh-CN: "名称始终显示，拖动列标题可调整顺序"
   de: Name wird immer angezeigt. Spaltenköpfe ziehen, um die Reihenfolge zu ändern
-  es: Nombre siempre se muestra. Arrastre los encabezados para reordenar
+  es: La columna Nombre siempre se muestra. Arrastre los encabezados para reordenar
   pt-BR: Nome é sempre exibido. Arraste os cabeçalhos para reordenar
   ja: 名前は常に表示されます。見出しをドラッグして並べ替え
   ru: "Имя показывается всегда. Перетащите заголовки, чтобы изменить порядок"
@@ -4528,7 +4528,7 @@ settings.autostart:
   zh-TW: "登入 Windows 時啟動"
   zh-CN: "登录 Windows 时启动"
   de: Beim Anmelden an Windows starten
-  es: Iniciar al iniciar sesión en Windows
+  es: Ejecutar Arke al iniciar sesión en Windows
   pt-BR: Iniciar quando eu entrar no Windows
   ja: Windows にサインインしたときに起動
   ru: "Запускать при входе в Windows"
@@ -4564,7 +4564,7 @@ settings.autostart_linux:
   zh-TW: "登入時啟動"
   zh-CN: "登录时启动"
   de: Beim Anmelden starten
-  es: Iniciar al iniciar sesión
+  es: Ejecutar Arke al iniciar sesión
   pt-BR: Iniciar quando eu entrar
   ja: ログイン時に起動
   ru: "Запускать при входе в систему"
@@ -4620,7 +4620,7 @@ settings.menu_entry_comment:
   zh-TW: "瀏覽與管理檔案"
   zh-CN: "浏览和管理文件"
   de: "Dateien durchsuchen und verwalten"
-  es: "Explora y administra tus archivos"
+  es: "Explore y administre sus archivos"
   pt-BR: "Navegue e gerencie seus arquivos"
   ja: "ファイルを閲覧して管理します"
   ru: "Просмотр файлов и управление ими"
@@ -4746,7 +4746,7 @@ settings.also_keeps_running:
   zh-TW: "會一併開啟「關閉視窗後繼續在背景執行」"
   zh-CN: "会一并开启“关闭窗口后继续在后台运行”"
   de: "Schaltet auch „Nach dem Schließen der Fenster weiterlaufen“ ein"
-  es: "También activa «Seguir en ejecución al cerrar las ventanas»"
+  es: "También activa “Seguir en ejecución al cerrar las ventanas”"
   pt-BR: "Também ativa “Continuar em execução após fechar as janelas”"
   ja: "「ウィンドウを閉じても実行を続ける」もオンになります"
   ru: "Также включает «Продолжать работу после закрытия окон»"
@@ -4782,7 +4782,7 @@ settings.takeover_desc:
   zh-TW: "其他程式開的資料夾（含「在資料夾中顯示」）也用 Arke；關閉即還原"
   zh-CN: "其他程序打开的文件夹（含“在文件夹中显示”）也用 Arke；关闭即还原"
   de: "Ordner aus anderen Apps, auch „Im Ordner anzeigen“, öffnen in Arke; zum Rückgängigmachen ausschalten"
-  es: "Las carpetas que abren otras aplicaciones, también «Mostrar en carpeta», se abren en Arke; desactívelo para deshacerlo"
+  es: "Las carpetas que abren otras aplicaciones, también “Mostrar en carpeta”, se abren en Arke; desactívelo para deshacerlo"
   pt-BR: "Pastas abertas por outros aplicativos, incluindo \"Mostrar na pasta\", abrem no Arke; desative para desfazer"
   ja: "他のアプリが開くフォルダー（「フォルダーを開く」を含む）も Arke で開きます。オフで元に戻ります"
   ru: "Папки, которые открывают другие приложения, включая «Показать в папке», открываются в Arke; отключите, чтобы отменить"
@@ -5160,7 +5160,7 @@ settings.drag_default:
   zh-TW: "不按任何鍵拖曳檔案時"
   zh-CN: "不按任何键拖动文件时"
   de: Dateien ohne gedrückte Taste ziehen
-  es: Arrastrar archivos sin pulsar ninguna tecla
+  es: Arrastrar archivos sin presionar ninguna tecla
   pt-BR: Arrastar arquivos sem pressionar nenhuma tecla
   ja: キーを押さずにファイルをドラッグしたとき
   ru: "Перетаскивание файлов без нажатых клавиш"
@@ -5358,7 +5358,7 @@ settings.about:
   zh-TW: "關於與更新"
   zh-CN: "关于与更新"
   de: "Info und Updates"
-  es: "Acerca de y actualizaciones"
+  es: "Acerca de Arke y actualizaciones"
   pt-BR: "Sobre e atualizações"
   ja: "バージョン情報と更新"
   ru: "О программе и обновления"
@@ -6350,7 +6350,7 @@ settings.copy_path_style_desc:
   zh-TW: 「複製路徑」寫進剪貼簿的路徑格式
   zh-CN: “复制路径”写入剪贴板的路径格式
   de: Wie Pfad kopieren einen Pfad in die Zwischenablage schreibt
-  es: Cómo escribe Copiar ruta una ruta en el portapapeles
+  es: Formato con el que “Copiar ruta” copia la ruta al portapapeles
   pt-BR: Como Copiar caminho grava um caminho na área de transferência
   ja: 「パスのコピー」がクリップボードに書き込むパスの形式
   ru: "Как «Копировать путь» записывает путь в буфер обмена"
@@ -6676,7 +6676,7 @@ uninstall.step_takeover:
   zh-TW: "「在 Arke 開啟資料夾」（資料夾改回由檔案總管開啟）"
   zh-CN: "“在 Arke 中打开文件夹”（文件夹改回由文件资源管理器打开）"
   de: "„Ordner in Arke öffnen“ (Ordner öffnen sich wieder im Datei-Explorer)"
-  es: "«Abrir carpetas en Arke» (las carpetas vuelven a abrirse en el Explorador de archivos)"
+  es: "“Abrir carpetas en Arke” (las carpetas vuelven a abrirse en el Explorador de archivos)"
   pt-BR: "\"Abrir pastas no Arke\" (as pastas voltam a abrir no Explorador de Arquivos)"
   ja: "「フォルダーを Arke で開く」（フォルダーは再びエクスプローラーで開きます）"
   ru: "«Открывать папки в Arke» (папки снова будут открываться в Проводнике)"
@@ -7199,7 +7199,7 @@ report.email:
   zh-TW: "也可以把問題寄到 %{address}"
   zh-CN: "也可以把问题发送到 %{address}"
   de: "Probleme können auch an %{address} gesendet werden"
-  es: "También puede enviar los problemas a %{address}"
+  es: "También puede informar de los problemas escribiendo a %{address}"
   pt-BR: "Também é possível enviar problemas para %{address}"
   ja: "問題は %{address} に送ることもできます"
   ru: "О проблемах можно также сообщить на %{address}"
@@ -7325,7 +7325,7 @@ shortcuts.add:
   zh-TW: 為「%{name}」再加一組快速鍵
   zh-CN: 为“%{name}”再加一组快捷键
   de: "Weitere Tastenkombination für %{name} hinzufügen"
-  es: "Añadir otro atajo para %{name}"
+  es: "Agregar otro atajo para %{name}"
   pt-BR: "Adicionar outro atalho para %{name}"
   ja: "%{name} にショートカットを追加"
   ru: "Добавить ещё одно сочетание клавиш для «%{name}»"
@@ -8101,7 +8101,7 @@ settings.reset_all_message:
   zh-TW: "外觀、瀏覽、分頁等設定會回到預設。最愛、右鍵選單、快速鍵、搜尋排除的資料夾，以及與 Windows 的整合（開啟資料夾、Win+E、開始功能表、登入時啟動、背景執行）不會變。"
   zh-CN: "外观、浏览、标签页等设置会恢复默认。收藏夹、右键菜单、快捷键、搜索排除的文件夹，以及与 Windows 的集成（打开文件夹、Win+E、开始菜单、登录时启动、后台运行）不会变。"
   de: "Darstellung, Durchsuchen, Registerkarten und die übrigen Einstellungen werden zurückgesetzt. Favoriten, Kontextmenü, Tastenkombinationen, die von der Suche ausgeschlossenen Ordner und die Einbindung in Windows (Ordner öffnen, Win+E, Startmenü, Start bei der Anmeldung, Ausführung im Hintergrund) bleiben, wie sie sind."
-  es: "La apariencia, la exploración, las pestañas y los demás ajustes vuelven a sus valores predeterminados. Sus favoritos, el menú contextual, los métodos abreviados, las carpetas excluidas de la búsqueda y la integración con Windows (abrir carpetas, Win+E, el menú Inicio, iniciar al iniciar sesión, ejecutarse en segundo plano) no cambian."
+  es: "La apariencia, la exploración, las pestañas y los demás ajustes vuelven a sus valores predeterminados. Sus favoritos, el menú contextual, los métodos abreviados, las carpetas excluidas de la búsqueda y la integración con Windows (abrir carpetas, Win+E, el menú Inicio, ejecutar Arke al iniciar sesión, ejecutarse en segundo plano) no cambian."
   pt-BR: "Aparência, navegação, guias e as demais configurações voltam ao padrão. Seus favoritos, o menu de contexto, os atalhos de teclado, as pastas excluídas da pesquisa e a integração com o Windows (abrir pastas, Win+E, menu Iniciar, iniciar ao entrar, executar em segundo plano) continuam como estão."
   ja: "外観、閲覧、タブなどの設定が既定に戻ります。お気に入り、コンテキスト メニュー、キーボード ショートカット、検索から除外したフォルダー、Windows との統合（フォルダーを開く、Win+E、スタート メニュー、サインイン時に起動、バックグラウンドで実行）は変わりません。"
   ru: "Оформление, просмотр, вкладки и остальные параметры вернутся к значениям по умолчанию. Избранное, контекстное меню, сочетания клавиш, папки, исключенные из поиска, и способ работы Arke с Windows (открытие папок, Win+E, меню «Пуск», запуск при входе, работа в фоне) останутся как есть."
