@@ -50,38 +50,72 @@ fn scrolling_over(
     scroll: &ScrollHandle,
     frame: Div,
 ) -> Div {
-    // Row positions are laid out unscrolled (from the last frame); the edges in those terms follow
-    // the current scroll. A row cut off at either edge fades by how much of it is hidden, so the
-    // top reads like the bottom instead of a hard cut.
-    // The wheel may have pushed the offset past the ends; it is only brought back as the list is
-    // laid out, after this, and nothing draws again then (#1055).
-    let offset = scroll.offset().y.clamp(-scroll.max_offset().y, px(0.));
-    let top = scroll.bounds().top() - offset;
-    let edge = scroll.bounds().bottom() - offset;
-    // Only rows: the tiles are one item, which would fade whole with a sliver of it cut off.
-    let tallest = theme::h_row_side() * 1.6;
-    let items = items.into_iter().enumerate().map(|(ix, item)| {
-        let row = scroll.bounds_for_item(ix);
-        let cut = row
-            .filter(|b| b.size.height <= tallest)
-            .and_then(|b| cut_opacity((b.top(), b.size.height), (top, edge)));
-        match cut {
+    let dimmed = cut_rows(scroll, items.len());
+    let items = items
+        .into_iter()
+        .zip(dimmed.clone())
+        .map(|(item, cut)| match cut {
             Some(opacity) => div()
+                .debug_selector(|| "cut-row".to_owned())
                 .flex()
                 .flex_col()
                 .opacity(opacity)
                 .child(item)
                 .into_any_element(),
             None => item,
-        }
-    });
-    frame.flex().flex_col().children(under).child(
-        list.flex_initial()
-            .min_h_0()
-            .overflow_y_scroll()
-            .track_scroll(scroll)
-            .children(items),
-    )
+        });
+    // Dimmed by where the rows were last frame: with the window another height, or more or fewer
+    // rows, others are cut off now, so they are drawn once more. After the list, which it asks.
+    let check = {
+        let scroll = scroll.clone();
+        gpui::canvas(
+            move |_, window, _| {
+                if cut_rows(&scroll, dimmed.len()) != dimmed {
+                    window.request_animation_frame();
+                }
+            },
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .size_0()
+    };
+    frame
+        .flex()
+        .flex_col()
+        .children(under)
+        .child(
+            list.flex_initial()
+                .min_h_0()
+                .overflow_y_scroll()
+                .track_scroll(scroll)
+                .children(items),
+        )
+        .child(check)
+}
+
+/// How each of the `count` rows of a scrolling list is dimmed, where it was laid out last
+/// ([`cut_opacity`]).
+fn cut_rows(scroll: &ScrollHandle, count: usize) -> Vec<Option<f32>> {
+    // Row positions are laid out unscrolled; the edges in those terms follow the current scroll. A
+    // row cut off at either edge fades by how much of it is hidden, so the top reads like the
+    // bottom instead of a hard cut.
+    // The wheel may have pushed the offset past the ends; it is only brought back as the list is
+    // laid out (#1055).
+    let offset = scroll.offset().y.clamp(-scroll.max_offset().y, px(0.));
+    let view = (
+        scroll.bounds().top() - offset,
+        scroll.bounds().bottom() - offset,
+    );
+    // Only rows: the tiles are one item, which would fade whole with a sliver of it cut off.
+    let tallest = theme::h_row_side() * 1.6;
+    (0..count)
+        .map(|ix| {
+            scroll
+                .bounds_for_item(ix)
+                .filter(|b| b.size.height <= tallest)
+                .and_then(|b| cut_opacity((b.top(), b.size.height), view))
+        })
+        .collect()
 }
 
 /// The opacity of a row (its top and height) that an edge of the view (top and bottom) cuts off;
@@ -587,13 +621,6 @@ impl Sidebar {
         self.keys.enter(Part::Below);
         let below_items = self.place_rows(&runs.below, !lead, current.as_deref(), &places, cx);
         self.reveal_here();
-        // Items cut off by an edge are dimmed by where they were last frame (`scrolling_over`):
-        // with more or fewer of them (the tree parts its rows by the row the keyboard is on),
-        // that was another item's place, so they are drawn once more.
-        let drawn = (items.len(), below_items.len());
-        if self.items_drawn.replace(drawn) != drawn {
-            self.frame_wanted.set(true);
-        }
         self.keys.enter(Part::Foot);
         let foot = self.render_foot(cx);
         self.keys.enter(Part::Above);

@@ -582,8 +582,6 @@ pub(crate) struct Sidebar {
     pub(super) window_scale: std::cell::Cell<f32>,
     /// The window's height as of the last frame: how many of a folder's rows can be in view.
     window_height: std::cell::Cell<Pixels>,
-    /// How many items the lists of places above and below the tabs had last frame.
-    items_drawn: std::cell::Cell<(usize, usize)>,
     /// The current folder's row in the tree (under This PC or Network) as drawn last: the list it
     /// is in and its index there. A favorite's own row isn't one.
     pub(super) here_row: std::cell::Cell<Option<(Part, usize)>>,
@@ -691,7 +689,6 @@ impl Sidebar {
             fav_here: std::cell::Cell::new(false),
             window_scale: std::cell::Cell::new(1.),
             window_height: std::cell::Cell::default(),
-            items_drawn: std::cell::Cell::default(),
             here_row: std::cell::Cell::new(None),
             snap_tiles: std::cell::Cell::new(false),
             tile_rows: std::cell::Cell::new(0),

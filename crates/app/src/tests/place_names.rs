@@ -584,6 +584,37 @@ fn the_collapsed_sidebar_lists_the_network_places(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds(r"rail docs (\\nas) (Z:)").is_some());
 }
 
+/// A row that an edge of its list cut off is dimmed, and no longer once a taller window shows all of
+/// it, without waiting for something else to draw the window again.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
+fn a_taller_window_shows_no_row_as_cut_off(cx: &mut TestAppContext) {
+    use gpui::px;
+    let (_ws, cx) = window(cx);
+    change_shares(cx, |shares| {
+        shares.extend((0..12).map(|n| PathBuf::from(format!(r"\\nas\share {n:02}"))));
+    });
+    for collapsed in [true, false] {
+        change(cx, |st| st.sidebar_collapsed = collapsed);
+        // Heights apart by less than a row, so that one of them cuts a row off.
+        let cut = (0..4).any(|n| {
+            cx.simulate_resize(gpui::size(px(1000.), px(500. + 9. * n as f32)));
+            super::kit::come_to_rest(cx);
+            cx.debug_bounds("cut-row").is_some()
+        });
+        assert!(
+            cut,
+            "a short window cuts a row off (collapsed: {collapsed})"
+        );
+        cx.simulate_resize(gpui::size(px(1000.), px(1400.)));
+        super::kit::come_to_rest(cx);
+        assert!(
+            cx.debug_bounds("cut-row").is_none(),
+            "all in view (collapsed: {collapsed})"
+        );
+    }
+}
+
 /// The letters under a network place's icon stay in its button with the largest interface and text.
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "Windows drive letters")]
