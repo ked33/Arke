@@ -516,10 +516,94 @@ fn the_collapsed_sidebar_shows_a_place_without_a_letter_as_its_icon(cx: &mut Tes
     );
     change(cx, |st| st.sidebar_collapsed = true);
     refresh(cx);
-    assert!(cx.debug_bounds("rail-drive-icon Files None").is_some());
+    assert!(cx.debug_bounds("rail-drive-icon Files None Fi").is_some());
     assert!(
         cx.debug_bounds("rail-drive-icon Local Disk (C:) Some('C')")
             .is_some()
+    );
+}
+
+/// #2884: the collapsed sidebar has everything the full one lists under Network, under the drives
+/// and in its order: the mapped drives as their letters, the shares and the saved locations with
+/// the first two letters of their names. With Network hidden only the mapped drives stay, among This
+/// PC's, as in the full sidebar.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
+fn the_collapsed_sidebar_lists_the_network_places(cx: &mut TestAppContext) {
+    let (ws, cx) = window(cx);
+    change_shares(cx, |shares| {
+        shares.insert(0, PathBuf::from(r"\\nas\照片備份"));
+    });
+    change(cx, |st| {
+        st.remote_places.push(crate::settings::RemotePlace {
+            url: "sftp://me@files/srv".into(),
+            key_file: None,
+            other: serde_json::Map::new(),
+        });
+    });
+    refresh(cx);
+    let site = "srv (files)";
+    let rows = [SHARE_ROW, "照片備份 (nas)", site];
+    for row in rows {
+        assert!(sidebar_shows(cx, row), "{row} in the full sidebar");
+    }
+    change(cx, |st| st.sidebar_collapsed = true);
+    refresh(cx);
+    let top = |cx: &mut VisualTestContext, name: String| {
+        let bounds = cx.debug_bounds(name.clone().leak());
+        bounds.unwrap_or_else(|| panic!("{name} isn't there")).top()
+    };
+    let tops = [
+        "Local Disk (C:) Some('C')".to_owned(),
+        format!("{} Some('Z')", r"docs (\\nas) (Z:)"),
+        format!("{SHARE_ROW} None do"),
+        "照片備份 (nas) None 照片".to_owned(),
+        format!("{site} None sr"),
+    ]
+    .map(|shown| top(cx, format!("rail-drive-icon {shown}")));
+    assert!(tops.is_sorted(), "in the full sidebar's order: {tops:?}");
+    // A click opens it, as a drive's does.
+    let share = cx
+        .debug_bounds(format!("rail {SHARE_ROW}").leak())
+        .expect("drawn");
+    cx.simulate_click(share.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    assert_eq!(
+        view.update(cx, |v, _| v.current_path().map(Path::to_path_buf)),
+        Some(PathBuf::from(r"\\nas\docs"))
+    );
+
+    change(cx, |st| {
+        st.hidden_sections = vec![crate::settings::SidebarSection::Network];
+    });
+    refresh(cx);
+    for row in rows {
+        assert!(cx.debug_bounds(format!("rail {row}").leak()).is_none());
+    }
+    assert!(cx.debug_bounds(r"rail docs (\\nas) (Z:)").is_some());
+}
+
+/// The letters under a network place's icon stay in its button with the largest interface and text.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
+fn the_network_places_letters_fit_their_buttons(cx: &mut TestAppContext) {
+    let (_ws, cx) = window(cx);
+    change(cx, |st| {
+        st.sidebar_collapsed = true;
+        st.ui_scale = crate::theme::SCALES[crate::theme::SCALES.len() - 1];
+        st.text_size = crate::theme::TEXT_SIZES.last().copied();
+    });
+    refresh(cx);
+    let button = cx
+        .debug_bounds(format!("rail {SHARE_ROW}").leak())
+        .expect("drawn");
+    let shown = cx
+        .debug_bounds(format!("rail-drive-icon {SHARE_ROW} None do").leak())
+        .expect("drawn");
+    assert!(
+        shown.top() >= button.top() && shown.bottom() <= button.bottom(),
+        "{shown:?} in {button:?}"
     );
 }
 

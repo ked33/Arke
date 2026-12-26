@@ -65,8 +65,7 @@ pub(super) use sections::{section_hidden, section_label, section_menu};
 pub(super) use submenu::{OpenPlaceMenu, SubMenu};
 pub(super) use tabs::tab_layout_button;
 pub(super) use tiles::TILE_LIFT;
-pub(super) use tree::in_this_pc;
-pub(super) use tree::place_default_name;
+pub(super) use tree::{in_network_section, in_this_pc, place_default_name};
 pub(super) use tree_run::Run;
 
 #[derive(Clone, Debug, PartialEq, Eq)]

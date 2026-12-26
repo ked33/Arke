@@ -27,7 +27,7 @@ use crate::components::{IconButton, IconButtonSize};
 use crate::explorer::drop_policy::Role;
 use crate::explorer::{DropPlace, file_icon, kind_icon, path_icon};
 use crate::folder_icon::folder_icon;
-use crate::place_names::share_label;
+use crate::place_names::{remote_label, share_label};
 use crate::settings::{SettingsStore, SidebarSection};
 use crate::shell::{KnownFolder, Place, PlaceKind};
 use crate::theme;
@@ -1276,67 +1276,12 @@ impl Sidebar {
             return;
         }
         let start = out.len();
-        self.render_places(
-            places,
-            |kind| matches!(kind, PlaceKind::Drive { remote: true, .. }),
-            current,
-            out,
-            cx,
-        );
-        // Named first, with the names borrowed rather than copied on every frame: drawing the rows
-        // needs `cx` to itself.
-        let (shares, remotes) = {
-            let store = SettingsStore::global(cx).read(cx);
-            let settings = &store.settings;
-            let names = &settings.place_names;
-            // Stored newest first (for eviction, in the session) but listed by name, so rows
-            // don't jump around as shares are visited.
-            let mut shares: Vec<PathBuf> = store
-                .state
-                .get()
-                .net_places
-                .iter()
-                .filter(|s| !crate::place_names::listed_among(places, s))
-                .cloned()
-                .collect();
-            shares.sort_by_cached_key(|s| arke_core::sort::NameKey::new(&s.to_string_lossy()));
-            let shares: Vec<(PathBuf, String)> = shares
-                .into_iter()
-                .map(|share| {
-                    let label = crate::place_names::shown_name(names, &share)
-                        .unwrap_or_else(|| share_label(&share));
-                    (share, label)
-                })
-                .collect();
-            // Saved SFTP and WebDAV locations; not contacted until expanded or opened.
-            let remotes: Vec<(PathBuf, String)> = settings
-                .remote_places
-                .iter()
-                .map(|p| {
-                    let label = crate::place_names::shown_name(names, &p.url)
-                        .unwrap_or_else(|| remote_label(&p.url));
-                    (p.url.clone(), label)
-                })
-                .collect();
-            (shares, remotes)
-        };
-        for (share, label) in shares {
+        self.render_places(places, in_network_section, current, out, cx);
+        let locations =
+            crate::place_names::network_locations(SettingsStore::global(cx).read(cx), places);
+        for (path, label) in locations {
             self.render_tree(
-                &share,
-                label,
-                None,
-                TreeIcon::Place(Icon::NetDrive),
-                0,
-                None,
-                current,
-                false,
-                out,
-                cx,
-            );
-        }
-        for (url, label) in remotes {
-            self.render_tree(
-                &url,
+                &path,
                 label,
                 None,
                 TreeIcon::Place(Icon::NetDrive),
@@ -1549,6 +1494,12 @@ pub(in crate::workspace) const fn in_this_pc(kind: PlaceKind, mapped: bool) -> b
     }
 }
 
+/// The places listed under Network, before the shares and saved locations
+/// (`place_names::network_locations`): the mapped drives. In both sidebars, as [`in_this_pc`].
+pub(in crate::workspace) const fn in_network_section(kind: PlaceKind) -> bool {
+    matches!(kind, PlaceKind::Drive { remote: true, .. })
+}
+
 /// How many places the tree can follow into: This PC's, and the mapped drives wherever they are
 /// listed (under Network too, #1830), so the tree follows again once they have loaded.
 fn this_pc_count(places: &[Place]) -> usize {
@@ -1592,22 +1543,6 @@ fn follow_chain(places: &[Place], here: &Path) -> Vec<PathBuf> {
         .collect();
     chain.reverse();
     chain
-}
-
-/// Sidebar label of a saved remote location: the folder and its server, or just the server.
-fn remote_label(url: &Path) -> String {
-    let Some(url) = arke_core::remote::RemoteUrl::from_path(url) else {
-        return url.display().to_string();
-    };
-    match url.name() {
-        Some(name) => t!(
-            "sidebar.share_label",
-            share = name,
-            server = url.host_port()
-        )
-        .into_owned(),
-        None => url.host_port(),
-    }
 }
 
 /// What a place that can be renamed is called without a custom name: a mapped drive (its name
