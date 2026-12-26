@@ -443,6 +443,9 @@ impl Explorer {
         });
         let label: SharedString = col.label().into_owned().into();
         let order = self.col_order();
+        // Type behind the others for lack of room isn't where it was put: moving it, or another
+        // column beside it, would save a place that isn't the one seen.
+        let out_of_place = col == Col::Type && self.measured.type_last;
         let cell = label_cell(
             ("details-header", col as usize),
             || format!("details-header-{}", col.key()),
@@ -462,23 +465,25 @@ impl Explorer {
                 }))
         })
         // Reordering: drag any header but Name, and those of a zip, onto another.
-        .when(col.movable(), |d| {
+        .when(col.movable() && !out_of_place, |d| {
             d.on_drag(DraggedHeader(col), move |_, _, _, cx| {
                 cx.new(|_| HeaderGhost(label.clone()))
             })
         })
-        .drag_over::<DraggedHeader>(move |style, dragged, _, _| {
-            // A line where the column will land: before this one when moving left, after it
-            // when moving right.
-            match drop_side(dragged.0, col, &order) {
-                Some(true) => style.border_r_2().border_color(theme::signal()),
-                Some(false) => style.border_l_2().border_color(theme::signal()),
-                None => style,
-            }
-        })
-        .on_drop(cx.listener(move |this, dragged: &DraggedHeader, _, cx| {
-            this.move_column(dragged.0, col, cx);
-        }));
+        .when(!out_of_place, |d| {
+            d.drag_over::<DraggedHeader>(move |style, dragged, _, _| {
+                // A line where the column will land: before this one when moving left, after it
+                // when moving right.
+                match drop_side(dragged.0, col, &order) {
+                    Some(true) => style.border_r_2().border_color(theme::signal()),
+                    Some(false) => style.border_l_2().border_color(theme::signal()),
+                    None => style,
+                }
+            })
+            .on_drop(cx.listener(move |this, dragged: &DraggedHeader, _, cx| {
+                this.move_column(dragged.0, col, cx);
+            }))
+        });
         if col == Col::Name {
             // The label part of the Name header (see `name_header`).
             return cell.flex_1().min_w_0().into_any_element();

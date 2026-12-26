@@ -4935,6 +4935,78 @@ fn split_panes_put_the_type_column_last_when_narrow(cx: &mut TestAppContext) {
     assert_eq!(order(cx), as_put, "back in its place");
 }
 
+/// With Type behind the others in a narrow split pane (#3010), dragging headers saves what the
+/// user moved and nothing else: Type, not where it was put, neither moves nor is moved beside.
+#[gpui::test]
+fn headers_dragged_with_type_last_save_the_right_order(cx: &mut TestAppContext) {
+    use crate::prefs::Col;
+    use gpui::{Modifiers, MouseButton, point, px, size};
+    let fs = folders(&[r"C:\a", r"C:\b"]);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\a");
+    let first = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &first, "load", loaded(r"C:\a"));
+    cx.simulate_resize(size(px(900.), px(900.)));
+    split_to(&ws, cx, r"C:\b");
+    cx.run_until_parked();
+    let order = |cx: &mut VisualTestContext| {
+        first.update(cx, |v, _| {
+            let cells = v.header_columns_for_test();
+            cells.into_iter().map(|c| c.0).collect::<Vec<_>>()
+        })
+    };
+    let at = |cx: &mut VisualTestContext, col: Col| {
+        first.update(cx, |v, _| {
+            let y = v.list_bounds_for_test().top() - crate::theme::h_header() / 2.;
+            let cells = v.header_columns_for_test();
+            let (_, left, width) = cells.into_iter().find(|c| c.0 == col).expect("shown");
+            point(left + width / 2., y)
+        })
+    };
+    // Scrolls the two headers to the middle of the pane first: not all of them fit in it.
+    let drag = |cx: &mut VisualTestContext, moved: Col, target: Col| {
+        let list = first.update(cx, |v, _| v.list_bounds_for_test());
+        let middle = (at(cx, moved).x + at(cx, target).x) / 2.;
+        cx.simulate_event(gpui::ScrollEvent {
+            position: list.center(),
+            delta: gpui::ScrollDelta::Pixels(point(list.center().x - middle, px(0.))),
+            ..Default::default()
+        });
+        cx.run_until_parked();
+        let (from, to) = (at(cx, moved), at(cx, target));
+        for x in [from.x, to.x] {
+            assert!(x > list.left() && x < list.right(), "in view");
+        }
+        cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+        let on_the_way = from + (to - from) / 2.;
+        cx.simulate_mouse_move(on_the_way, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+        cx.run_until_parked();
+    };
+    let narrow = [Col::Name, Col::Modified, Col::Size, Col::Type];
+    assert_eq!(order(cx), narrow);
+    drag(cx, Col::Type, Col::Size);
+    drag(cx, Col::Size, Col::Type);
+    assert_eq!(order(cx), narrow);
+    let stored = |cx: &mut VisualTestContext| {
+        cx.simulate_resize(size(px(2400.), px(900.)));
+        cx.run_until_parked();
+        let wide = order(cx);
+        cx.simulate_resize(size(px(900.), px(900.)));
+        cx.run_until_parked();
+        wide
+    };
+    let as_put = [Col::Name, Col::Modified, Col::Type, Col::Size];
+    assert_eq!(stored(cx), as_put, "nothing was moved");
+    drag(cx, Col::Size, Col::Modified);
+    assert_eq!(order(cx), [Col::Name, Col::Size, Col::Modified, Col::Type]);
+    assert_eq!(
+        stored(cx),
+        [Col::Name, Col::Size, Col::Modified, Col::Type],
+        "Size went before the date, Type kept its place after it"
+    );
+}
+
 /// Tabs drag with the favorites' reorder (`arke_ui::reorder`): the dragged tab's place stays
 /// empty while its copy follows the pointer, the tab it passes slides into its new place, and let
 /// go over its own empty place it stays there (not sent to the end), gliding in from under the
