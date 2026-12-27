@@ -451,8 +451,9 @@ fn open(
         });
     }
     // "Show in folder" looks the folder's window up next: the stand-in collects what it selects.
-    // Nobody selects anything after "Open in new window".
-    if let Some(folder) = path.clone().filter(|p| p.is_absolute() && !new_window) {
+    // Also for "Open in new window": some machines run that verb for "Show in folder" (#3060), and
+    // when File Explorer's command ran it, nobody asks the stand-in anything.
+    if let Some(folder) = path.clone().filter(|p| p.is_absolute()) {
         let _ = crate::platform::windows::openinfolder::start_for(folder, id, |folder, items| {
             let count = items.len();
             let outcome =
