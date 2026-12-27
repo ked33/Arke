@@ -379,6 +379,8 @@ pub(crate) enum ErrorAction {
     Unlock(PathBuf),
     /// A drive that can't be read (#1516): try it again, or Format it through Windows' dialog.
     BrokenDrive(PathBuf),
+    /// A disc that can't be listed: try it again, or open it in File Explorer, which burns.
+    UnlistedDisc(PathBuf),
     /// "Get access permanently" to this folder, whose permissions refuse the user, as File
     /// Explorer's Continue does (#1085), then open it. `asking` while the system's permission
     /// prompt is up and the permissions change.
@@ -415,6 +417,11 @@ pub(crate) enum AppEvent {
     DriveBroken {
         root: PathBuf,
         fault: crate::shell::DriveFault,
+    },
+    /// The drive that failed to open holds discs, and whether the one in it is blank.
+    DiscUnlisted {
+        root: PathBuf,
+        blank: bool,
     },
     /// The locked drive can be listed now: it is opened, if it is still what failed.
     DriveUnlocked(PathBuf),
