@@ -1190,6 +1190,41 @@ fn the_pane_row_keeps_up_with_a_resize(cx: &mut TestAppContext) {
     }
 }
 
+/// #3042: the row comes to rest however wide the pane is. At 125 % and 150 %, where widths have
+/// fractions, a row that fits to the pixel went back and forth between two layouts for ever: at
+/// 125 % in the reporter's window with a sidebar of 248 px and several items selected. The
+/// sidebar goes through every width it can have on that screen.
+#[gpui::test]
+fn the_pane_row_comes_to_rest_at_every_width(cx: &mut TestAppContext) {
+    /// More frames than any change takes.
+    const FRAMES: usize = 12;
+    let (_ws, view, cx) = open_deep(cx, 1600.);
+    cx.simulate_keystrokes("ctrl-a");
+    for scale in [1.25_f32, 1.5] {
+        cx.simulate_scale_factor_change(scale);
+        cx.simulate_resize(size(px(1395. / scale), px(650.)));
+        settle(cx);
+        let on_screen = |width: f32| (width * scale).ceil() as u16;
+        for sidebar in on_screen(180.)..=on_screen(420.) {
+            cx.update(|window, _| {
+                crate::theme::set_sidebar_base(f32::from(sidebar) / scale);
+                window.refresh();
+            });
+            cx.run_until_parked();
+            let mut frames = 0;
+            while cx.update(gpui::Window::simulate_next_frame) > 0 {
+                cx.run_until_parked();
+                frames += 1;
+                assert!(
+                    frames < FRAMES,
+                    "at {scale} with a sidebar {sidebar} pixels wide it never rests: {}",
+                    view.update(cx, |v, _| v.row_debug_for_test())
+                );
+            }
+        }
+    }
+}
+
 /// #2129: going up selects the folder left, which swaps the row's info for the selection's
 /// buttons and takes room from the path bar. The levels of a long path fold for the room of that
 /// very frame, not the frame before, so the first frame draws what the settled row does.

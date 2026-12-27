@@ -806,8 +806,14 @@ impl Explorer {
             return fold::row_layout(room, 0., &parts);
         }
         let (info, tools) = (self.row_slots.info.get(), self.row_slots.tools.get());
+        // Added up in the screen's pixels, whole numbers: at 125 % the widths have fractions that
+        // f32 doesn't hold, and the same room came to a hair more or less depending on how the
+        // three shared it. Where the row fits to the pixel, that went back and forth between two
+        // layouts for ever (#3042).
+        let scale = window.scale_factor();
         let [path, info, tools] = [path, info, tools].map(f32::from);
-        let room = path + info + tools;
+        let on_screen = [path, info, tools].map(|width| (width * scale).round());
+        let room = on_screen.iter().sum::<f32>() / scale;
         let share = self.path_bar_share();
         let layout = fold::row_layout(room, share, &parts);
         // What the path bar gets in this frame: the measured slot moved by what the info and the
