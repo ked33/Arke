@@ -1,6 +1,6 @@
 ---
 default: patch
-area: menus
+area: menu
 issues: [3058]
 ---
 
