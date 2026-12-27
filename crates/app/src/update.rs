@@ -908,44 +908,6 @@ fn delete_old(exe: &Path) {
     }
 }
 
-/// The name `exe` had before the installer set it aside as `.kept`, when it still has that name:
-/// something refused to give arke.exe back, so the installer started it as it was (#3043).
-pub(crate) fn name_before_setup(exe: &Path) -> Option<PathBuf> {
-    let before = PathBuf::from(exe.to_str()?.strip_suffix(".kept")?);
-    let program = before
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("exe"));
-    program.then_some(before)
-}
-
-/// Started as `arke.exe.kept` ([`name_before_setup`]): renames the program back to arke.exe as
-/// soon as whatever refuses that lets go, waiting twice as long after each try. `exe_follow` sees
-/// the new name, and only then does folder handling name this program again. Done when it has the
-/// name, or when another Arke does: an update put in since.
-pub(crate) fn take_name_back() {
-    let Some((exe, before)) = std::env::current_exe()
-        .ok()
-        .and_then(|exe| name_before_setup(&exe).map(|before| (exe, before)))
-    else {
-        return;
-    };
-    log::warn!("running as {}: arke.exe can't be had yet", exe.display());
-    crate::platform::spawn_thread("take-name-back", move || {
-        let mut wait = std::time::Duration::from_secs(1);
-        while !before.exists() {
-            match std::fs::rename(&exe, &before) {
-                Ok(()) => {
-                    log::info!("arke.exe has its name again");
-                    return;
-                }
-                Err(err) => log::info!("arke.exe can't be had: {err}"),
-            }
-            std::thread::sleep(wait);
-            wait = wait.saturating_mul(2);
-        }
-    });
-}
-
 /// At startup (background thread): delete the old programs beside this one ([`delete_old`]) and
 /// what the updates folder holds for
 /// this version or older (the update that ran, or one overtaken). Returns a download for a newer
@@ -2993,18 +2955,6 @@ mod tests {
         std::fs::write(dir.join("arke.exe.kept"), b"x").unwrap();
         delete_old(&exe);
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
-    }
-
-    /// #3043: only a program the installer set aside has a name to go back to.
-    #[test]
-    fn a_program_set_aside_knows_its_name() {
-        assert_eq!(
-            name_before_setup(Path::new("D:/Arke/arke.exe.kept")),
-            Some("D:/Arke/arke.exe".into())
-        );
-        for other in ["D:/Arke/arke.exe", "D:/Arke/arke.exe.old", "D:/notes.kept"] {
-            assert_eq!(name_before_setup(Path::new(other)), None, "{other}");
-        }
     }
 
     /// A download kept for later goes in or runs only while it is still what was downloaded:

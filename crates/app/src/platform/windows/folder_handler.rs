@@ -146,10 +146,10 @@ impl Handler {
     }
 
     /// Whether the program has the name it is started by. Not when a failed update left it running
-    /// as arke.exe.kept (`update::take_name_back`): that name goes again, and what is registered
+    /// as arke.exe.kept (`exe_follow::take_name_back`): that name goes again, and what is registered
     /// with it isn't known as Arke's own later.
     fn has_its_name(&self) -> bool {
-        crate::update::name_before_setup(&self.exe).is_none()
+        super::exe_follow::name_before_setup(&self.exe).is_none()
     }
 
     /// Makes the registry match `wanted`: on registers (or repairs) the handler, Win+E included

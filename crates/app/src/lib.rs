@@ -743,7 +743,7 @@ fn app_main(mut args: Args) {
             update_quiet::mark_resident(resident, background);
             // After `follow_registration`, which watches where the program goes.
             if resident {
-                update::take_name_back();
+                platform::takeover::take_name_back();
             }
             cx.on_app_quit(|cx| {
                 // Before the update goes in, which uses up why Arke quits.

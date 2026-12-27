@@ -630,7 +630,7 @@ var
   KeptRuns: Boolean;
 begin
   { The old version has no name to be started by, but is there: it is started as it is, and takes
-    its name back once it can (crates/app/src/update.rs, `take_name_back`). }
+    its name back once it can (`take_name_back` in Arke). }
   KeptRuns := not Back and FileExists(Kept);
   { Arke would find the download again and put it in by itself, over and over. The file itself is
     in use while Setup runs. }
