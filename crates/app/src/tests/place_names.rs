@@ -567,12 +567,8 @@ fn the_collapsed_sidebar_lists_the_network_places(cx: &mut TestAppContext) {
         .debug_bounds(format!("rail {SHARE_ROW}").leak())
         .expect("drawn");
     cx.simulate_click(share.center(), gpui::Modifiers::none());
-    cx.run_until_parked();
     let view = ws.update(cx, |ws, _| ws.active_view().clone());
-    assert_eq!(
-        view.update(cx, |v, _| v.current_path().map(Path::to_path_buf)),
-        Some(PathBuf::from(r"\\nas\docs"))
-    );
+    wait_until(cx, &view, "the share", loaded(SHARE));
 
     change(cx, |st| {
         st.hidden_sections = vec![crate::settings::SidebarSection::Network];
