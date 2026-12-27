@@ -645,6 +645,8 @@ struct FakeShell {
     native_properties: Mutex<Vec<Vec<PathBuf>>>,
     /// Drives holding a blank disc.
     blank_discs: Mutex<Vec<PathBuf>>,
+    /// While set, the question asked as a drive is opened (`probe_disc`) waits for a message on it.
+    disc_gate: Mutex<Option<flume::Receiver<()>>>,
     /// Disc drives whose default command runs a program, as an `autorun.inf` makes it
     /// (`run_disc_default`, #2316).
     autorun_discs: Mutex<Vec<PathBuf>>,
@@ -2241,6 +2243,12 @@ impl Shell for FakeShell {
 
     fn disc_media(&self, root: &Path) -> crate::shell::DiscMedia {
         assert!(!arke_core::fs::is_ui_thread());
+        let gate = self.disc_gate.lock().clone();
+        if let Some(gate) = gate
+            && std::thread::current().name() == Some("disc-probe")
+        {
+            let _ = gate.recv_timeout(Duration::from_secs(20));
+        }
         if self.blank_discs.lock().iter().any(|d| d == root) {
             crate::shell::DiscMedia::Blank
         } else {
