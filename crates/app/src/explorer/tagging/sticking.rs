@@ -13,7 +13,6 @@ use arke_core::tags::{Tag, TagId};
 use gpui::{
     AnyElement, App, Context, MouseButton, MouseMoveEvent, Window, anchored, div, prelude::*,
 };
-use rust_i18n::t;
 
 use super::super::view::tag_marks::tag_mark;
 use super::Explorer;

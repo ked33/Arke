@@ -1,6 +1,6 @@
 //! A folder was renamed: tabs and panes showing it, or something under it, follow it to the new
-//! path (#690), as File Explorer's do. Renamed in Arke, the favorites and the shelf's items follow
-//! it too. A folder that was deleted: the panes in it leave it.
+//! path (#690), as File Explorer's do. Renamed in Arke, the favorites, the recent folders and the
+//! shelf's items follow it too. A folder that was deleted: the panes in it leave it.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -128,7 +128,7 @@ pub(crate) fn folder_gone_everywhere(folder: PathBuf, cx: &mut App) {
 }
 
 /// Arke renamed these items (old path, new path), in whichever way: every window follows, and so
-/// do the favorites and the shelf. The one place every rename ends in, its undo included.
+/// do the favorites, the recent folders and the shelf. The one place every rename ends in, its undo included.
 pub(crate) fn follow_own_renames(pairs: &[(PathBuf, PathBuf)], cx: &mut App) {
     if pairs.is_empty() {
         return;
@@ -136,6 +136,7 @@ pub(crate) fn follow_own_renames(pairs: &[(PathBuf, PathBuf)], cx: &mut App) {
     let renames = Renames::new(pairs.iter().map(|(from, to)| (&**from, &**to)));
     SettingsStore::global(cx).update(cx, |store, cx| {
         store.update(|settings| settings.follow_renames(&renames), cx);
+        store.state.change_if(|st| st.follow_renames(&renames));
     });
     // Search results have no notices of the system's to go by: they follow every one.
     for window in cx.windows() {

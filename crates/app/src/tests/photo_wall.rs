@@ -5,6 +5,7 @@ use gpui::{Modifiers, MouseButton, ScrollDelta, ScrollEvent, point, px};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use super::kit::draw as redraw;
 use super::*;
 use crate::explorer::ViewMode;
 
@@ -95,11 +96,6 @@ fn open_wall(cx: &mut TestAppContext) -> (Entity<Explorer>, &mut VisualTestConte
     });
     redraw(cx);
     (view, cx)
-}
-
-fn redraw(cx: &mut VisualTestContext) {
-    cx.update(|window, _| window.refresh());
-    cx.run_until_parked();
 }
 
 fn cells(
