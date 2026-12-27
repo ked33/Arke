@@ -43,41 +43,41 @@ sidebar.collapse:
   sk: Zbaliť bočný panel
   cs: Sbalit boční panel
 sidebar.peek_on:
-  en: Open the sidebar when the pointer rests at the window's left edge
-  zh-TW: 滑鼠停在視窗左緣時展開側邊欄
-  zh-CN: 鼠标停在窗口左边缘时展开侧边栏
-  de: Seitenleiste öffnen, wenn der Zeiger am linken Fensterrand verweilt
-  es: Abrir la barra lateral al dejar el puntero en el borde izquierdo de la ventana
-  pt-BR: Abrir a barra lateral ao pausar o ponteiro na borda esquerda da janela
-  ja: ポインターをウィンドウの左端に置くとサイドバーを開く
-  ru: "Открывать боковую панель, когда указатель у левого края окна"
-  fr: "Ouvrir la barre latérale quand le pointeur reste au bord gauche de la fenêtre"
-  ko: "포인터를 창 왼쪽 가장자리에 두면 사이드바 열기"
-  th: "เปิดแถบด้านข้างเมื่อวางตัวชี้ไว้ที่ขอบซ้ายของหน้าต่าง"
-  vi: Mở thanh bên khi con trỏ dừng ở cạnh trái cửa sổ
-  it: Apri la barra laterale quando il puntatore si ferma sul bordo sinistro della finestra
-  pl: Otwieraj pasek boczny, gdy wskaźnik spoczywa przy lewej krawędzi okna
-  uk: Розгортати бічну панель, коли вказівник зупиняється біля лівого краю вікна
-  sk: Otvárať bočný panel, keď ukazovateľ zostane pri ľavom okraji okna
-  cs: Otevřít boční panel, když ukazatel spočine u levého okraje okna
+  en: Open the sidebar when the pointer rests on it
+  zh-TW: 滑鼠停在側邊欄上時展開
+  zh-CN: 鼠标停在侧边栏上时展开
+  de: Seitenleiste öffnen, wenn der Zeiger darauf verweilt
+  es: Abrir la barra lateral al dejar el puntero sobre ella
+  pt-BR: Abrir a barra lateral ao pausar o ponteiro sobre ela
+  ja: ポインターを置くとサイドバーを開く
+  ru: "Открывать боковую панель при наведении указателя"
+  fr: "Ouvrir la barre latérale quand le pointeur reste dessus"
+  ko: "포인터를 올리면 사이드바 열기"
+  th: "เปิดแถบด้านข้างเมื่อวางตัวชี้ไว้บนแถบ"
+  vi: Mở thanh bên khi con trỏ dừng trên đó
+  it: Apri la barra laterale quando il puntatore vi si ferma sopra
+  pl: Otwieraj pasek boczny, gdy wskaźnik na nim spoczywa
+  uk: Розгортати бічну панель, коли на ній зупиняється вказівник
+  sk: Otvárať bočný panel, keď na ňom ukazovateľ spočinie
+  cs: Otevřít boční panel, když na něm spočine ukazatel
 sidebar.peek_off:
-  en: Don't open the sidebar when the pointer rests at the window's left edge
-  zh-TW: 滑鼠停在視窗左緣時不要展開側邊欄
-  zh-CN: 鼠标停在窗口左边缘时不要展开侧边栏
-  de: Seitenleiste nicht öffnen, wenn der Zeiger am linken Fensterrand verweilt
-  es: No abrir la barra lateral al dejar el puntero en el borde izquierdo de la ventana
-  pt-BR: Não abrir a barra lateral ao pausar o ponteiro na borda esquerda da janela
-  ja: ポインターをウィンドウの左端に置いてもサイドバーを開かない
-  ru: "Не открывать боковую панель, когда указатель у левого края окна"
-  fr: "Ne pas ouvrir la barre latérale quand le pointeur reste au bord gauche de la fenêtre"
-  ko: "포인터를 창 왼쪽 가장자리에 두어도 사이드바 열지 않기"
-  th: "ไม่เปิดแถบด้านข้างเมื่อวางตัวชี้ไว้ที่ขอบซ้ายของหน้าต่าง"
-  vi: Không mở thanh bên khi con trỏ dừng ở cạnh trái cửa sổ
-  it: Non aprire la barra laterale quando il puntatore si ferma sul bordo sinistro della finestra
-  pl: Nie otwieraj paska bocznego, gdy wskaźnik spoczywa przy lewej krawędzi okna
-  uk: Не розгортати бічну панель, коли вказівник зупиняється біля лівого краю вікна
-  sk: Neotvárať bočný panel, keď ukazovateľ zostane pri ľavom okraji okna
-  cs: Neotevírat boční panel, když ukazatel spočine u levého okraje okna
+  en: Don't open the sidebar when the pointer rests on it
+  zh-TW: 滑鼠停在側邊欄上時不要展開
+  zh-CN: 鼠标停在侧边栏上时不要展开
+  de: Seitenleiste nicht öffnen, wenn der Zeiger darauf verweilt
+  es: No abrir la barra lateral al dejar el puntero sobre ella
+  pt-BR: Não abrir a barra lateral ao pausar o ponteiro sobre ela
+  ja: ポインターを置いてもサイドバーを開かない
+  ru: "Не открывать боковую панель при наведении указателя"
+  fr: "Ne pas ouvrir la barre latérale quand le pointeur reste dessus"
+  ko: "포인터를 올려도 사이드바 열지 않기"
+  th: "ไม่เปิดแถบด้านข้างเมื่อวางตัวชี้ไว้บนแถบ"
+  vi: Không mở thanh bên khi con trỏ dừng trên đó
+  it: Non aprire la barra laterale quando il puntatore vi si ferma sopra
+  pl: Nie otwieraj paska bocznego, gdy wskaźnik na nim spoczywa
+  uk: Не розгортати бічну панель, коли на ній зупиняється вказівник
+  sk: Neotvárať bočný panel, keď na ňom ukazovateľ spočinie
+  cs: Neotevírat boční panel, když na něm spočine ukazatel
 sidebar.expand:
   en: Expand sidebar
   zh-TW: 展開側邊欄
@@ -3129,7 +3129,7 @@ cmd.show_shelf:
   it: Mostra scaffale
   pl: Pokaż półkę
   uk: Показати полицю
-  sk: Zobraziť odkladaciu políciu
+  sk: Zobraziť odkladaciu policu
   cs: Zobrazit odkládací polici
 cmd.shelf_copy_here:
   en: "Shelf: copy items here"
@@ -3183,7 +3183,7 @@ cmd.clear_shelf:
   it: Svuota scaffale
   pl: Wyczyść półkę
   uk: Очистити полицю
-  sk: Vyprázdniť odkladaciu políciu
+  sk: Vyprázdniť odkladaciu policu
   cs: Vyprázdnit odkládací polici
 cmd.read_status_line:
   en: Read status line
@@ -3543,7 +3543,7 @@ cmd.add_to_shelf:
   it: Aggiungi allo scaffale
   pl: Dodaj do półki
   uk: Додати на полицю
-  sk: Pridať na odkladaciu políciu
+  sk: Pridať na odkladaciu policu
   cs: Přidat do odkládací police
 cmd.copy:
   en: Copy
