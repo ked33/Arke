@@ -3327,7 +3327,7 @@ menu.add_to_shelf:
   it: Aggiungi allo scaffale
   pl: Dodaj do półki
   uk: Додати на полицю
-  sk: Pridať na odkladaciu políciu
+  sk: Pridať na odkladaciu policu
   cs: Přidat do odkládací police
 # ─── Access keys of Arke's own context menus: the letter only, in every language. The key is the
 # first such letter in the matching menu.* label (the key names are in the access_tests of

@@ -5669,7 +5669,7 @@ shelf.clear:
   it: Svuota scaffale
   pl: Wyczyść półkę
   uk: Очистити полицю
-  sk: Vyprázdniť odkladaciu políciu
+  sk: Vyprázdniť odkladaciu policu
   cs: Vyprázdnit odkládací polici
 shelf.remove:
   en: Remove from shelf
@@ -5759,7 +5759,7 @@ shelf.added_one:
   it: 1 elemento aggiunto allo scaffale
   pl: Dodano 1 element do półki
   uk: На полицю додано 1 елемент
-  sk: Na odkladaciu políciu pridaná 1 položka
+  sk: Na odkladaciu policu pridaná 1 položka
   cs: Do odkládací police přidána 1 položka
 shelf.added_other:
   en: "Added %{count} items to the shelf"
@@ -5777,7 +5777,7 @@ shelf.added_other:
   it: "%{count} elementi aggiunti allo scaffale"
   pl: "Elementy dodane do półki: %{count}"
   uk: "На полицю додано елементів: %{count}"
-  sk: "Na odkladaciu políciu pridané položky: %{count}"
+  sk: "Na odkladaciu policu pridané položky: %{count}"
   cs: "Položky přidané do odkládací police: %{count}"
 shelf.already_one:
   en: "Already on the shelf"
