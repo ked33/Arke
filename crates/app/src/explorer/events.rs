@@ -100,6 +100,9 @@ impl Explorer {
                     cx.notify();
                 }
             }
+            AppEvent::DriveReached { root, reached } => {
+                crate::drive_looks::set_unconnected(&root, !reached, cx);
+            }
             AppEvent::DriveLocked(path) => self.drive_is_locked(&path, cx),
             AppEvent::DriveNotLocked => self.restore_after_failed_drive(cx),
             AppEvent::DriveBroken { root, fault } => self.drive_is_broken(&root, &fault, cx),
@@ -363,6 +366,9 @@ impl Explorer {
                 }
                 self.after_content_change(cx);
                 if complete {
+                    if !cached {
+                        crate::drive_looks::answered(&path, cx);
+                    }
                     // Mostly pictures and videos: Icons (#916), from this listing.
                     self.folder_view_on_listed(cx);
                     self.hand_over_printers();
@@ -645,6 +651,16 @@ impl Explorer {
         // (#1782). A folder that failed goes its own way below, at once.
         if drive_failed {
             crate::drive_check::check(&self.services.shell, cx);
+        }
+        // A mapped drive's server may have gone away: then it is marked as such (#3029).
+        if self.places.iter().any(|place| {
+            let mapped = matches!(
+                place.kind,
+                crate::shell::PlaceKind::Drive { remote: true, .. }
+            );
+            mapped && path.starts_with(&place.path)
+        }) {
+            self.refresh_network_space();
         }
         // Server unreachable: reopen automatically when it comes back (e.g. VPN connects).
         if offline {

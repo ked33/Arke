@@ -1230,7 +1230,8 @@ pub(crate) trait Shell: Send + Sync + 'static {
     fn load_places(&self) -> Vec<Place>;
     /// The drives there are now, each with its kind as the system numbers it, to see whether one
     /// came or went (`drive_check.rs`): what the system has noted about them, no drive is read.
-    /// `None` when that isn't known, or where the system always says when one does (Linux).
+    /// The folders of the user's network locations, which are listed with them, count as drives that
+    /// aren't connected. `None` when that isn't known, or where the system always says when one does (Linux).
     /// Background thread.
     fn drives_now(&self) -> Option<Vec<(PathBuf, u32)>> {
         None
@@ -2091,6 +2092,13 @@ pub(crate) trait Shell: Send + Sync + 'static {
         let _ = root;
         false
     }
+    /// Whether the system has the connection of the mapped drive `root` down as lost (#3029). It
+    /// may only be idle: the drive is out of reach when it also doesn't answer. From the system's
+    /// own record, no network; background thread.
+    fn is_connection_lost(&self, root: &Path) -> bool {
+        let _ = root;
+        false
+    }
     /// Why the drive at `root`, which couldn't be listed and isn't locked, can't be read (#1516):
     /// `None` when it can't be told. May take many seconds on a failing drive; background thread.
     fn drive_fault(&self, root: &Path) -> Option<DriveFault> {
@@ -2276,6 +2284,13 @@ pub(crate) trait Shell: Send + Sync + 'static {
     fn add_network_location(&self, share: &Path) -> Result<(), ShellError> {
         let _ = share;
         Err(ShellError::Unsupported)
+    }
+    /// The folders of the user's network locations that lead to `target`: deleting them takes it
+    /// out of the network locations, as deleting one in File Explorer does (#3074). Background
+    /// thread; the target isn't contacted.
+    fn network_locations_to(&self, target: &Path) -> Vec<PathBuf> {
+        let _ = target;
+        Vec::new()
     }
     /// Start at Windows sign-in by adding or removing a shortcut in the user's Startup folder, no registry.
     /// Background thread.

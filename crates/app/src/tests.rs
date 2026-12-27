@@ -508,6 +508,8 @@ struct FakeShell {
     net_connects: Mutex<Vec<crate::shell::NetConnect>>,
     /// The shares `add_network_location` was asked for (#1291).
     network_locations: Mutex<Vec<PathBuf>>,
+    /// The system's network locations: the folder of each and where it leads (#3074).
+    location_folders: Mutex<Vec<(PathBuf, PathBuf)>>,
     /// Network drives that were disconnected.
     net_disconnects: Mutex<Vec<PathBuf>>,
     /// Item the drag-out image was built for, and the item count.
@@ -655,6 +657,8 @@ struct FakeShell {
     pub(crate) locked_drives: Mutex<Vec<PathBuf>>,
     /// Mapped drives that are remembered but not connected (#1972).
     unconnected_drives: Mutex<Vec<PathBuf>>,
+    /// Mapped drives whose connection the system has down as lost (#3029).
+    lost_connections: Mutex<Vec<PathBuf>>,
     /// What drives are, but for the plain ones (#2421).
     drive_looks: Mutex<Vec<(PathBuf, crate::drive_looks::DriveLook)>>,
     /// The icons drives were given in Windows (#1882).
@@ -1265,6 +1269,16 @@ impl Shell for FakeShell {
         assert!(!arke_core::fs::is_ui_thread());
         self.network_locations.lock().push(share.to_path_buf());
         Ok(())
+    }
+
+    fn network_locations_to(&self, target: &Path) -> Vec<PathBuf> {
+        assert!(!arke_core::fs::is_ui_thread());
+        self.location_folders
+            .lock()
+            .iter()
+            .filter(|(_, to)| to == target)
+            .map(|(folder, _)| folder.clone())
+            .collect()
     }
 
     fn drag_out(
@@ -2150,6 +2164,11 @@ impl Shell for FakeShell {
     fn is_drive_unconnected(&self, root: &Path) -> bool {
         assert!(!arke_core::fs::is_ui_thread());
         self.unconnected_drives.lock().iter().any(|d| d == root)
+    }
+
+    fn is_connection_lost(&self, root: &Path) -> bool {
+        assert!(!arke_core::fs::is_ui_thread());
+        self.lost_connections.lock().iter().any(|d| d == root)
     }
 
     fn drive_fault(&self, root: &Path) -> Option<crate::shell::DriveFault> {
