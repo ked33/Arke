@@ -738,7 +738,10 @@ fn arm_watcher(
     }))
 }
 
-#[cfg(not(windows))]
+#[cfg(target_family = "wasm")]
+use crate::told::arm_watcher;
+
+#[cfg(not(any(windows, target_family = "wasm")))]
 struct DirWatch(
     #[expect(
         dead_code,
@@ -747,12 +750,12 @@ struct DirWatch(
     notify::RecommendedWatcher,
 );
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_family = "wasm")))]
 impl crate::watches::Armed for DirWatch {
     fn close(self: Box<Self>) {}
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_family = "wasm")))]
 fn arm_watcher(
     path: &Path,
     mode: notify::RecursiveMode,
