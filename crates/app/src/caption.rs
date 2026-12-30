@@ -34,19 +34,19 @@ fn edge_reach() -> gpui::Pixels {
 
 /// The extra hit area of a caption button drawn at `button` when the window is maximized: from
 /// the top edge down to the button's bottom, widened by `gap` to the right so the strip above the
-/// space between two buttons isn't dead, and for the `last` button out to the right edge. None
+/// space between two buttons isn't dead, and for Close alone out to the right edge. None
 /// when not maximized or when the button isn't next to the top edge.
 pub(crate) fn edge_hit_bounds(
     button: Bounds<Pixels>,
     viewport: Size<Pixels>,
     maximized: bool,
-    last: bool,
+    close: bool,
     gap: Pixels,
 ) -> Option<Bounds<Pixels>> {
     if !maximized || button.top() > edge_reach() {
         return None;
     }
-    let right = if !last {
+    let right = if !close {
         button.right() + gap
     } else if viewport.width - button.right() <= edge_reach() {
         viewport.width
@@ -63,21 +63,23 @@ pub(crate) fn edge_hit_bounds(
 /// that extra area (outside the button itself, where the button's own hover look doesn't apply)
 /// it paints the hover background, so a flick into the corner lights Close up as it would in
 /// Windows. Put it before the icon so the icon draws on top.
-pub(crate) fn edge_hit(area: WindowControlArea, last: bool, gap: Pixels) -> impl IntoElement {
+pub(crate) fn edge_hit(area: WindowControlArea, gap: Pixels) -> impl IntoElement {
+    // With Close hidden, neither remaining button inherits the screen corner.
+    let close = area == WindowControlArea::Close;
     canvas(
         move |bounds, window, _| {
             edge_hit_bounds(
                 bounds,
                 window.viewport_size(),
                 window.is_maximized(),
-                last,
+                close,
                 gap,
             )
             .map(|b| window.insert_hitbox(b, HitboxBehavior::Normal))
         },
         move |button, hitbox, window, _| {
             let Some(hitbox) = hitbox else {
-                if last && CLOSE_EDGE_HOVERED.swap(false, Ordering::Relaxed) {
+                if close && CLOSE_EDGE_HOVERED.swap(false, Ordering::Relaxed) {
                     crate::redraw::after_this_frame(window);
                 }
                 return;
@@ -88,11 +90,11 @@ pub(crate) fn edge_hit(area: WindowControlArea, last: bool, gap: Pixels) -> impl
             };
             let lit = in_edge(window);
             // Close's icon color is chosen at render: draw once more when this changes it.
-            if last && CLOSE_EDGE_HOVERED.swap(lit, Ordering::Relaxed) != lit {
+            if close && CLOSE_EDGE_HOVERED.swap(lit, Ordering::Relaxed) != lit {
                 crate::redraw::after_this_frame(window);
             }
             if lit {
-                let color = if last {
+                let color = if close {
                     crate::theme::danger()
                 } else {
                     crate::theme::wash_strong()
@@ -154,6 +156,15 @@ mod tests {
         let corner = point(SCREEN.width - px(1.), px(0.));
         assert_eq!(target(corner, true), Some(2));
         assert_eq!(target(corner, false), None, "restored: the corner resizes");
+    }
+
+    #[test]
+    fn hiding_close_leaves_the_corner_outside_the_other_buttons() {
+        let rightmost = buttons()[2];
+        let hit = edge_hit_bounds(rightmost, SCREEN, true, false, Pixels::ZERO).unwrap();
+        assert_eq!(hit.top(), px(0.));
+        assert_eq!(hit.right(), rightmost.right());
+        assert!(!hit.contains(&point(SCREEN.width - px(1.), px(0.))));
     }
 
     #[test]

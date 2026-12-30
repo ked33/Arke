@@ -538,6 +538,61 @@ fn close_stays_in_the_tab_and_keyboard_changes_are_cancelable(cx: &mut TestAppCo
     assert!(crate::layout::is_all_builtin(&current(cx)));
 }
 
+/// Caption handles stay put even when all three are hidden. Only the editor
+/// reacts to a click, including on Close, and the tab's own close is independent.
+#[gpui::test]
+fn caption_handles_toggle_in_place_and_esc_restores_them(cx: &mut TestAppContext) {
+    let (_ws, _view, cx) = open(cx);
+    let buttons = [
+        (Item::WindowMinimize, "win-min"),
+        (Item::WindowMaximize, "win-max"),
+        (Item::WindowClose, "win-close"),
+    ];
+    edit(cx);
+    for (item, button) in buttons {
+        let handle = format!("layout-piece-{}", item.key());
+        let before = bounds(cx, button);
+        assert!(over(cx, &handle, button));
+        click(cx, &handle);
+        assert!(crate::layout::is_hidden(item, &current(cx)));
+        assert_eq!(bounds(cx, button), before);
+        assert!(over(cx, &handle, button));
+    }
+    assert!(current(cx).hide_tab_close_button);
+    click(cx, "layout-done");
+    for (_, button) in buttons {
+        assert!(!drawn(cx, button));
+    }
+    assert!(!drawn(cx, "caption-lead"));
+
+    edit(cx);
+    click(cx, "layout-strip-title");
+    let close = "layout-piece-win_close";
+    assert!(over(cx, close, "win-close"));
+    click(cx, close);
+    assert!(!crate::layout::is_hidden(Item::WindowClose, &current(cx)));
+    let saved = crate::layout::Snapshot::of(&current(cx));
+    drag(cx, close, "layout-piece-refresh");
+    cx.simulate_keystrokes("alt-shift-left");
+    settle(cx);
+    assert_eq!(saved, crate::layout::Snapshot::of(&current(cx)));
+    cx.simulate_keystrokes("delete");
+    settle(cx);
+    assert!(crate::layout::is_hidden(Item::WindowClose, &current(cx)));
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    assert!(!crate::layout::is_hidden(Item::WindowClose, &current(cx)));
+    cx.simulate_keystrokes("space");
+    settle(cx);
+    assert!(crate::layout::is_hidden(Item::WindowClose, &current(cx)));
+    click(cx, "layout-reset");
+    assert!(current(cx).nav_hidden.is_empty());
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert_eq!(current(cx).nav_hidden, ["win_min", "win_max", "win_close"]);
+    assert_eq!(current(cx).tab_layout, TabLayout::Vertical);
+}
+
 #[gpui::test]
 fn a_shared_slot_has_one_handle_on_two_strips(cx: &mut TestAppContext) {
     let (_ws, view, cx) = open(cx);
@@ -550,6 +605,7 @@ fn a_shared_slot_has_one_handle_on_two_strips(cx: &mut TestAppContext) {
             s.sidebar_width = 340.;
         });
         edit(cx);
+        assert!(over(cx, "layout-piece-win_max", "win-max"));
         assert!(over(cx, "layout-piece-new_tab", "strip-new-tab-right"));
         assert!(over(cx, "layout-piece-tabs_to_side", "toggle-tab-layout"));
         click(cx, "layout-piece-new_tab");

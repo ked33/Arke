@@ -753,6 +753,50 @@ fn hidden_title_controls_return_their_width_to_tabs(cx: &mut TestAppContext) {
     assert_eq!(viewport(cx), full);
 }
 
+/// All eight combinations keep the buttons in order and return every unused slot
+/// and gap to an overflowing strip, including the outer margin when the tail goes.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn caption_visibility_changes_the_tab_viewport(cx: &mut TestAppContext) {
+    use crate::layout::{Item, set_hidden};
+    let (ws, _view, cx) = open_in_title(cx, 720., NavPlace::SidebarTop);
+    change_and_settle(cx, |s| s.wrap_tabs = false);
+    open_tabs(&ws, cx, TABS);
+    let buttons = [
+        (Item::WindowMinimize, "win-min"),
+        (Item::WindowMaximize, "win-max"),
+        (Item::WindowClose, "win-close"),
+    ];
+    let before = bounds(cx, "tab-strip-tabs").size.width;
+    let full = theme::h_ctl() * 3. + theme::s_2() * 2. + theme::s_8();
+    for mask in 0..8 {
+        change_and_settle(cx, |s| {
+            for (i, (item, _)) in buttons.into_iter().enumerate() {
+                set_hidden(s, item, mask & (1 << i) != 0);
+            }
+        });
+        let mut right = bounds(cx, "title-row").right();
+        let mut used = px(0.);
+        for (i, (_, id)) in buttons.into_iter().enumerate().rev() {
+            let shown = mask & (1 << i) == 0;
+            assert_eq!(drawn(cx, id), shown, "mask {mask}, {id}");
+            if shown {
+                let gap = if used == px(0.) {
+                    theme::s_8()
+                } else {
+                    theme::s_2()
+                };
+                assert!(near(bounds(cx, id).right(), right - gap, 1.));
+                used += theme::h_ctl() + gap;
+                right = bounds(cx, id).left();
+            }
+        }
+        assert!(near(bounds(cx, "title-drag").right(), right, 1.));
+        let gain = bounds(cx, "tab-strip-tabs").size.width - before;
+        assert!(near(gain, full - used, 1.), "mask {mask}, gained {gain:?}");
+    }
+}
+
 /// With wrapping off, a narrow window scrolls and offers the list while keeping the
 /// drag area and window buttons in place.
 #[gpui::test]

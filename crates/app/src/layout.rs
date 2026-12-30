@@ -91,6 +91,10 @@ pub(crate) enum Item {
     TabsToSide,
     /// A shared visibility preference. The button stays inside each unpinned tab.
     CloseTab,
+    /// Fixed at the end of the main window's title bar. Maximize also covers Restore.
+    WindowMinimize,
+    WindowMaximize,
+    WindowClose,
     /// The button that collapses and expands the sidebar, at the right of the sidebar's top row
     /// (#948): it can be hidden (Ctrl+B still works) but stays where it is, so it is in no
     /// region's order.
@@ -187,17 +191,18 @@ impl Area {
         }
     }
 
-    /// The items that can be hidden in it, in their built-in order (the sidebar's button after
-    /// the navigation group's).
+    /// The items that can be hidden in it, including the fixed buttons outside the order.
     fn hideable(self) -> impl Iterator<Item = Item> {
-        let toggle = (self == Self::Nav).then_some(Item::SidebarToggle);
+        let fixed = (self == Self::Nav).then_some(Item::FIXED_NAV);
         self.regions()
             .iter()
             .flat_map(|r| r.items().iter().copied())
-            .chain(toggle)
+            .chain(fixed.into_iter().flatten())
             // The optional tab buttons start off. Their placeholders in the editor
             // control visibility without populating "Show hidden items" on a fresh install.
-            .filter(|item| item.hideable() && !matches!(item, Item::NewTab | Item::TabsToSide))
+            .filter(|item| {
+                item.hideable() && !matches!(item, Item::NewTab | Item::TabsToSide | Item::CloseTab)
+            })
     }
 
     /// "Reset …" in its menu.
@@ -220,8 +225,17 @@ impl Area {
 }
 
 impl Item {
+    /// Fixed handles that never participate in navigation placement or ordering.
+    pub(crate) const FIXED_NAV: [Self; 5] = [
+        Self::SidebarToggle,
+        Self::CloseTab,
+        Self::WindowMinimize,
+        Self::WindowMaximize,
+        Self::WindowClose,
+    ];
+
     /// Every item.
-    pub(crate) const ALL: [Self; 31] = [
+    pub(crate) const ALL: [Self; 34] = [
         Self::Back,
         Self::Forward,
         Self::Refresh,
@@ -231,6 +245,9 @@ impl Item {
         Self::NewTab,
         Self::TabsToSide,
         Self::CloseTab,
+        Self::WindowMinimize,
+        Self::WindowMaximize,
+        Self::WindowClose,
         Self::SidebarToggle,
         Self::Paste,
         Self::NewFolder,
@@ -267,6 +284,9 @@ impl Item {
             Self::NewTab => "new_tab",
             Self::TabsToSide => "tabs_to_side",
             Self::CloseTab => "close_tab",
+            Self::WindowMinimize => "win_min",
+            Self::WindowMaximize => "win_max",
+            Self::WindowClose => "win_close",
             Self::SidebarToggle => "sidebar_toggle",
             Self::Paste => "paste",
             Self::NewFolder => "new_folder",
@@ -304,6 +324,9 @@ impl Item {
             | Self::NewTab
             | Self::TabsToSide
             | Self::CloseTab
+            | Self::WindowMinimize
+            | Self::WindowMaximize
+            | Self::WindowClose
             | Self::SidebarToggle => Region::Nav,
             Self::Paste
             | Self::NewFolder
@@ -334,9 +357,17 @@ impl Item {
         !matches!(self, Self::Tabs)
     }
 
-    /// The sidebar toggle and per-tab close button have fixed positions.
+    /// Fixed controls toggle visibility directly in the layout editor.
+    pub(crate) const fn click_toggles(self) -> bool {
+        matches!(
+            self,
+            Self::CloseTab | Self::WindowMinimize | Self::WindowMaximize | Self::WindowClose
+        )
+    }
+
+    /// Fixed controls cannot be dragged, swapped or moved with the keyboard.
     pub(crate) const fn orderable(self) -> bool {
-        !matches!(self, Self::SidebarToggle | Self::CloseTab)
+        !matches!(self, Self::SidebarToggle) && !self.click_toggles()
     }
 
     /// These controls are shared by the whole window, even in split view.
@@ -356,6 +387,11 @@ impl Item {
             Self::NewTab => t!("sidebar.new_tab"),
             Self::TabsToSide => t!("sidebar.tabs_to_side"),
             Self::CloseTab => t!("sidebar.close_tab"),
+            Self::WindowMinimize => t!("window.minimize"),
+            Self::WindowMaximize => {
+                format!("{} / {}", t!("window.maximize"), t!("window.restore")).into()
+            }
+            Self::WindowClose => t!("window.close"),
             Self::SidebarToggle => t!("layout.sidebar_toggle"),
             Self::Paste => t!("ctx.paste"),
             Self::NewFolder => t!("ctx.new_folder"),
@@ -1489,6 +1525,31 @@ mod tests {
         s.nav_pane_bar = vec!["someday".to_owned(), "refresh".to_owned()];
         assert_eq!(nav_item_place(Item::Refresh, &s), NavPlace::PaneBar);
         assert_eq!(nav_order(NavPlace::PaneBar, &s), [Item::Refresh]);
+    }
+
+    #[test]
+    fn caption_visibility_is_independent_of_navigation_and_tab_close() {
+        let mut s = Settings::default();
+        let items = [Item::WindowMinimize, Item::WindowMaximize, Item::WindowClose];
+        for item in items {
+            assert!(!is_hidden(item, &s));
+            assert!(item.click_toggles() && !item.orderable());
+            assert!(!swap_nav(&mut s, Item::Refresh, item));
+            assert!(!move_nav(&mut s, item, NavPlace::PaneBar, None));
+            set_hidden(&mut s, item, true);
+        }
+        assert!(s.nav_header.is_empty());
+        assert_eq!(s.nav_hidden, ["win_min", "win_max", "win_close"]);
+        assert_eq!(hidden_items(Area::Nav, &s), items);
+        let bytes = serde_json::to_vec(&s).unwrap();
+        let mut read: Settings = serde_json::from_slice(&bytes).unwrap();
+        let undo = reset(&mut read, Area::Nav);
+        assert!(is_builtin(Area::Nav, &read));
+        undo.restore(&mut read);
+        assert_eq!(hidden_items(Area::Nav, &read), items);
+        set_hidden(&mut read, Item::WindowClose, false);
+        assert_eq!(read.nav_hidden, ["win_min", "win_max"]);
+        assert!(is_hidden(Item::CloseTab, &read));
     }
 
     #[test]

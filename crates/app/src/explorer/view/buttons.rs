@@ -5,12 +5,17 @@
 //! Buttons drawn with the pane's look that other views use too: the ghost icon buttons, the
 //! window's caption buttons and the bars' vertical divider.
 
-use gpui::{App, ClickEvent, SharedString, Window, WindowControlArea, div, prelude::*, px, svg};
+use gpui::{
+    App, ClickEvent, Pixels, SharedString, Window, WindowControlArea, div, prelude::*, px, svg,
+};
 
 use super::super::toolbar::ToolbarStop as _;
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::chrome::ChromeExt as _;
+use crate::layout::marks::{self, Mark};
+use crate::layout::{self, Item};
+use crate::settings::{Settings, SettingsStore};
 use crate::theme;
 use crate::workspace::TooltipBelowExt as _;
 
@@ -135,23 +140,70 @@ fn ghost_button_inked(
         .tooltip_below(tip)
 }
 
-/// Window buttons styled like the other icon buttons (rounded, same stroke), not imitating Windows.
-/// On Windows clicks are still handled by the system (`WindowControlArea`), so maximize gets the
-/// Windows 11 snap layouts menu; elsewhere `chrome::ChromeExt::caption_area` handles them. Maximized, they also take the screen edge above them and Close the corner
-/// (`caption.rs`).
+/// The independent Properties window always keeps all three buttons.
 pub(crate) fn caption_buttons(window: &Window) -> impl IntoElement {
-    caption_group(window).pl(theme::s_8())
+    caption_row(window, None, false).0.pl(theme::s_8())
 }
 
-/// [`caption_buttons`] without the space before them (the title row makes that space a drag
-/// area).
-pub(crate) fn caption_group(window: &Window) -> gpui::Div {
+/// The main window's caption and its width, excluding the title row's drag margins.
+/// An empty group must not introduce a gap in the parent row.
+pub(crate) fn caption_group(window: &Window, cx: &App) -> (Option<gpui::Div>, Pixels) {
+    let store = SettingsStore::try_global(cx);
+    let settings = store.as_ref().map(|store| &store.read(cx).settings);
+    let (row, width) = caption_row(window, settings, marks::on_in(window));
+    ((width > Pixels::ZERO).then_some(row), width)
+}
+
+/// Use the same visible sequence for spacing, drag bands and maximized edge hits.
+fn caption_row(window: &Window, settings: Option<&Settings>, editing: bool) -> (gpui::Div, Pixels) {
+    let hidden = |item| settings.is_some_and(|s| layout::is_hidden(item, s));
     let maximized = window.is_maximized();
     let gap = theme::s_2();
-    let button = |id: &'static str, icon: Icon, area: WindowControlArea, close: bool| {
-        div()
+    let max_icon = if maximized {
+        Icon::WinRestore
+    } else {
+        Icon::WinMax
+    };
+    let mut buttons = [
+        (Item::WindowMinimize, "win-min", Icon::WinMin, WindowControlArea::Min),
+        (Item::WindowMaximize, "win-max", max_icon, WindowControlArea::Max),
+        (Item::WindowClose, "win-close", Icon::WinClose, WindowControlArea::Close),
+    ]
+    .into_iter()
+    .filter(|(item, ..)| editing || !hidden(*item))
+    .peekable();
+    let mut row = div().flex().flex_none().items_center().gap(gap);
+    let mut width = Pixels::ZERO;
+    while let Some((item, id, icon, area)) = buttons.next() {
+        let after = if buttons.peek().is_some() {
+            gap
+        } else {
+            Pixels::ZERO
+        };
+        width += theme::h_ctl() + after;
+        let base = div()
             .id(id)
             .debug_selector(move || id.to_owned())
+            .size(theme::h_ctl())
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .rounded(theme::r_8());
+        let icon = svg().path(icon.path()).size(theme::icon());
+        // A system caption hit takes precedence over the editor's overlay on Windows.
+        // Only the editor handle may act here, including via assistive technology.
+        if editing {
+            row = row.child(
+                marks::mark(base, Mark::Item(item))
+                    .when(hidden(item), |d| d.opacity(0.35))
+                    .child(icon.text_color(theme::text_muted())),
+            );
+            continue;
+        }
+        // Windows owns these clicks so Maximize keeps the system snap layouts menu.
+        let close = area == WindowControlArea::Close;
+        let button = base
             .a11y_button(match area {
                 WindowControlArea::Min => t!("window.minimize"),
                 WindowControlArea::Max if maximized => t!("window.restore"),
@@ -170,12 +222,6 @@ pub(crate) fn caption_group(window: &Window) -> gpui::Div {
                 _ => window.remove_window(),
             })
             .group(id)
-            .size(theme::h_ctl())
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .rounded(theme::r_8())
             .map(|button| {
                 #[cfg(target_family = "wasm")]
                 let button = button.on_click(move |_, _, _| crate::web::caption(area));
@@ -185,46 +231,18 @@ pub(crate) fn caption_group(window: &Window) -> gpui::Div {
             })
             .when(!close, |d| d.hover(|s| s.bg(theme::wash_strong())))
             .when(close, |d| d.hover(|s| s.bg(theme::danger())))
-            .child(crate::caption::edge_hit(area, close, gap))
+            .child(crate::caption::edge_hit(area, after))
             .child(
-                svg()
-                    .path(icon.path())
-                    .size(theme::icon())
-                    .text_color(if close && crate::caption::close_edge_hovered() {
-                        theme::on_signal()
-                    } else {
-                        theme::text_muted()
-                    })
-                    .when(close, |d| {
-                        d.group_hover(id, |s| s.text_color(theme::on_signal()))
-                    }),
-            )
-    };
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(gap)
-        .child(button(
-            "win-min",
-            Icon::WinMin,
-            WindowControlArea::Min,
-            false,
-        ))
-        .child(button(
-            "win-max",
-            if maximized {
-                Icon::WinRestore
-            } else {
-                Icon::WinMax
-            },
-            WindowControlArea::Max,
-            false,
-        ))
-        .child(button(
-            "win-close",
-            Icon::WinClose,
-            WindowControlArea::Close,
-            true,
-        ))
+                icon.text_color(if close && crate::caption::close_edge_hovered() {
+                    theme::on_signal()
+                } else {
+                    theme::text_muted()
+                })
+                .when(close, |d| {
+                    d.group_hover(id, |s| s.text_color(theme::on_signal()))
+                }),
+            );
+        row = row.child(button);
+    }
+    (row, width)
 }

@@ -475,9 +475,10 @@ impl Explorer {
                 .into_any_element(),
         );
         controls.extend(self.render_title_controls(false, window, cx));
-        // The window buttons and the space after them, which the bands above and below the
-        // controls leave alone (maximized, the buttons reach up to the screen edge).
-        let caption_w = theme::h_ctl() * 3. + theme::s_2() * 2. + theme::s_8();
+        let (caption, caption_w) = super::view::buttons::caption_group(window, cx);
+        // The search box already has its own trailing drag area.
+        let has_tail = caption.is_some() || controls.len() > 1;
+        let end = if has_tail { theme::s_8() } else { Pixels::ZERO };
         let mut bar = div()
             .id("title-row")
             .debug_selector(|| "title-row".to_owned())
@@ -487,21 +488,24 @@ impl Explorer {
             .items_center()
             .h(theme::h_bar())
             .child(measure(&title.row))
-            .children(Self::title_drag_bands(caption_w, cx));
+            .children(Self::title_drag_bands(caption_w + end, cx));
         for (i, control) in controls.into_iter().enumerate() {
             if i > 0 {
                 bar = bar.child(Self::title_drag(("title-gap", i), cx).w(theme::s_2()));
             }
             bar = bar.child(control);
         }
-        bar.child(
-            Self::title_drag("caption-lead", cx)
-                .debug_selector(|| "caption-lead".to_owned())
-                .w(theme::s_8()),
-        )
-        .child(super::view::buttons::caption_group(window))
-        .child(Self::title_drag("title-end", cx).w(theme::s_8()))
-        .into_any_element()
+        if let Some(buttons) = caption {
+            bar = bar
+                .child(
+                    Self::title_drag("caption-lead", cx)
+                        .debug_selector(|| "caption-lead".to_owned())
+                        .w(theme::s_8()),
+                )
+                .child(buttons);
+        }
+        bar.when(has_tail, |d| d.child(Self::title_drag("title-end", cx).w(end)))
+            .into_any_element()
     }
 
     /// Shared by the folder and page captions and the row with tabs in it. The
