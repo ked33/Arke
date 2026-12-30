@@ -140,6 +140,15 @@ impl Recall {
         self.before.iter().flat_map(Layout::rows)
     }
 
+    /// Outer None means the actual row has arrived. A cached row can lack an identity.
+    pub(super) fn waiting_identity(&self, ix: usize) -> Option<Option<&menu_rows::MoreId>> {
+        if self.slots.get(ix) != Some(&Slot::Waiting) {
+            return None;
+        }
+        let Place::Row(row) = self.before.as_ref()?.places.get(ix)? else { return None };
+        Some(row.identity.as_ref())
+    }
+
     /// Places that had an item known by `name`.
     fn places_of(&self, name: &(String, bool)) -> Vec<usize> {
         self.rows()
@@ -164,9 +173,16 @@ impl Recall {
         };
         // Where the key is in the label doesn't hold once something was cut out of it.
         let as_is = text == label.trim();
+        let identity = match entry {
+            MenuEntry::Item(item) if as_is && !text.contains(" › ") => {
+                item.verb.as_deref().and_then(menu_rows::MoreId::command)
+            }
+            _ => None,
+        };
         menu_rows::is_text(&text).then(|| {
             Place::Row(Row {
                 text,
+                identity,
                 submenu,
                 enabled,
                 access: access.filter(|access| as_is || access.at.is_none()),
@@ -313,6 +329,18 @@ impl Recall {
         self.read.push(place);
     }
 
+    /// Only the dedicated handler can confirm the identity of a Send To submenu.
+    pub(super) fn confirm_send_to(&mut self, label: &str) {
+        for place in &mut self.read {
+            if let Place::Row(row) = place
+                && row.submenu && row.text == label && !label.contains(" › ")
+            {
+                row.identity = Some(menu_rows::MoreId::SendTo);
+            }
+        }
+        self.remember();
+    }
+
     /// Keeps what was read for the next menu.
     fn remember(&self) {
         if self.whole {
@@ -431,6 +459,7 @@ fn as_it_was(ix: usize, place: &Place) -> MenuEntry {
         return MenuEntry::Submenu {
             label: row.text.clone().into(),
             access: row.access,
+            access_name: None,
             enabled: row.enabled,
             icon,
             glyph: None,
@@ -497,6 +526,7 @@ impl ContextMenu {
             && let Some(shown) = self.shell_children_mut()
         {
             *shown = rows;
+            self.filter_more();
         }
     }
 
@@ -539,7 +569,7 @@ impl ContextMenu {
     /// Rows `went` of the other programs' are gone: what is open and lit in their submenu goes with
     /// its row. In the main menu, `refresh_inline` does that.
     fn rows_went(&mut self, went: &[usize]) {
-        let inside = !self.expanded && self.open.first() == self.shell_slot.as_ref();
+        let inside = !self.separate_source() && self.open.first() == self.shell_slot.as_ref();
         let Some(&first) = went.first().filter(|_| inside) else {
             return;
         };
@@ -600,7 +630,7 @@ impl ContextMenu {
     /// kept for the next menu if `whole`: they could be read, and are all of them.
     pub(super) fn settle_items(&mut self, read: Vec<MenuEntry>, whole: bool) {
         let Some(rows) = shell_rows_mut(
-            self.expanded,
+            self.expanded || self.more.active(),
             self.shell_slot,
             &mut self.entries,
             &mut self.source,
@@ -616,7 +646,7 @@ impl ContextMenu {
         recall.remember();
         let went = recall.collapse(rows);
         // In the main menu, what moved is known once the rows are in it (`refresh_inline`).
-        if let Some(from) = came.filter(|_| !self.expanded) {
+        if let Some(from) = came.filter(|_| !self.separate_source()) {
             let above = went.partition_point(|&gone| gone < from);
             self.note_moved(1, from - above);
         }
@@ -638,7 +668,7 @@ impl ContextMenu {
         };
         recall.all_in = true;
         let rows = shell_rows_mut(
-            self.expanded,
+            self.expanded || self.more.active(),
             self.shell_slot,
             &mut self.entries,
             &mut self.source,
@@ -660,7 +690,7 @@ impl ContextMenu {
     pub(super) fn drop_item(&mut self, ix: usize) -> bool {
         let stays = self.recalled();
         let Some(rows) = shell_rows_mut(
-            self.expanded,
+            self.expanded || self.more.active(),
             self.shell_slot,
             &mut self.entries,
             &mut self.source,
@@ -709,6 +739,9 @@ impl ContextMenu {
             return None;
         }
         self.forget_picked();
+        if self.more.hides(ix) {
+            return None;
+        }
         match self.shell_children()?.get(ix)? {
             MenuEntry::Item(item) => Some((item.command, item.enabled)),
             _ => None,
@@ -841,6 +874,7 @@ mod tests {
                     enabled: true,
                     access: None,
                     icon: None,
+                    identity: None,
                     apart: false,
                 })
             })

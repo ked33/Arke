@@ -61,7 +61,7 @@ pub(super) fn has_any(shown: &[Shown]) -> bool {
 
 /// Whether something in the menu `shown` can be pinned or unpinned.
 pub(super) fn has_pins(shown: &[Shown]) -> bool {
-    let other = |owner: &MenuOwner| matches!(owner, MenuOwner::Pin(_) | MenuOwner::Item(_));
+    let other = |owner: &MenuOwner| matches!(owner, MenuOwner::Pin(_) | MenuOwner::Item(..));
     all_owners(shown).iter().any(other)
 }
 
@@ -122,7 +122,7 @@ pub(super) fn goes_in(owner: &MenuOwner) -> bool {
         MenuOwner::Entry(key) => {
             !menu_layout::is_submenu_key(key) && Token::Entry(key).goes_inside()
         }
-        MenuOwner::Pin(_) | MenuOwner::Item(_) => true,
+        MenuOwner::Pin(_) | MenuOwner::Item(..) => true,
         MenuOwner::Line(_) => false,
     }
 }
@@ -131,7 +131,7 @@ pub(super) fn goes_in(owner: &MenuOwner) -> bool {
 /// of its own that is hidden.
 pub(super) fn takes(key: &str, row: &DraggedRow) -> bool {
     if key == MORE {
-        matches!(row.owner, MenuOwner::Pin(_)) || row.goes_home()
+        matches!(row.owner, MenuOwner::Pin(_)) || row.hidden && matches!(row.owner, MenuOwner::Item(..))
     } else {
         goes_in(&row.owner)
     }
@@ -164,9 +164,15 @@ pub(super) fn put_into(s: &mut Settings, kind: MenuKind, owner: &MenuOwner, key:
 
 /// Another program's item `owner` back in "More options", pinned or hidden before; whether it was.
 fn unpin(s: &mut Settings, kind: MenuKind, owner: &MenuOwner) -> bool {
-    let (MenuOwner::Pin(text) | MenuOwner::Item(text)) = owner else {
+    let (MenuOwner::Pin(text) | MenuOwner::Item(text, _)) = owner else {
         return false;
     };
+    if let MenuOwner::Item(_, Some(id)) = owner {
+        let key = id.hidden_key(text);
+        let before = s.menu_hidden.len();
+        s.menu_hidden.retain(|hidden| *hidden != key);
+        return before != s.menu_hidden.len();
+    }
     let mut change = Change::of(s, kind);
     let hidden = hidden_key(owner);
     change.hidden.retain(|k| Some(k) != hidden.as_ref());
@@ -183,7 +189,7 @@ fn take_out(s: &mut Settings, kind: MenuKind, owner: &MenuOwner) -> Option<MenuO
     let shown = menu_sample(kind, s);
     let group = MenuOwner::Entry(level_of(&shown, owner)??);
     let mut change = Change::of(s, kind);
-    if let MenuOwner::Item(_) = owner {
+    if let MenuOwner::Item(..) = owner {
         let from = change.take(owner)?;
         let more = change.index(&MenuOwner::Entry(MORE));
         change.layout = menu_layout::dropped(&change.layout, from, None, more);
@@ -221,6 +227,7 @@ fn add(s: &mut Settings, kind: MenuKind) -> &'static str {
 fn take_apart(s: &mut Settings, kind: MenuKind, key: &'static str) {
     let mut change = Change::of(s, kind);
     change.layout = menu_layout::taken_apart(&change.layout, key);
+    s.menu_access_keys.remove(key);
     let hidden = hidden_key(&MenuOwner::Entry(key));
     change.hidden.retain(|k| Some(k) != hidden.as_ref());
     change.save(s);
@@ -381,14 +388,17 @@ fn in_menu(shown: &[Shown], owner: &MenuOwner) -> Option<(Level, MenuOwner)> {
     if let Some(level) = level_of(shown, &owner) {
         return Some((level, owner));
     }
-    let item = as_item(&owner)?;
+    let MenuOwner::Pin(name) = owner else { return None };
+    let item = all_owners(shown).into_iter().find(|owner| {
+        matches!(owner, MenuOwner::Item(text, _) if text == &name)
+    })?;
     Some((level_of(shown, &item)?, item))
 }
 
 /// What the pinned command `owner` is known by once it is unpinned.
 fn as_item(owner: &MenuOwner) -> Option<MenuOwner> {
     match owner {
-        MenuOwner::Pin(text) => Some(MenuOwner::Item(text.clone())),
+        MenuOwner::Pin(text) => Some(MenuOwner::Item(text.clone(), None)),
         _ => None,
     }
 }
@@ -514,7 +524,7 @@ pub(super) fn into_nearest(weak: &WeakEntity<SettingsPanel>, owner: &MenuOwner, 
     edit(weak, cx, |s, kind| {
         put_into(s, kind, owner, to).then(|| said_in(s, to))
     });
-    if let MenuOwner::Item(text) = owner {
+    if let MenuOwner::Item(text, _) = owner {
         keep_focus(weak, owner, &MenuOwner::Pin(text.clone()), cx);
     }
     if let Some(key) = to {
@@ -549,7 +559,7 @@ pub(super) fn toggle_pin(
         // Shown in the menu itself ("Show other programs' items"), it is pinned too.
         if level_of(&shown_now(weak, cx), owner) == Some(None) {
             edit(weak, cx, |s, _| {
-                if let MenuOwner::Item(text) = owner
+                if let MenuOwner::Item(text, _) = owner
                     && !s.menu_pinned.contains(text)
                 {
                     s.menu_pinned.push(text.clone());

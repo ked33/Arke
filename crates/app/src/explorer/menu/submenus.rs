@@ -31,6 +31,7 @@ pub(super) fn folded(submenu: &Submenu, children: Vec<MenuEntry>) -> MenuEntry {
     MenuEntry::Submenu {
         label: submenu.name.clone().into(),
         access: None,
+        access_name: Some(submenu.key),
         enabled: true,
         icon: None,
         glyph: None,
@@ -195,6 +196,9 @@ impl ContextMenu {
         if self.expanded {
             self.pinned_keys = pinned.to_vec();
         }
+        self.access_keys.retain(|id, _| {
+            id.strip_prefix("pin:").is_none_or(|key| pinned.iter().any(|p| p == key))
+        });
         let was = std::mem::take(&mut self.pin_rows);
         let plan = was.plan.as_deref();
         let more = (plan.and_then(|plan| plan.place("more_options"))).unwrap_or_default();
@@ -278,6 +282,7 @@ impl ContextMenu {
         }
         self.refresh_inline();
         self.sync_pin_buttons(pinned);
+        super::bindings::apply(&mut self.entries, &self.access_keys);
     }
 
     /// Puts a button for each pinned command the layout has in the icon row (#2350) where it has

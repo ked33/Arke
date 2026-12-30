@@ -125,6 +125,7 @@ pub(super) fn tags_submenu(children: Vec<MenuEntry>, enabled: bool) -> MenuEntry
     MenuEntry::Submenu {
         label: label.into(),
         access,
+        access_name: Some(TAGS),
         enabled,
         icon: None,
         glyph: Some(Icon::Tag),

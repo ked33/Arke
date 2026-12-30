@@ -390,16 +390,16 @@ menu_entries! {
         }
         entry("more_options", Icon::Menu, &["menu.more_options"]).row_only() => {}
         entry("remove_recent", Icon::Close, &["menu.remove_recent"]).row_only() => {}
-        entry("cut", Icon::Cut, &["menu.cut"]).core() => {
+        entry("cut", Icon::Cut, &["menu.cut"]) => {
             C::Cut => row("cut").id("cut").verbs(&["cut"]).takes_away(),
         }
-        entry("copy", Icon::Copy, &["menu.copy"]).core() => {
+        entry("copy", Icon::Copy, &["menu.copy"]) => {
             C::Copy => row("copy").id("copy").verbs(&["copy"]),
         }
-        entry("rename", Icon::Rename, &["menu.rename"]).core() => {
+        entry("rename", Icon::Rename, &["menu.rename"]) => {
             C::Rename => row("rename").id("rename").verbs(&["rename"]),
         }
-        entry("delete", Icon::Trash, &["menu.delete"]).core() => {
+        entry("delete", Icon::Trash, &["menu.delete"]) => {
             C::Delete => row("delete").id("delete").verbs(&["delete"]).takes_away(),
         }
     }
@@ -475,7 +475,7 @@ mod tests {
         let core: Vec<&str> = (ENTRY_DEFS.iter().filter(|def| def.core))
             .map(|def| def.key)
             .collect();
-        assert_eq!(core, ["open", "new", "cut", "copy", "rename", "delete"]);
+        assert_eq!(core, ["open", "new"]);
     }
 
     /// A row that shows the key of a command names one there is (`commands.rs`).

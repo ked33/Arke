@@ -144,6 +144,7 @@ impl ContextMenu {
         };
         let mut rows = new_rows(list);
         super::show_keys(&mut rows, cx);
+        super::bindings::apply(&mut rows, &self.access_keys);
         let count = rows.len();
         if let Some(MenuEntry::Submenu { children, .. }) = self.entries.get_mut(at) {
             *children = rows;

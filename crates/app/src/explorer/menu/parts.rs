@@ -279,6 +279,7 @@ impl Explorer {
         // folder in a few ms, and it takes the place of Windows' own under "Show more options"
         // (#278).
         let send_to = !background;
+        menu.more.send_to_pending = send_to;
         if owned.is_empty() && !send_to {
             return;
         }
@@ -422,6 +423,12 @@ impl Explorer {
             .filter(|(_, o)| o.eq_ignore_ascii_case(owner))
             .map(|(key, _)| key.clone())
             .collect();
+        if owner.eq_ignore_ascii_case(crate::shell::SEND_TO)
+            && let Some(menu) = self.context_menu.open.as_mut()
+                .filter(|menu| menu.parts_request == Some(request))
+        {
+            menu.more.send_to_pending = false;
+        }
         let (part, took) = match result {
             Ok(part) => part,
             Err(e) => {
@@ -483,9 +490,9 @@ impl Explorer {
             cx.defer(move |cx| note_pin_seen(seen, cx));
         }
         if owner.eq_ignore_ascii_case(crate::shell::SEND_TO)
-            && let Some(MenuEntry::Submenu {
+            && let [MenuEntry::Submenu {
                 label, children, ..
-            }) = entries.first()
+            }] = entries.as_slice()
         {
             menu.send_to = Some((label.clone(), children.clone()));
             menu.apply_send_to();
@@ -690,6 +697,12 @@ impl Explorer {
                     store.update(|s| add_pin_types(&mut s.menu_pin_types, types), cx);
                 });
             }
+        }
+        if let Some(menu) = &mut self.context_menu.open
+            && menu.more.take_warning()
+        {
+            self.notice.text = Some(t!("menuorder.ambiguous").into_owned());
+            cx.notify();
         }
     }
 

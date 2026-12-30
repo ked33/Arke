@@ -54,11 +54,48 @@ const FORMAT: u32 = 1;
 /// The write waits this long, so what one menu teaches is written once.
 const SAVE_AFTER: Duration = Duration::from_secs(2);
 
+/// Only top-level Shell commands with a canonical verb and the host's own Send To
+/// submenu have a stable identity. Session ids, positions and titles alone never qualify.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum MoreId {
+    Command(String),
+    SendTo,
+}
+
+impl MoreId {
+    pub(crate) fn command(verb: &str) -> Option<Self> {
+        // Do not persist arbitrary strings from extensions, paths or truncated verbs.
+        (verb.len() < 63
+            && verb.bytes().any(|b| b.is_ascii_alphabetic())
+            && verb.bytes().all(|b| b.is_ascii_alphanumeric() || b"{}._-".contains(&b)))
+            .then(|| Self::Command(verb.to_ascii_lowercase()))
+    }
+
+    pub(crate) fn hidden_key(&self, name: &str) -> String {
+        match self {
+            Self::Command(verb) => format!("more:cmd:{verb}:{name}"),
+            Self::SendTo => format!("more:sendto:{name}"),
+        }
+    }
+
+    pub(crate) fn parse(key: &str) -> Option<(&str, Self)> {
+        let (name, id) = if let Some(name) = key.strip_prefix("more:sendto:") {
+            (name, Self::SendTo)
+        } else {
+            let (verb, name) = key.strip_prefix("more:cmd:")?.split_once(':')?;
+            (name, Self::command(verb)?)
+        };
+        (is_text(name) && !name.contains(" › ") && id.hidden_key(name) == key)
+            .then_some((name, id))
+    }
+}
+
 /// An item as it was.
 #[derive(Clone, PartialEq)]
 pub(crate) struct Row {
     /// What it said, without names of files: what it is known by, too.
     pub(crate) text: String,
+    pub(crate) identity: Option<MoreId>,
     pub(crate) submenu: bool,
     pub(crate) enabled: bool,
     pub(crate) access: Option<Access>,
@@ -311,19 +348,40 @@ pub(crate) fn learn(kind: &str, places: Vec<Place>) {
 /// shows of the other programs' items, to be placed among Arke's own (#1431).
 pub(crate) fn known_items(of: impl Fn(&str) -> bool) -> Vec<Row> {
     let memory = MEMORY.lock();
+    merged_items(memory.kinds.iter().filter(|(kind, _)| of(kind)).map(|(_, layout)| layout))
+}
+
+fn merged_items<'a>(layouts: impl Iterator<Item = &'a Layout>) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
-    for (_, layout) in memory.kinds.iter().filter(|(kind, _)| of(kind)) {
+    let mut ambiguous = HashSet::new();
+    for layout in layouts {
+        let mut seen = HashSet::new();
         for (_, row) in layout.rows() {
-            if !rows
-                .iter()
-                .any(|r| r.text == row.text && r.submenu == row.submenu)
-            {
-                rows.push(row.clone());
+            if !seen.insert(row.text.as_str()) {
+                ambiguous.insert(row.text.as_str());
+            }
+            let Some(existing) = rows.iter_mut().find(|r| r.text == row.text) else {
+                if rows.len() < ROWS {
+                    rows.push(row.clone());
+                }
+                continue;
+            };
+            if existing.submenu && row.submenu {
+                // Warm-up reads no dedicated Send To list. A verified sample can
+                // supply the rule, which each live menu must confirm independently.
+                if row.identity == Some(MoreId::SendTo) {
+                    existing.identity = Some(MoreId::SendTo);
+                }
+            } else if existing.identity != row.identity || existing.submenu != row.submenu {
+                ambiguous.insert(row.text.as_str());
             }
         }
     }
-    drop(memory);
-    rows.truncate(ROWS);
+    for row in &mut rows {
+        if ambiguous.contains(row.text.as_str()) {
+            row.identity = None;
+        }
+    }
     rows
 }
 
@@ -512,6 +570,8 @@ struct SavedKind {
 #[derive(Serialize, Deserialize)]
 struct SavedRow {
     text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    identity: Option<MoreId>,
     submenu: bool,
     enabled: bool,
     access: Option<Access>,
@@ -552,6 +612,7 @@ fn to_text(kinds: &[(String, Layout)]) -> serde_json::Result<String> {
                     Place::Line => None,
                     Place::Row(row) => Some(SavedRow {
                         text: row.text.clone(),
+                        identity: row.identity.clone(),
                         submenu: row.submenu,
                         enabled: row.enabled,
                         access: row.access,
@@ -593,6 +654,10 @@ fn from_text(text: &[u8]) -> Option<Vec<(String, Layout)>> {
     let row = |row: SavedRow| Row {
         access: row.access.filter(|access| access.fits(&row.text)),
         icon: row.icon.and_then(|ix| icons.get(ix).cloned()),
+        identity: row.identity.filter(|id| {
+            matches!(id, MoreId::SendTo) == row.submenu
+                && MoreId::parse(&id.hidden_key(&row.text)).is_some()
+        }),
         text: row.text,
         submenu: row.submenu,
         enabled: row.enabled,
@@ -633,6 +698,7 @@ mod tests {
     fn row(text: &str) -> Place {
         Place::Row(Row {
             text: text.to_owned(),
+            identity: None,
             submenu: false,
             enabled: true,
             access: None,
@@ -664,6 +730,26 @@ mod tests {
 
     /// The next menu opens with what this one had, in its order; what didn't come back isn't in
     /// it, and what was new is.
+    #[test]
+    fn send_to_needs_a_verified_sample_and_no_duplicates_in_any_layout() {
+        let mut unverified = row("Send to");
+        let Place::Row(item) = &mut unverified else { unreachable!() };
+        item.submenu = true;
+        let warm = Layout::of(vec![unverified.clone()]);
+        let mut verified = unverified;
+        let Place::Row(item) = &mut verified else { unreachable!() };
+        item.identity = Some(MoreId::SendTo);
+        let one = Layout::of(vec![verified.clone()]);
+        let two = Layout::of(vec![verified.clone(), verified]);
+        assert_eq!(merged_items([&warm].into_iter())[0].identity, None);
+        for layouts in [[&warm, &one], [&one, &warm]] {
+            assert_eq!(merged_items(layouts.into_iter())[0].identity, Some(MoreId::SendTo));
+        }
+        for layouts in [[&one, &two], [&two, &one]] {
+            assert_eq!(merged_items(layouts.into_iter())[0].identity, None);
+        }
+    }
+
     #[test]
     fn the_next_menu_has_what_the_last_one_had() {
         let first = Layout::after(None, vec![row("A"), Place::Line, row("B")], true);
@@ -775,6 +861,7 @@ mod tests {
     fn the_file_comes_back_as_it_was() {
         let sign = Place::Row(Row {
             text: "Sign it".into(),
+            identity: Some(MoreId::SendTo),
             submenu: true,
             enabled: false,
             access: Some(Access {
@@ -802,6 +889,7 @@ mod tests {
             panic!("a row");
         };
         assert!(row.submenu && !row.enabled && row.apart);
+        assert_eq!(row.identity, Some(MoreId::SendTo));
         assert_eq!(row.access.map(|a| (a.key, a.at)), Some(('s', Some(0))));
         let written = row.icon.as_ref().unwrap();
         assert!(same(written.original(), icon(9).original()));

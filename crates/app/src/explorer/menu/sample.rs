@@ -142,13 +142,14 @@ pub(crate) enum Owner {
     /// A line, by its place in the layout.
     Line(usize),
     /// An item of another program, not pinned, by what it says: placed, it is pinned.
-    Item(String),
+    Item(String, Option<crate::menu_rows::MoreId>),
 }
 
 /// A row of a menu as Settings draws it.
 pub(crate) struct ShownRow {
     pub(crate) label: SharedString,
     pub(crate) access: Option<Access>,
+    pub(crate) access_id: Option<String>,
     pub(crate) glyph: Option<Icon>,
     pub(crate) image: Option<Arc<RenderImage>>,
     pub(crate) shortcut: Option<&'static str>,
@@ -176,6 +177,8 @@ pub(crate) struct Inside {
 
 /// A button of the icon row as Settings draws it.
 pub(crate) struct ShownButton {
+    pub(crate) access: Option<Access>,
+    pub(crate) access_id: Option<String>,
     pub(crate) label: SharedString,
     pub(crate) glyph: Option<Icon>,
     pub(crate) image: Option<Arc<RenderImage>>,
@@ -203,6 +206,37 @@ pub(crate) fn built_layout(kind: MenuKind, own: &[CustomCommand], pinned: &[Stri
 /// The menu of `kind` as the settings `settings` make it: the rows turned off left out (they are
 /// in Settings' box), the icon row first, as the menu opening down from the pointer has it.
 pub(crate) fn sample(kind: MenuKind, settings: &Settings) -> Vec<Shown> {
+    let mut shown = defaults(kind, settings);
+    if !settings.menu_access_keys.is_empty() {
+        resolve(&mut shown, &settings.menu_access_keys);
+    }
+    shown
+}
+
+fn resolve(rows: &mut [Shown], keys: &super::bindings::Overrides) {
+    let mut level = super::bindings::Level::new(keys);
+    for explicit in [true, false] {
+        for row in &mut *rows {
+            match row {
+                Shown::Row(row) => {
+                    level.apply(row.access_id.as_deref(), &row.label, None, &mut row.access, explicit);
+                    if explicit && let Some(inside) = &mut row.inside {
+                        resolve(&mut inside.rows, keys);
+                    }
+                }
+                Shown::Icons(buttons) => {
+                    for b in buttons {
+                        level.apply(b.access_id.as_deref(), &b.label, None, &mut b.access, explicit);
+                    }
+                }
+                Shown::Line(_) => {}
+            }
+        }
+    }
+}
+
+/// Access-key editing needs the defaults, even for rows whose key was cleared.
+pub(super) fn defaults(kind: MenuKind, settings: &Settings) -> Vec<Shown> {
     let pinned = &settings.menu_pinned;
     let own = crate::custom_commands::keys(&settings.commands);
     let plan = menu_layout::plan(&settings.menu_layout, &own, pinned);
@@ -236,7 +270,7 @@ pub(crate) fn sample(kind: MenuKind, settings: &Settings) -> Vec<Shown> {
     let hidden = settings.menu_hidden.iter();
     let hidden: Vec<&str> = hidden.filter_map(|h| menu_layout::item_of(h)).collect();
     let mut others = if more.is_some() {
-        others_items(kind, pinned, &hidden)
+        others_items(kind, settings, &hidden)
     } else {
         Inside::default()
     };
@@ -314,14 +348,18 @@ pub(crate) fn sample(kind: MenuKind, settings: &Settings) -> Vec<Shown> {
 }
 
 /// The other programs' items of a menu of `kind` as last seen, those pinned or hidden left out.
-fn others_items(kind: MenuKind, pinned: &[String], hidden: &[&str]) -> Inside {
+fn others_items(kind: MenuKind, settings: &Settings, hidden: &[&str]) -> Inside {
     let known = crate::menu_rows::known_items(|of| kind.has_items_of(of));
     let left = |row: &&crate::menu_rows::Row| {
-        !pinned.contains(&row.text) && !hidden.contains(&row.text.as_str())
+        !settings.menu_pinned.contains(&row.text)
+            && !hidden.contains(&row.text.as_str())
+            && !row.identity.as_ref().is_some_and(|id| {
+                settings.menu_hidden.contains(&id.hidden_key(&row.text))
+            })
     };
     let rows = known.iter().filter(left);
     Inside {
-        rows: rows.map(|row| Shown::Row(item_row(row))).collect(),
+        rows: rows.map(|row| Shown::Row(item_row(row, settings.expand_more_options))).collect(),
         elsewhere: !known.is_empty(),
     }
 }
@@ -445,6 +483,7 @@ fn row_of(entry: &MenuEntry, owner: Option<Owner>) -> Option<ShownRow> {
         MenuEntry::Item(item) => Some(ShownRow {
             label: item.label.clone(),
             access: item.access,
+            access_id: super::bindings::item_id(item),
             glyph: item.glyph,
             image: item.icon.as_ref().map(crate::media::MenuIcon::shown),
             shortcut: item.shortcut.filter(|_| item.shortcut != KEYED),
@@ -460,12 +499,15 @@ fn row_of(entry: &MenuEntry, owner: Option<Owner>) -> Option<ShownRow> {
         MenuEntry::Submenu {
             label,
             access,
+            access_name,
+            pin,
             enabled,
             glyph,
             ..
         } => Some(ShownRow {
             label: label.clone(),
             access: *access,
+            access_id: super::bindings::submenu_id(*access_name, pin.as_deref()),
             glyph: *glyph,
             image: None,
             shortcut: None,
@@ -484,6 +526,7 @@ fn submenu_row(submenu: &Submenu) -> ShownRow {
     ShownRow {
         label: submenu.name.clone().into(),
         access: None,
+        access_id: Some(submenu.key.to_owned()),
         glyph: None,
         image: None,
         shortcut: None,
@@ -502,8 +545,9 @@ fn pinned_row(key: &str) -> ShownRow {
     // Just pinned, it has the icon it had as an item.
     let icon = crate::menu_pin_looks::icon(key).or_else(|| crate::menu_rows::icon(key));
     ShownRow {
+        access: crate::menu_pin_looks::access(key, &label),
+        access_id: Some(format!("pin:{key}")),
         label: label.into(),
-        access: None,
         glyph: None,
         image: icon.map(|icon| icon.shown()),
         shortcut: None,
@@ -516,17 +560,21 @@ fn pinned_row(key: &str) -> ShownRow {
 }
 
 /// An item of another program as it was the last time.
-fn item_row(row: &crate::menu_rows::Row) -> ShownRow {
+fn item_row(row: &crate::menu_rows::Row, expanded: bool) -> ShownRow {
     ShownRow {
         label: row.text.clone().into(),
         access: row.access,
+        access_id: None,
         glyph: None,
         image: row.icon.as_ref().map(crate::media::MenuIcon::shown),
         shortcut: None,
         key_of: None,
         submenu: row.submenu,
         enabled: true,
-        owner: Some(Owner::Item(row.text.clone())),
+        owner: Some(Owner::Item(
+            row.text.clone(),
+            if expanded { None } else { row.identity.clone() },
+        )),
         inside: None,
     }
 }
@@ -539,6 +587,8 @@ fn is_built_button(command: MenuCommand) -> bool {
 /// The icon row's button of the entry `key`.
 fn button(item: &MenuItem, key: &'static str, named: bool) -> ShownButton {
     ShownButton {
+        access: item.access,
+        access_id: super::bindings::item_id(item),
         label: item.label.clone(),
         glyph: item.glyph,
         image: item.icon.as_ref().map(crate::media::MenuIcon::shown),
@@ -550,6 +600,8 @@ fn button(item: &MenuItem, key: &'static str, named: bool) -> ShownButton {
 /// The icon row's button of the pinned command `key`, which is `row` otherwise.
 fn pin_button(key: &str, row: ShownRow, named: bool) -> ShownButton {
     ShownButton {
+        access: row.access,
+        access_id: row.access_id,
         label: row.label,
         glyph: row.image.is_none().then_some(Icon::OpenWith),
         image: row.image,
@@ -607,6 +659,7 @@ fn submenu(
     MenuEntry::Submenu {
         label: label.into(),
         access,
+        access_name: Some(name),
         enabled: true,
         icon: None,
         glyph,
@@ -916,12 +969,13 @@ mod tests {
             enabled: true,
             access: None,
             icon: Some(icon.clone()),
+            identity: None,
             apart: false,
         };
         let was = crate::theme::is_dark();
         for dark in [false, true] {
             crate::theme::set_dark(dark);
-            for of in [super::item_row(&row), super::pinned_row("Share")] {
+            for of in [super::item_row(&row, false), super::pinned_row("Share")] {
                 let image = of.image.expect("its icon");
                 assert_eq!(image.as_bytes(0).unwrap()[0] > 100, dark);
                 assert_eq!(image, icon.shown());

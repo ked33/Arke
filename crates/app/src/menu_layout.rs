@@ -296,7 +296,8 @@ impl Token {
     /// itself.
     pub(crate) fn goes_inside(&self) -> bool {
         match self {
-            Self::Entry(key) => !is_core(key) && *key != "more_options",
+            // Hiding a default button does not change where it can be dropped.
+            Self::Entry(key) => !is_core(key) && !BUTTONS.contains(key) && *key != "more_options",
             Self::Pin(_) | Self::Line => true,
             Self::Icon(_) | Self::Submenu { .. } | Self::End => false,
         }

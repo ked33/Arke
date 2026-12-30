@@ -279,6 +279,7 @@ fn the_box_takes_other_programs_items_and_says_what_it_does_not(cx: &mut TestApp
             enabled: true,
             access: None,
             icon: None,
+            identity: None,
             apart: false,
         })
     };
@@ -594,6 +595,8 @@ fn tab_stops_once_in_each_list_of_the_menu_order(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("tab");
     assert_eq!(keyboard_on(cx), add_line);
     cx.simulate_keystrokes("tab");
+    assert_eq!(keyboard_on(cx).1, t!("menuorder.access").as_ref());
+    cx.simulate_keystrokes("tab");
     let (role, first_hidden, list) = keyboard_on(cx);
     assert_eq!(
         (role.as_str(), list.as_str()),
@@ -628,9 +631,9 @@ fn tab_stops_once_in_each_list_of_the_menu_order(cx: &mut TestAppContext) {
     );
     cx.simulate_keystrokes("tab tab");
     assert_eq!(keyboard_on(cx), add_line);
-    cx.simulate_keystrokes("tab");
+    cx.simulate_keystrokes("tab tab");
     assert_eq!(keyboard_on(cx), item(&first_hidden, &hidden));
-    cx.simulate_keystrokes("shift-tab shift-tab shift-tab shift-tab shift-tab");
+    cx.simulate_keystrokes("shift-tab shift-tab shift-tab shift-tab shift-tab shift-tab");
     assert_eq!(
         keyboard_on(cx),
         (
@@ -750,7 +753,7 @@ fn button_labels(cx: &mut VisualTestContext) -> Vec<String> {
 
 /// #2013: the icon row's buttons (Cut, Copy, ...) have the keyboard like the rows: they are the
 /// first of the menu's list, read as items of it; Shift+Alt with the arrows moves one among the
-/// buttons and the keyboard stays on it; they can't be turned off, and Space says so.
+/// buttons and the keyboard stays on it. Space hides it and restores it in place.
 #[gpui::test]
 fn the_icon_rows_buttons_take_the_keyboard(cx: &mut TestAppContext) {
     let cx = menu_order_page(cx);
@@ -789,10 +792,32 @@ fn the_icon_rows_buttons_take_the_keyboard(cx: &mut TestAppContext) {
     );
     assert!(told(cx, &crate::key_reorder::position_text(1, stops.len())));
 
-    // Cut, Copy, Rename and Delete stay in the menu.
+    cx.simulate_keystrokes("space");
+    assert_eq!(settings(cx).menu_hidden, ["cut"]);
+    assert!(told(cx, &t!("menuorder.hidden")));
+    on_row(cx, "menu-editor hidden cut");
     cx.simulate_keystrokes("space");
     assert!(settings(cx).menu_hidden.is_empty());
-    assert!(told(cx, &t!("menuorder.always_shown")));
+    assert_eq!(button_labels(cx), moved);
+}
+
+#[gpui::test]
+fn all_default_buttons_can_be_dragged_to_hidden_and_restored(cx: &mut TestAppContext) {
+    let cx = menu_order_page(cx);
+    let original = button_labels(cx);
+    for (ix, key) in crate::menu_layout::BUTTONS.iter().enumerate() {
+        let from = drawn(cx, "menu-editor icon 0");
+        let tray = drawn(cx, "menu-editor-hidden");
+        drag(cx, from, tray);
+        assert_eq!(settings(cx).menu_hidden[ix], *key);
+        assert_eq!(button_labels(cx), original[ix + 1..]);
+    }
+    assert!(cx.debug_bounds("menu-editor icon 0").is_none());
+    for _ in crate::menu_layout::BUTTONS {
+        cx.simulate_keystrokes("ctrl-z");
+    }
+    assert!(settings(cx).menu_hidden.is_empty());
+    assert_eq!(button_labels(cx), original);
 }
 
 /// #2350: New folder is a row of a folder's menu that moves as any other: from the first place the
@@ -962,6 +987,7 @@ fn the_icon_row_marks_where_a_row_goes_and_says_what_it_does_not_take(cx: &mut T
         enabled: true,
         access: None,
         icon: None,
+        identity: None,
         apart: false,
     };
     remember(".txt", None, vec![Place::Row(plain)], true);

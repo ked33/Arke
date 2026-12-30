@@ -23,6 +23,7 @@ fn item(text: &str, submenu: bool) -> Place {
         enabled: true,
         access: None,
         icon: None,
+        identity: None,
         apart: false,
     })
 }
@@ -130,16 +131,17 @@ fn items_are_dragged_out_of_more_options_and_back(cx: &mut TestAppContext) {
     let s = settings(cx);
     assert!(s.menu_pinned.is_empty() && s.menu_layout.is_empty());
 
-    // The real "More options" has everything, so the box takes nothing from it; a pinned item is
-    // the menu's own.
+    // No verb was learned for Print. Neither a drag nor Delete may hide it by name.
     let tray = drawn(cx, "menu-editor-hidden");
     let from = drawn(cx, "menu-editor item Print");
     drag(cx, from, tray);
+    assert!(is_drawn(cx, "menu-editor-ambiguous"));
+    assert!(settings(cx).menu_hidden.is_empty());
     on_row(cx, "menu-editor item Print");
     cx.simulate_keystrokes("delete");
     refresh(cx);
     assert!(settings(cx).menu_hidden.is_empty());
-    assert!(told(cx, &t!("menuorder.always_shown")));
+    assert!(told(cx, &t!("menuorder.ambiguous")));
     click(cx, "menu-editor-pin item Print");
     let from = drawn(cx, "menu-editor pin Print");
     let tray = drawn(cx, "menu-editor-hidden");
@@ -205,4 +207,67 @@ fn an_empty_more_options_says_why(cx: &mut TestAppContext) {
     assert!(!is_drawn(cx, LIST));
     click(cx, "menu-editor-pin item Print");
     assert_eq!(settings(cx).menu_pinned, ["Print"]);
+}
+
+#[gpui::test]
+fn a_verified_item_can_go_back_or_be_pinned_at_the_drop(cx: &mut TestAppContext) {
+    use crate::menu_rows::MoreId;
+    let mut share = item("Share", false);
+    let Place::Row(row) = &mut share else { unreachable!() };
+    row.identity = MoreId::command("Windows.Share");
+    remember(".txt", None, vec![item("Print", false), share, item("Sign", false)], true);
+    let cx = menu_order_page(cx);
+    let selector = "menu-editor more:cmd:windows.share:Share";
+    let hidden = "menu-editor hidden more:cmd:windows.share:Share";
+    let from = drawn(cx, selector);
+    let tray = drawn(cx, "menu-editor-hidden");
+    drag(cx, from, tray);
+    assert_eq!(settings(cx).menu_hidden, ["more:cmd:windows.share:Share"]);
+    assert!(!is_drawn(cx, selector));
+    let back = drawn(cx, hidden);
+    let list = drawn(cx, LIST);
+    drag(cx, back, list);
+    assert!(settings(cx).menu_hidden.is_empty());
+    assert!(settings(cx).menu_pinned.is_empty());
+    assert_eq!(drawn(cx, selector).top(), from.top());
+
+    on_row(cx, selector);
+    cx.simulate_keystrokes("delete");
+    refresh(cx);
+    let back = drawn(cx, hidden);
+    let to = drawn(cx, "menu-editor entry shelf");
+    drag(cx, back, to);
+    let s = settings(cx);
+    assert!(s.menu_hidden.is_empty());
+    assert_eq!(s.menu_pinned, ["Share"]);
+    assert_eq!(s.menu_pin_verbs["Share"], "windows.share");
+    let at = |key: &str| s.menu_layout.iter().position(|k| k == key).unwrap();
+    assert_eq!(at("pin:Share").abs_diff(at("shelf")), 1);
+    cx.simulate_keystrokes("ctrl-z");
+    refresh(cx);
+    assert!(is_drawn(cx, hidden));
+    assert!(settings(cx).menu_pinned.is_empty());
+    on_row(cx, hidden);
+    cx.simulate_keystrokes("space");
+    refresh(cx);
+    assert!(settings(cx).menu_hidden.is_empty());
+    assert!(is_drawn(cx, selector));
+}
+
+#[gpui::test]
+fn duplicate_names_in_the_editor_cannot_be_hidden(cx: &mut TestAppContext) {
+    let command = |verb: &str| {
+        let mut place = item("Share", false);
+        let Place::Row(row) = &mut place else { unreachable!() };
+        row.identity = crate::menu_rows::MoreId::command(verb);
+        place
+    };
+    remember(".txt", None, vec![command("first"), command("second")], true);
+    let cx = menu_order_page(cx);
+    on_row(cx, "menu-editor item Share");
+    cx.simulate_keystrokes("space");
+    refresh(cx);
+    assert!(is_drawn(cx, "menu-editor-ambiguous"));
+    assert!(settings(cx).menu_hidden.is_empty());
+    assert_eq!(reads(cx).as_deref(), Some("Share"));
 }

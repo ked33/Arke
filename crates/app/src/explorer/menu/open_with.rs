@@ -61,6 +61,7 @@ pub(super) fn open_with_submenu(apps: &[OpenWithApp]) -> MenuEntry {
     MenuEntry::Submenu {
         label: label.into(),
         access,
+        access_name: Some("choose_app"),
         enabled: true,
         icon: None,
         glyph: Some(Icon::OpenWith),

@@ -16,5 +16,6 @@
 
 - 保留上游版权、许可证和来源说明，发布功能修改前先查阅 `NOTICE` 和 `TRADEMARK.md`。
 - 合并上游时检查 `.github/workflows/`，仅启用 `windows-x64-portable.yml`。上游工作流存放于 `.github/upstream-workflows/`，避免重新启用多平台构建、安装包和发布任务。
+- 用户长期授权在现有 `windows-x64-portable.yml` 中扩展和运行自动测试，测试范围不限，无需按模块、目录或用例逐次申请授权。每次推送分支或标签时并行运行整个工作区的 Windows 自动测试与便携版构建，保留手动仅运行测试的入口。测试仍在 GitHub 托管的 runner 上执行。
 - 每次推送分支或标签均独立构建 Windows x64 Portable。只上传 `arke.exe`，由 Artifact 服务压缩一次，禁止预先打包 ZIP。
-- 推送后按提交 SHA 跟踪 Actions。分别报告构建结果、产物检查和实际运行验证，未验证的部分明确说明。
+- 推送后按提交 SHA 跟踪 Actions。分别报告自动测试、构建结果、产物检查和实际运行验证，未验证的部分明确说明。

@@ -219,6 +219,7 @@ pub(crate) struct Removed {
     placed: Option<usize>,
     hidden: bool,
     shortcut: Option<Vec<String>>,
+    access: Option<String>,
 }
 
 /// Removes the command `id` from `s`, and with it its shortcut, its place in the menus and that it
@@ -237,6 +238,7 @@ pub(crate) fn remove(s: &mut Settings, id: &str) -> Option<Removed> {
         placed,
         hidden,
         shortcut: s.shortcuts.remove(key),
+        access: s.menu_access_keys.remove(key),
     })
 }
 
@@ -253,6 +255,9 @@ impl Removed {
         }
         if self.hidden {
             s.menu_hidden.push(key.to_owned());
+        }
+        if let Some(access) = self.access {
+            s.menu_access_keys.insert(key.to_owned(), access);
         }
         if let Some(shortcut) = self.shortcut {
             s.shortcuts.insert(key.to_owned(), shortcut);
