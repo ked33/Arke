@@ -62,7 +62,7 @@ jobs:
           shared-key: ${{ matrix.task == 'tests' && 'windows-x64-tests' || 'windows-x64-portable' }}
           save-if: ${{ env.SCCACHE_GHA_RW_MODE == 'READ_WRITE' }}
 
-      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
         if: matrix.task == 'tests'
         with:
           tool: cargo-nextest
