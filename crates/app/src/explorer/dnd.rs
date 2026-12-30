@@ -1158,6 +1158,11 @@ pub(crate) fn useful_drop(sources: &[PathBuf], dest: &Path) -> bool {
     !sources.is_empty() && !already_in(sources, dest) && !into_itself(sources, dest)
 }
 
+/// A copy beside the originals is allowed (#667), a move there does nothing.
+fn can_transfer(sources: &[PathBuf], dest: &Path, is_move: bool) -> bool {
+    useful_drop(sources, dest) || (!is_move && already_in(sources, dest))
+}
+
 /// Whether `sources` are all in `dest` already: a move there does nothing, but a copy or
 /// shortcuts there do, as the drop menu offers them (#667).
 pub(crate) fn already_in(sources: &[PathBuf], dest: &Path) -> bool {
@@ -2691,6 +2696,8 @@ pub(crate) struct PendingDrop {
     pub(crate) sources: Vec<PathBuf>,
     /// The folder it goes into; `None` on the Recycle Bin.
     pub(crate) dest: Option<PathBuf>,
+    /// Paths handed over by another program, which may still have the foreground.
+    pub(crate) external: bool,
     /// The sources are files Arke holds for a program that extracted them to the temp folder
     /// ([`hold_temp_drop`]): its own copies, moved in whatever is chosen.
     pub(crate) held: bool,
@@ -2704,6 +2711,7 @@ impl PendingDrop {
         Self {
             sources,
             dest,
+            external: false,
             held: false,
             virtual_files: None,
         }
@@ -2858,15 +2866,16 @@ fn transfer_into(
             let (paths, held) = hold_dropped(paths, waited.as_ref());
             if transfer == Transfer::Link && !held {
                 runner.update(cx, |e, cx| e.create_shortcuts(paths, dest, cx));
-            } else if held || transfer == Transfer::Move {
-                runner.update(cx, |e, cx| e.transfer_paths(paths, dest, true, cx));
             } else {
+                let is_move = held || transfer == Transfer::Move;
                 runner.update(cx, |e, cx| {
-                    let shell = Arc::clone(&e.services.shell);
-                    let writable = Writable::note(&paths, move |p| shell.is_fixed_disk(p));
-                    if useful_drop(&paths, &dest) || already_in(&paths, &dest) {
-                        e.run_dropped_copy(paths, dest, writable, cx);
-                    }
+                    let writable = if is_move {
+                        Writable::default()
+                    } else {
+                        let shell = Arc::clone(&e.services.shell);
+                        Writable::note(&paths, move |p| shell.is_fixed_disk(p))
+                    };
+                    e.transfer_external_paths(paths, dest, is_move, writable, cx);
                 });
             }
         }
@@ -2953,6 +2962,7 @@ fn ask(
         Source::External => {
             let (sources, held) = hold_dropped(paths, waited.as_ref());
             PendingDrop {
+                external: true,
                 held,
                 ..PendingDrop::paths(sources, dest)
             }
@@ -3143,12 +3153,23 @@ impl Explorer {
         is_move: bool,
         cx: &mut Context<Self>,
     ) {
-        // Not highlighted as a target, so no message either. A copy into the folder the items
-        // are in already is what the drop menu offers there (#667): Windows names the copies.
-        if !useful_drop(&sources, &dest) && (is_move || !already_in(&sources, &dest)) {
-            return;
+        if can_transfer(&sources, &dest, is_move) {
+            self.run_transfer(sources, dest, is_move, cx);
         }
-        self.run_transfer(sources, dest, is_move, cx);
+    }
+
+    /// Keep the origin of a drop through the background name check, even for a move.
+    pub(super) fn transfer_external_paths(
+        &mut self,
+        sources: Vec<PathBuf>,
+        dest: PathBuf,
+        is_move: bool,
+        writable: Writable,
+        cx: &mut Context<Self>,
+    ) {
+        if can_transfer(&sources, &dest, is_move) {
+            self.run_transfer_with(sources, dest, is_move, Some(writable), cx);
+        }
     }
 }
 

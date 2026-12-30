@@ -581,6 +581,8 @@ impl<'a> Settling<'a> {
 /// and where the answer goes: the choices, or `None` for Cancel.
 pub(crate) struct Ask {
     pub(crate) scan: Arc<Scan>,
+    /// The files came from a drop whose source may still be in front of Arke.
+    pub(crate) external_drop: bool,
     /// The job's progress: its Cancel in the operation center closes the dialog too.
     pub(crate) progress: Arc<OpProgress>,
     pub(crate) reply: flume::Sender<Option<Vec<Choice>>>,
@@ -617,6 +619,7 @@ pub(crate) fn settle_with_user(
     fs: &dyn Fs,
     progress: &Arc<OpProgress>,
     ask: &flume::Sender<AppEvent>,
+    external_drop: bool,
     earlier: &[(Conflict, Choice)],
 ) -> Result<Option<SettledOp>, OpOutcome> {
     progress.checking.store(true, Ordering::Relaxed);
@@ -639,6 +642,7 @@ pub(crate) fn settle_with_user(
     let (reply, answer) = flume::bounded(1);
     let question = AppEvent::ConflictAsk(Box::new(Ask {
         scan: Arc::clone(&scan),
+        external_drop,
         progress: Arc::clone(progress),
         reply,
     }));

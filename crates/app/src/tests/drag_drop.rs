@@ -1264,6 +1264,109 @@ fn drop_from_another_program(
     shown
 }
 
+/// The source can keep the foreground after a drop. Only a question from that drop
+/// should bring Arke forward, once, when it opens.
+#[cfg(windows)]
+#[gpui::test]
+fn an_external_drop_raises_the_window_for_a_name_conflict(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\dst", vec![file("a.txt", 1)]);
+    fs.insert_dir(r"C:\src", vec![file("a.txt", 2)]);
+    fs.insert_dir(r"D:\src", vec![file("a.txt", 3)]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\dst");
+    wait_until(cx, &view, "load", loaded(r"C:\dst"));
+    let active = |cx: &mut VisualTestContext| cx.update(|window, _| window.is_window_active());
+    let cancel = |cx: &mut VisualTestContext| {
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        cx.simulate_keystrokes("escape");
+        wait_until(cx, &view, "cancelled", |v| v.running.count() == 0);
+    };
+
+    // A move and a copy, both with the source still in front at the time of the drop.
+    for path in [r"C:\src\a.txt", r"D:\src\a.txt"] {
+        cx.deactivate_window();
+        assert!(!active(cx));
+        let _ = drop_from_another_program(cx, &view, &[path], gpui::Modifiers::none());
+        wait_until(cx, &view, "conflict", |v| v.conflict_rows().is_some());
+        cx.run_until_parked();
+        assert!(active(cx), "{path}");
+        cx.deactivate_window();
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        assert!(!active(cx), "another frame must not take focus back");
+        cancel(cx);
+    }
+
+    // An unrelated background transfer with the very same conflict stays behind.
+    cx.deactivate_window();
+    view.update(cx, |v, cx| {
+        v.run_transfer(
+            vec![PathBuf::from(r"C:\src\a.txt")],
+            r"C:\dst".into(),
+            false,
+            cx,
+        );
+    });
+    wait_until(cx, &view, "background conflict", |v| {
+        v.conflict_rows().is_some()
+    });
+    cx.run_until_parked();
+    assert!(!active(cx));
+    cancel(cx);
+    assert!(shell.ops().is_empty());
+}
+
+/// A release over a document isn't a click, even in single-click mode. A program
+/// deliberately accepts the same external drop as arguments.
+#[cfg(windows)]
+#[gpui::test]
+fn an_external_drop_on_a_document_or_a_program(cx: &mut TestAppContext) {
+    use gpui::{ExternalPaths, FileDropEvent};
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\dst", vec![file("b.txt", 1), file("tool.exe", 1)]);
+    fs.insert_dir(r"D:\src", vec![file("a.txt", 2)]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\dst");
+    wait_until(cx, &view, "load", loaded(r"C:\dst"));
+    kit::single_click(true, cx);
+    cx.run_until_parked();
+    let source = PathBuf::from(r"D:\src\a.txt");
+    let drop_on = |cx: &mut VisualTestContext, name: &'static str| {
+        let position = cx.debug_bounds(name).expect("file name").center();
+        cx.simulate_event(FileDropEvent::Entered {
+            position,
+            paths: ExternalPaths(vec![source.clone()].into()),
+        });
+        cx.simulate_event(FileDropEvent::Pending { position });
+        cx.simulate_event(FileDropEvent::Submit { position });
+    };
+    cx.deactivate_window();
+    drop_on(cx, "name:b.txt");
+    wait_shell_in(cx, "the copy", || !shell.ops().is_empty());
+    wait_until(cx, &view, "copied", |v| v.running.count() == 0);
+    assert!(!cx.update(|window, _| window.is_window_active()));
+    assert_eq!(
+        shell.ops(),
+        [FileOp::Copy {
+            sources: vec![source.clone()],
+            dest: PathBuf::from(r"C:\dst"),
+        }]
+    );
+    assert!(shell.opened.lock().is_empty());
+    assert!(shell.programs_run.lock().is_empty());
+
+    drop_on(cx, "name:tool.exe");
+    wait_shell_in(cx, "the program", || !shell.programs_run.lock().is_empty());
+    assert_eq!(
+        *shell.programs_run.lock(),
+        [(PathBuf::from(r"C:\dst\tool.exe"), vec![source])]
+    );
+    assert_eq!(shell.ops().len(), 1);
+    kit::single_click(false, cx);
+}
+
 /// Files dragged in from the desktop or another program follow the keys held during the drag,
 /// as in File Explorer (#609): Shift moves them from another drive, Ctrl copies them on the same
 /// drive, Ctrl+Shift makes shortcuts; with no key, the same drive moves and another copies. The

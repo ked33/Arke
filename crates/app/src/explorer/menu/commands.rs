@@ -13,6 +13,7 @@ use gpui::{Context, Window};
 use super::archive::is_archive;
 use super::side::RunBy;
 use super::{MenuCommand, open_with_list};
+use crate::explorer::dnd::Writable;
 use crate::explorer::ops::{
     CutFiles, DeleteFiles, DeletePermanently, NewFolder, PasteFiles, PasteShortcut, RenameFile,
 };
@@ -113,12 +114,14 @@ impl Explorer {
                     match drop.virtual_files {
                         Some(files) => self.drop_virtual_files(files, dest, cx),
                         // Held files are Arke's own copies: moved in either way.
-                        None => self.transfer_paths(
+                        None if drop.external => self.transfer_external_paths(
                             drop.sources,
                             dest,
                             command == C::DropMove || drop.held,
+                            Writable::default(),
                             cx,
                         ),
+                        None => self.transfer_paths(drop.sources, dest, command == C::DropMove, cx),
                     }
                 }
             }

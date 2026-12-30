@@ -379,6 +379,8 @@ pub(crate) struct JobEnv {
     fs: Arc<dyn arke_core::Fs>,
     /// Where a copy or move asks the user about those names (`AppEvent::ConflictAsk`).
     asks: flume::Sender<AppEvent>,
+    /// A drop from another program can leave its window in front of the question.
+    external_drop: bool,
     owner: Option<WindowRef>,
     /// Large transfers on the same drive run one after another (setting, see `op_queue.rs`).
     serialize: bool,
@@ -557,6 +559,7 @@ impl JobEnv {
             shell: Arc::clone(&services.shell),
             fs: Arc::clone(&services.fs),
             asks,
+            external_drop: false,
             owner,
             serialize: false,
             verify: false,
@@ -677,8 +680,14 @@ impl JobEnv {
         progress: &Arc<OpProgress>,
         earlier: &[(super::conflicts::Conflict, super::conflicts::Choice)],
     ) -> Result<SettledOp, OpOutcome> {
-        let settled =
-            super::conflicts::settle_with_user(op, &*self.fs, progress, &self.asks, earlier)?;
+        let settled = super::conflicts::settle_with_user(
+            op,
+            &*self.fs,
+            progress,
+            &self.asks,
+            self.external_drop,
+            earlier,
+        )?;
         let Some(folder) = &self.merged else {
             return settled.ok_or(OpOutcome::Done);
         };
@@ -1653,6 +1662,7 @@ impl Explorer {
             shell: Arc::clone(&self.services.shell),
             fs: Arc::clone(&self.services.fs),
             asks: self.events_tx.clone(),
+            external_drop: false,
             owner: self.owner,
             serialize: settings.queue_same_drive,
             verify: settings.verify_copies,
@@ -1757,7 +1767,7 @@ impl Explorer {
         is_move: bool,
         cx: &mut Context<Self>,
     ) {
-        self.run_transfer_with(sources, dest, is_move, Writable::default(), cx);
+        self.run_transfer_with(sources, dest, is_move, None, cx);
     }
 
     /// [`Self::run_transfer`] for a command, whose result a screen reader is told however short
@@ -1769,29 +1779,20 @@ impl Explorer {
         is_move: bool,
         cx: &mut Context<Self>,
     ) {
-        let job = self.run_transfer_with(sources, dest, is_move, Writable::default(), cx);
+        let job = self.run_transfer_with(sources, dest, is_move, None, cx);
         if let Some(job) = job {
             crate::op_center::OpCenter::tell_end(cx, job);
         }
     }
 
-    /// Copies files another program dropped; those in `writable` stay writable (#482).
-    pub(super) fn run_dropped_copy(
-        &mut self,
-        sources: Vec<PathBuf>,
-        dest: PathBuf,
-        writable: Writable,
-        cx: &mut Context<Self>,
-    ) {
-        self.run_transfer_with(sources, dest, false, writable, cx);
-    }
-
-    fn run_transfer_with(
+    /// `external_drop` is present for both moves and copies from other programs. On a copy
+    /// it records which files should stay writable (#482).
+    pub(super) fn run_transfer_with(
         &mut self,
         sources: Vec<PathBuf>,
         dest: PathBuf,
         is_move: bool,
-        writable: Writable,
+        external_drop: Option<Writable>,
         cx: &mut Context<Self>,
     ) -> Option<u64> {
         let touched = Some(dest.clone());
@@ -1806,7 +1807,10 @@ impl Explorer {
         } else {
             FileOp::Copy { sources, dest }
         };
-        let env = self.job_env(true, cx);
+        let env = JobEnv {
+            external_drop: external_drop.is_some(),
+            ..self.job_env(true, cx)
+        };
         let tx = self.events_tx.clone();
         self.running.start();
         let (job, progress) = self.track_op(op.verb(), op.subject(), true, cx);
@@ -1829,7 +1833,8 @@ impl Explorer {
                 }
                 _ => result,
             };
-            if !writable.is_empty()
+            if let Some(writable) = external_drop
+                && !writable.is_empty()
                 && matches!(result, Ok(OpOutcome::Done))
                 && let (Some(names), Some((dest, _))) = (&landed, &arrive)
             {
@@ -1870,7 +1875,10 @@ impl Explorer {
         dest: PathBuf,
         cx: &mut Context<Self>,
     ) {
-        let env = self.job_env(true, cx);
+        let env = JobEnv {
+            external_drop: true,
+            ..self.job_env(true, cx)
+        };
         let tx = self.events_tx.clone();
         self.running.start();
         let (job, progress) = self.track_op("op.copy", drop.subject(), true, cx);

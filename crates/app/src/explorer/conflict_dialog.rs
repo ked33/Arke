@@ -287,6 +287,19 @@ impl Explorer {
             };
             // The keyboard starts on Continue, the default button (#795).
             window.focus(&open.key(Press::Go, cx), cx);
+            // Windows can leave the drag source in front. Raise the window showing the
+            // question once, without restoring a window minimized while the job waited.
+            if cfg!(windows)
+                && open.ask.external_drop
+                && !window.is_window_active()
+                && window.visibility().is_visible()
+            {
+                if let Some(owner) = Self::owner_from(window) {
+                    crate::platform::sys::bring_to_front(owner, None);
+                } else {
+                    window.activate_window();
+                }
+            }
             asks.open = Some(open);
             cx.notify();
             break;
