@@ -1131,6 +1131,33 @@ pub(super) static ROWS: &[Row] = &[
         &tabs_sidebar::tab_layout_options(),
         &s.tab_layout
     ))),
+    Row::new(
+        (P::TabsWindows, G::Tabs, 11),
+        "tab-max-width",
+        "settings.tab_max_width",
+        tabs_sidebar::tab_max_width,
+    )
+    .sub()
+    .words(&["width", "px", "tabMaxWidth"])
+    .holds(plain!(tab_max_width, |s| tabs_sidebar::width_label(s.tab_max_width))),
+    Row::new(
+        (P::TabsWindows, G::Tabs, 12),
+        "wrap-tabs",
+        "settings.wrap_tabs",
+        tabs_sidebar::wrap_tabs,
+    )
+    .sub()
+    .words(&["wrap", "multiple rows", "wrapTabs"])
+    .holds(on_off!(wrap_tabs)),
+    Row::new(
+        (P::TabsWindows, G::Tabs, 13),
+        "hide-tab-close-button",
+        "settings.hide_tab_close_button",
+        tabs_sidebar::hide_tab_close_button,
+    )
+    .sub()
+    .words(&["close", "x", "ellipsis"])
+    .holds(on_off!(hide_tab_close_button)),
     // On the Tabs card (#471).
     Row::new(
         (P::TabsWindows, G::Tabs, 15),
@@ -1877,6 +1904,9 @@ mod tests {
             sort_by: arke_core::SortColumn::Size,
             theme: crate::settings::ThemeMode::Dark,
             show_created: true,
+            tab_max_width: 120,
+            wrap_tabs: true,
+            hide_tab_close_button: false,
             external_copy: "copy.exe".to_owned(),
             ..Settings::default()
         };
@@ -1889,6 +1919,9 @@ mod tests {
                 "show-hidden",
                 "sort-by",
                 "columns",
+                "tab-max-width",
+                "wrap-tabs",
+                "hide-tab-close-button",
                 "external-copy"
             ]
         );

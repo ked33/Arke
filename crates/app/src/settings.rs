@@ -223,6 +223,9 @@ pub(crate) enum TabLayout {
     Horizontal,
 }
 
+/// The usual width of a tab on top, in logical pixels at 100% scale.
+pub(crate) const DEFAULT_TAB_WIDTH: u16 = 200;
+
 /// Where the navigation group (back, forward, refresh, edit layout) is drawn (#707). Not in the
 /// title bar: there it would take the tabs' room, and the sidebar's top row is in that band
 /// already.
@@ -1065,6 +1068,12 @@ pub(crate) struct Settings {
     pub(crate) tab_layout: TabLayout,
     /// Where the tab strip is drawn with the tabs on top (layout edit mode).
     pub(crate) tab_strip_place: TabStripPlace,
+    /// Maximum width of a tab on top, in logical pixels. Zero lets the title set the width.
+    pub(crate) tab_max_width: u16,
+    /// Wrap tabs on their own strip below the title bar.
+    pub(crate) wrap_tabs: bool,
+    /// Give the close button's space to the title and omit the truncation marker.
+    pub(crate) hide_tab_close_button: bool,
     /// Opening a folder in a new tab switches to a tab already showing it instead.
     pub(crate) one_tab_per_folder: bool,
     /// A double click on a tab closes it, but for a pinned one (#471).
@@ -1502,6 +1511,9 @@ impl Default for Settings {
             recycle_pinned: true,
             tab_layout: TabLayout::default(),
             tab_strip_place: TabStripPlace::default(),
+            tab_max_width: DEFAULT_TAB_WIDTH,
+            wrap_tabs: false,
+            hide_tab_close_button: true,
             one_tab_per_folder: true,
             double_click_closes_tab: false,
             new_tab: NewTabAction::default(),
@@ -2455,6 +2467,36 @@ mod tests {
             FolderOrder::First,
             "File Explorer's by default"
         );
+    }
+
+    #[test]
+    fn tab_display_settings_default_and_round_trip_independently() {
+        let path = Path::new("settings.json");
+        let old = parse_settings(b"{}", path).unwrap();
+        assert_eq!(old.tab_max_width, 200);
+        assert!(!old.wrap_tabs);
+        assert!(old.hide_tab_close_button);
+        for width in [0, 80, 123, 4096] {
+            let settings = Settings {
+                tab_max_width: width,
+                wrap_tabs: true,
+                hide_tab_close_button: false,
+                ..Settings::default()
+            };
+            let bytes = serde_json::to_vec(&settings).unwrap();
+            let (back, unread) = parse_noting(&bytes, path).unwrap();
+            assert!(unread.is_empty());
+            assert_eq!(back.tab_max_width, width);
+            assert!(back.wrap_tabs);
+            assert!(!back.hide_tab_close_button);
+        }
+        for value in ["-1", "79", "4097", "123.5", "false"] {
+            let json = format!(r#"{{"tab_max_width":{value},"wrap_tabs":true}}"#);
+            let (back, unread) = parse_noting(json.as_bytes(), path).unwrap();
+            assert_eq!(unread, ["tab_max_width"]);
+            assert_eq!(back.tab_max_width, 200);
+            assert!(back.wrap_tabs && back.hide_tab_close_button);
+        }
     }
 
     /// Changed shortcuts are written to the file and read back; files from before have none.

@@ -117,7 +117,7 @@ impl Render for Workspace {
                 self.view_at(spot).update(cx, |_, cx| cx.notify());
             }
         }
-        let rows_h = Self::top_rows_height(cx);
+        let rows_h = self.top_rows_height(window, cx);
         // What the sidebar draws from the window, as of this frame: it redraws only if that
         // changed.
         let props = self.sidebar_props(cx);
@@ -434,7 +434,7 @@ impl Render for Workspace {
             })
             .child(body)
             .child(Self::watch_pointer_exit(cx))
-            .children(self.render_split_drop_zone(cx))
+            .children(self.render_split_drop_zone(rows_h, cx))
             // Horizontal tabs: the pin zone floats under the start of the strip, where the pinned
             // tabs are, without moving the tabs.
             .when(horizontal, |d| {
@@ -703,7 +703,7 @@ impl Workspace {
     /// and lets them go once it is off the strip. The tabs over the strip take its hover, so the
     /// strip's own hover can't tell.
     fn strip_leave_watch(&self, side: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
-        self.strips[side].hold.get()?;
+        self.strips[side].hold.as_ref()?;
         let ws = cx.entity().downgrade();
         Some(
             gpui::canvas(
@@ -740,6 +740,8 @@ impl Workspace {
     ) -> AnyElement {
         let side = part.side;
         let strip = &self.strips[side];
+        let wrap = Self::wrap_tabs(cx);
+        let height = self.strip_height(window, cx);
         // The tab the strip shows.
         let shown = part
             .tabs
@@ -749,19 +751,17 @@ impl Workspace {
         // Its highlight travels to the new one when it changes (#605).
         let shown_id = self.tabs.get(shown).map(|t| t.id);
         self.sidebar.read(cx).tabs_glide[side].target(shown_id.as_ref());
+        // The title row reserves the same widths as the actual slots, plus its gap of slack.
+        let mut natural = theme::s_4();
         let tabs: Vec<AnyElement> = part
             .tabs
             .clone()
             .map(|ix| {
-                // Pinned tabs are as wide as their title needs and don't shrink, like a
-                // browser's (#1513).
                 let pinned = self.tabs[ix].pinned;
-                let pinned_w = if pinned && !in_title {
-                    Some(self.pinned_tab_width(side, ix, window, cx))
-                } else {
-                    None
-                };
+                let width = self.tab_width(part, ix, in_title, window, cx);
+                natural += width + theme::s_4();
                 div()
+                    .w(width)
                     // Both sides' tabs on one strip: a line where the right side's start.
                     .when(part.line_at == Some(ix), |d| {
                         d.relative().pl(theme::s_8()).child(
@@ -775,24 +775,25 @@ impl Workspace {
                                 .bg(theme::line_strong()),
                         )
                     })
-                    .when_some(pinned_w, |d, w| d.w(w).flex_none())
-                    // Down to a width that keeps the titles apart (#533); past that the strip
-                    // scrolls.
-                    .when(!pinned && !in_title, |d| {
-                        d.w(self.unpinned_tab_width(side))
-                            .min_w(crate::theme::scaled_px(tabstrip::TAB_MIN_W))
-                            .flex_shrink(1.)
+                    // Keep every tab a direct child of the scroll area. A long tab can
+                    // take a row of its own but never crosses the strip's right edge.
+                    .when(wrap, |d| {
+                        d.flex_none()
+                            .min_w_0()
+                            .max_w_full()
+                            .h(theme::h_row())
+                            .flex()
+                            .flex_col()
+                            .justify_center()
                     })
-                    // In the title bar every tab gives way, down to its icon, before the "All
-                    // tabs" list shows (U-2-4).
-                    .when(in_title, |d| {
-                        d.w(if pinned {
-                            crate::theme::scaled_px(tabstrip::PINNED_TAB_W)
+                    .when(!wrap && pinned && !in_title, |d| d.flex_none())
+                    .when(!wrap && (!pinned || in_title), |d| {
+                        let min = if in_title {
+                            tabstrip::TITLE_TAB_MIN_W
                         } else {
-                            self.unpinned_tab_width(side)
-                        })
-                            .min_w(crate::theme::scaled_px(tabstrip::TITLE_TAB_MIN_W))
-                            .flex_shrink(1.)
+                            tabstrip::TAB_MIN_W
+                        };
+                        d.min_w(theme::scaled_px(min).min(width)).flex_shrink(1.)
                     })
                     .child({
                         let strip_close = self.strip_close_shown(ix);
@@ -805,22 +806,22 @@ impl Workspace {
         // The tab shown is scrolled into view each time it changes (opened, switched to with keys).
         let scroll = &strip.scroll;
         let place = shown - part.tabs.start;
-        // Again when the strip changes width (the window was made narrower, say).
-        let reveal = (place, scroll.bounds().size.width);
-        if strip.revealed.get() != Some(reveal) {
-            // Once the tabs were laid out (the first frame after opening has no places yet).
-            if scroll.bounds_for_item(place).is_some() {
-                strip.revealed.set(Some(reveal));
-                scroll.scroll_to_item(place);
-            } else if reveal.1 <= px(0.) {
-                // Not laid out yet: once more next frame (never in a loop).
-                cx.notify();
-            }
+        let reveal = shown_id.map(|id| (id, place));
+        // Reordering on another row may change the active tab's index. Keep the row
+        // under the pointer in view during a tab drag.
+        if strip.revealed.replace(reveal) != reveal
+            && reveal.is_some()
+            && !(wrap && self.tab_drag.tab.is_some())
+        {
+            scroll.scroll_to_item(place);
         }
         // Tabs cut off: scroll buttons at both ends of the tabs say so and step to them (#541).
         // In the title bar the "All tabs" list after them does instead (`title_bar.rs`).
         let edges = tabstrip::StripEdges::of(scroll);
-        let strip_w = in_title.then(|| self.title_strip_width(part)).flatten();
+        let arrows = edges.overflow && !in_title && !wrap;
+        let strip_w = in_title
+            .then(|| self.title_strip_width(part, natural))
+            .flatten();
         let right = part.is_right();
         let two = part.two;
         let strip = div()
@@ -833,13 +834,13 @@ impl Workspace {
                 tabmove::AreaPart::Strip
             }))
             .a11y(gpui::Role::TabList, self.strip_label(part, cx))
-            // Dropping a tab between tabs or on the empty space to the right moves it to the end.
+            // A gap on a wrapped strip belongs to its row.
             .on_drop(cx.listener(move |this, dragged: &DraggedTab, window, cx| {
                 let right = two.then_some(right);
                 this.drop_tab_on_strip(right, true, dragged, window, cx);
             }))
-            // A tab dragged over from the other side's strip goes on this one at once.
-            .when(two, |d| {
+            // On wrapped strips one listener resolves the row and the insertion point.
+            .when(two || wrap, |d| {
                 d.on_drag_move(cx.listener(
                     move |this, e: &gpui::DragMoveEvent<DraggedTab>, window, cx| {
                         this.on_tab_over_strip(right, e, window, cx);
@@ -858,13 +859,13 @@ impl Workspace {
             strip.h_full().min_w_0().when_some(strip_w, gpui::Styled::w)
         } else {
             strip
-                .h(theme::h_bar())
+                .h(height)
                 .pl(theme::s_8())
                 .pr(theme::s_8())
                 .flex_none()
         };
         strip
-            .when(edges.overflow && !in_title, |d| {
+            .when(arrows, |d| {
                 d.child(Self::strip_scroll_button(part, false, edges.back, cx))
             })
             // Under the tabs: where the active tab's highlight travels.
@@ -872,7 +873,11 @@ impl Workspace {
             // A drag resting at either end scrolls the tabs that way.
             .children(crate::explorer::edge_scroller(
                 scroll.clone(),
-                crate::explorer::ScrollAxis::Horizontal,
+                if wrap {
+                    crate::explorer::ScrollAxis::Vertical
+                } else {
+                    crate::explorer::ScrollAxis::Horizontal
+                },
                 cx,
             ))
             // Maximized, the screen's top edge is the pointer's stop: the tabs reach it, where the
@@ -896,34 +901,42 @@ impl Workspace {
                         })),
                 )
             })
-            // Too many tabs to fit: they scroll sideways (the wheel scrolls them too) instead of
-            // the last ones being cut off. As tall as the row, so the wheel also works just above
-            // and below them.
+            // Wrapped lines start at the top even on the shorter side. Keep the first and
+            // last row's margins outside the viewport so scrolling reveals a whole tab.
             .child(
                 div()
                     .id("tab-strip-tabs")
                     .debug_selector(|| part.selector("tab-strip-tabs"))
-                    .h_full()
                     .flex()
                     .items_center()
                     .gap(theme::s_4())
                     .min_w_0()
-                    // In the title bar, with the strip's width set: what the strip has left.
-                    .when(strip_w.is_some(), gpui::Styled::flex_1)
-                    .overflow_x_scroll()
+                    .when(wrap, |d| {
+                        let extra = height - window.pixel_snap(theme::h_bar());
+                        d.flex_1()
+                            .flex_wrap()
+                            .content_start()
+                            .h(window.pixel_snap(theme::h_row()) + extra)
+                            .overflow_hidden()
+                            .overflow_y_scroll()
+                    })
+                    .when(!wrap, |d| {
+                        d.h_full()
+                            .when(strip_w.is_some(), gpui::Styled::flex_1)
+                            .overflow_x_scroll()
+                    })
                     .track_scroll(scroll)
                     .children(tabs),
             )
-            .when(edges.overflow && !in_title, |d| {
+            .when(arrows, |d| {
                 d.child(Self::strip_scroll_button(part, true, edges.forward, cx))
-                    // Every tab, to pick one without scrolling to it: as in the title bar.
-                    .child(Self::all_tabs_list(part, tabstrip::TitleFold::KEPT, cx))
             })
+            .when(arrows || (wrap && scroll.max_offset().y > px(0.5)), |d| {
+                d.child(Self::all_tabs_list(part, tabstrip::TitleFold::KEPT, cx))
+            })
+            .when(!in_title, |d| d.children(self.strip_row_end(part, wrap, cx)))
             // After the tabs, so it reads their layout of this frame.
-            .when(in_title, |d| d.child(self.strip_watch(side, edges)))
-            .when(!in_title, |d| {
-                d.children(self.strip_row_end(part, edges, cx))
-            })
+            .child(self.strip_watch(side, edges, place, wrap))
             .into_any_element()
     }
 
@@ -933,7 +946,7 @@ impl Workspace {
     fn strip_row_end(
         &self,
         part: &tabstrip::StripPart,
-        edges: tabstrip::StripEdges,
+        wrap: bool,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let side = part.two.then_some(part.is_right());
@@ -968,7 +981,8 @@ impl Workspace {
                 .into_any_element(),
             strip_drag_area(cx)
                 .debug_selector(|| part.selector("strip-drag"))
-                .flex_1()
+                .when(!wrap, gpui::Styled::flex_1)
+                .when(wrap, |d| d.flex_none().w(theme::s_32()))
                 .min_w(theme::s_32())
                 .h_full()
                 .into_any_element(),
@@ -976,8 +990,6 @@ impl Workspace {
         if part.ends_row() {
             end.push(sidebar::tab_layout_button(true, cx).into_any_element());
         }
-        // After the tabs, so it reads their layout of this frame.
-        end.push(self.strip_watch(part.side, edges));
         end
     }
 
