@@ -1061,6 +1061,17 @@ impl TableTime {
     }
 }
 
+/// One explicit menu binding. Only hashes of parent paths are needed to ask
+/// Windows for an unopened extension submenu in a later session.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct MenuShortcut {
+    pub(crate) chord: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) parents: Vec<String>,
+}
+
+pub(crate) type MenuShortcuts = std::collections::BTreeMap<String, MenuShortcut>;
+
 /// Every setting. Written by serde, read by `settings/read.rs`, which names each one.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[expect(
@@ -1442,6 +1453,8 @@ pub(crate) struct Settings {
     /// Per-row access keys. Missing inherits the language, empty disables the key.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub(crate) menu_access_keys: std::collections::BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(crate) menu_shortcuts: MenuShortcuts,
     /// Windows commands pinned to the main menu from "More options" (`explorer_menu::pin_key` keys, in pin order).
     pub(crate) menu_pinned: Vec<String>,
     /// The user's own commands (`custom_commands.rs`), in the order the menus have them.
@@ -1693,6 +1706,7 @@ impl Default for Settings {
             menu_order: Vec::new(),
             menu_layout: Vec::new(),
             menu_access_keys: std::collections::BTreeMap::new(),
+            menu_shortcuts: MenuShortcuts::new(),
             menu_pinned: Vec::new(),
             commands: Vec::new(),
             menu_pin_owners: std::collections::BTreeMap::new(),
@@ -1859,6 +1873,7 @@ impl Settings {
     /// Forgets what was learned of the command `key`, unpinned from the menu.
     pub(crate) fn forget_pin(&mut self, key: &str) {
         self.menu_access_keys.remove(&format!("pin:{key}"));
+        self.menu_shortcuts.remove(&format!("pin:{key}"));
         self.menu_pin_seen.remove(key);
         self.menu_pin_verbs.remove(key);
         if let Some(owner) = self.menu_pin_owners.remove(key)
@@ -2570,12 +2585,18 @@ mod tests {
         let mut s = Settings::default();
         s.menu_access_keys.insert("refresh".into(), "F".into());
         s.menu_access_keys.insert("props".into(), String::new());
+        s.menu_shortcuts.insert("refresh".into(), super::MenuShortcut {
+            chord: "ctrl-r".into(),
+            parents: vec!["parent".into()],
+        });
         let bytes = serde_json::to_vec(&s).unwrap();
         let back = parse_settings(&bytes, Path::new("settings.json")).unwrap();
         assert_eq!(back.menu_access_keys, s.menu_access_keys);
+        assert_eq!(back.menu_shortcuts, s.menu_shortcuts);
         assert!(back.shortcuts.is_empty());
         let old = parse_settings(b"{}", Path::new("settings.json")).unwrap();
         assert!(old.menu_access_keys.is_empty());
+        assert!(old.menu_shortcuts.is_empty());
     }
 
     /// Changed shortcuts are written to the file and read back; files from before have none.

@@ -344,6 +344,58 @@ fn a_submenu_filled_on_opening_inside_another_fills_too(cx: &mut TestAppContext)
     assert_eq!(*shell.shell_invoked.lock(), [(session, 41)]);
 }
 
+#[gpui::test]
+fn a_menu_chord_loads_only_its_branch_and_drops_late_replies(cx: &mut TestAppContext) {
+    use crate::explorer::menu_bindings::Change;
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\p", vec![file("a.txt", 1)]);
+    let shell = nested_shell();
+    if let ShellMenuEntry::Item { verb, .. } = &mut shell.lazy_submenus.lock()[1].1[0] {
+        *verb = Some("deep-action".into());
+    }
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\p");
+    wait_until(cx, &view, "load", loaded(r"C:\p"));
+    into_more_options(&view, cx);
+    cx.simulate_keystrokes("up up right");
+    wait_level(&view, cx, 2, &["Before".to_owned(), "Inner ›".to_owned()]);
+    cx.simulate_keystrokes("down right");
+    wait_level(&view, cx, 3, &["Deep command".to_owned()]);
+    let row = background_access(cx, "Deep command");
+    cx.simulate_keystrokes("escape escape escape escape");
+    super::kit::change(cx, |s| {
+        Change::for_key(s, row, Some("ctrl-j".into()), true).save_into(s, false);
+    });
+    let saved = settings(cx).menu_shortcuts;
+    assert_eq!(saved.values().next().unwrap().parents.len(), 2);
+    shell.menu_on_demand.store(true, std::sync::atomic::Ordering::Relaxed);
+    shell.submenus_filled.lock().clear();
+    let (release, gate) = flume::unbounded();
+    *shell.fill_gate.lock() = Some(gate);
+    right_click(&view, cx, None);
+    cx.simulate_keystrokes("ctrl-j ctrl-j");
+    wait_until(cx, &view, "requested whole menu", |v| {
+        v.context_menu.open.as_ref().is_some_and(|m| m.shell_state().0)
+    });
+    assert_eq!(level(&view, cx, 0).0, 0);
+    cx.simulate_keystrokes("escape");
+    let _ = release.send(());
+    *shell.fill_gate.lock() = None;
+    wait_shell("first request completed", || !shell.submenus_filled.lock().is_empty());
+    cx.run_until_parked();
+    assert!(shell.shell_invoked.lock().is_empty());
+    assert_eq!(shell.submenus_filled.lock().len(), 1);
+    shell.submenus_filled.lock().clear();
+    right_click(&view, cx, None);
+    cx.simulate_keystrokes("ctrl-j ctrl-j");
+    wait_until(cx, &view, "ran command", |v| v.context_menu.open.is_none());
+    wait_shell("one invocation", || !shell.shell_invoked.lock().is_empty());
+    let calls = shell.shell_invoked.lock().clone();
+    assert_eq!(calls.len(), 1);
+    let (session, id) = calls[0];
+    assert_eq!(id, 41);
+    assert_eq!(*shell.submenus_filled.lock(), [(session, 0), (session, 1)]);
+}
+
 /// The pointer passing over submenu rows fills none of them; the one it rests on fills as it
 /// opens (after the hover delay).
 #[gpui::test]

@@ -126,7 +126,7 @@ pub(super) fn types() -> Vec<Row> {
 /// open it. To run a command also require a canonical verb. In particular, a
 /// cached position, an invocation number or a translated caption cannot run it.
 #[derive(Default)]
-pub(super) struct Live {
+pub(in crate::explorer::menu) struct Live {
     rows: HashMap<String, WindowsRow>,
     ambiguous: HashSet<String>,
 }
@@ -142,6 +142,23 @@ fn verb_of(entry: &MenuEntry) -> Option<Option<String>> {
         }
         _ => None,
     }
+}
+
+fn kind_of(menu: &ContextMenu) -> MenuKind {
+    if menu.run_by.is_outside() {
+        MenuKind::Side
+    } else if menu.targets.len() > 1 {
+        MenuKind::Several
+    } else if let Some((_, folder)) = menu.targets.first() {
+        if *folder { MenuKind::Folder } else { MenuKind::File }
+    } else {
+        MenuKind::Background
+    }
+}
+
+pub(in crate::explorer::menu) fn in_scope(menu: &ContextMenu, key: &str) -> bool {
+    key.strip_prefix("windows:").and_then(|s| s.split_once(':'))
+        .is_some_and(|(name, _)| name == scope(kind_of(menu)))
 }
 
 impl Live {
@@ -173,10 +190,14 @@ impl Live {
                 continue;
             }
             let key = id(kind, pin, verb.as_deref());
+            let mut row = Row::new(&key, label, access);
+            row.parents = pin.match_indices(SEP)
+                .map(|(end, _)| id(kind, &pin[..end], None))
+                .collect();
             self.rows.insert(pin.to_owned(), WindowsRow {
                 path: pin.to_owned(),
                 verb,
-                row: Row::new(&key, label, access),
+                row,
             });
             if let Some(children) = children {
                 self.visit(kind, children, &format!("{pin}{SEP}"), names);
@@ -190,15 +211,7 @@ impl Live {
             return live;
         }
         let Some(entries) = menu.shell_children() else { return live };
-        let kind = if menu.run_by.is_outside() {
-            MenuKind::Side
-        } else if menu.targets.len() > 1 {
-            MenuKind::Several
-        } else if let Some((_, folder)) = menu.targets.first() {
-            if *folder { MenuKind::Folder } else { MenuKind::File }
-        } else {
-            MenuKind::Background
-        };
+        let kind = kind_of(menu);
         let fallback;
         let names = if let Some(recall) = &menu.recall {
             &recall.names
@@ -235,7 +248,7 @@ impl Live {
         live
     }
 
-    pub(super) fn lookup(&self, pin: &str, verb: Option<&str>) -> Option<&str> {
+    pub(in crate::explorer::menu) fn lookup(&self, pin: &str, verb: Option<&str>) -> Option<&str> {
         let found = self.rows.get(pin)?;
         match (found.verb.as_deref(), verb) {
             (None, None) => Some(&found.row.id),

@@ -694,6 +694,7 @@ impl Explorer {
                 });
             }
         }
+        self.resume_menu_shortcut(cx);
         if let Some(menu) = &mut self.context_menu.open
             && menu.more.take_warning()
         {

@@ -77,6 +77,18 @@ impl Explorer {
                 let key = &event.keystroke;
                 let view = this.read(cx);
                 let Some(menu) = view.context_menu.open.as_ref() else { return false };
+                if menu.owner != Some(window.window_handle()) {
+                    return false;
+                }
+                if menu.focus.is_focused(window) && !key.is_modifier_key() {
+                    let chord = super::bindings::chord(key);
+                    if (menu.shortcut.is_some() || chord.is_some()) && menu.temporary.pending.is_none() {
+                        return this.update(cx, |view, cx| {
+                            view.press_menu_shortcut(chord.as_deref(), window, cx);
+                            view.menu_keeps_from_others(key, window, cx) || chord.is_some()
+                        });
+                    }
+                }
                 if menu.focus.is_focused(window)
                     && (key.key == super::bindings::TEMPORARY_KEY || menu.temporary.pending.is_some())
                 {
@@ -317,7 +329,7 @@ impl Explorer {
         }
     }
 
-    fn enter_submenu(&mut self, cx: &mut Context<Self>) -> bool {
+    pub(super) fn enter_submenu(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(menu) = self.context_menu.open.as_mut() else {
             return false;
         };
@@ -398,6 +410,7 @@ impl Explorer {
         // A drop whose menu closed without an answer is cancelled.
         self.pending_drop = None;
         if let Some(mut menu) = self.context_menu.open.take() {
+            menu.shortcut = None;
             menu.hover_task = None;
             menu.watch.clear();
             self.give_back_keys(&menu, window, cx);
@@ -489,6 +502,7 @@ impl Explorer {
     /// Clicking a submenu row opens it immediately.
     pub(super) fn click_submenu(&mut self, level: usize, ix: usize, cx: &mut Context<Self>) {
         if let Some(menu) = self.context_menu.open.as_mut() {
+            menu.shortcut = None;
             menu.open.truncate(level);
             menu.open.push(ix);
             menu.highlighted = None;

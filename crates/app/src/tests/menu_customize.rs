@@ -829,6 +829,67 @@ fn editing_an_access_key_handles_conflicts_and_undo(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn menu_chords_have_their_own_recorder_conflicts_and_history(cx: &mut TestAppContext) {
+    let cx = menu_order_page(cx);
+    let app = settings(cx).shortcuts;
+    on_row(cx, "menu-editor-access");
+    for (id, key) in [("cut", "ctrl-c"), ("copy", "ctrl-v")] {
+        on_row(cx, &format!("menu-chord-{id}"));
+        cx.simulate_keystrokes(key);
+        refresh(cx);
+        assert_eq!(settings(cx).menu_shortcuts[id].chord, key);
+    }
+    on_row(cx, "menu-chord-cut");
+    cx.simulate_keystrokes("ctrl-v");
+    refresh(cx);
+    on_row(cx, "access-swap");
+    let swapped = settings(cx).menu_shortcuts;
+    assert_eq!(swapped["cut"].chord, "ctrl-v");
+    assert_eq!(swapped["copy"].chord, "ctrl-c");
+    on_row(cx, "menu-chord-copy");
+    cx.simulate_keystrokes("backspace");
+    refresh(cx);
+    assert!(!settings(cx).menu_shortcuts.contains_key("copy"));
+    cx.simulate_keystrokes("ctrl-z");
+    refresh(cx);
+    assert_eq!(settings(cx).menu_shortcuts, swapped);
+    on_row(cx, "menu-chord-reset-copy");
+    assert!(!settings(cx).menu_shortcuts.contains_key("copy"));
+    on_row(cx, "menu-editor-reset");
+    assert!(settings(cx).menu_shortcuts.is_empty());
+    assert!(settings(cx).menu_access_keys.is_empty());
+    assert_eq!(settings(cx).shortcuts, app);
+}
+
+#[gpui::test]
+fn menu_chords_open_parents_run_closed_children_and_ignore_hidden_ancestors(cx: &mut TestAppContext) {
+    use crate::explorer::ViewMode;
+    use crate::settings::MenuShortcut;
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\v", vec![file("a.txt", 1)]);
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\v");
+    wait_until(cx, &view, "load", loaded(r"C:\v"));
+    change(cx, |s| {
+        for (id, chord) in [("view", "ctrl-i"), ("view_list", "ctrl-a")] {
+            s.menu_shortcuts.insert(id.into(), MenuShortcut {
+                chord: chord.into(), ..Default::default()
+            });
+        }
+    });
+    right_click(&view, cx, None);
+    cx.simulate_keystrokes("ctrl-i");
+    assert_eq!(view.update(cx, |v, _| v.context_menu.open.as_ref().unwrap().depth()), 1);
+    cx.simulate_keystrokes("escape ctrl-a");
+    assert!(view.update(cx, |v, _| v.context_menu.open.is_none()));
+    assert_eq!(view.update(cx, |v, _| v.view_mode), ViewMode::List);
+    change(cx, |s| s.menu_hidden = vec!["view".into()]);
+    right_click(&view, cx, None);
+    cx.simulate_keystrokes("ctrl-a");
+    assert!(view.update(cx, |v, _| v.context_menu.open.is_some()));
+    cx.simulate_keystrokes("escape");
+}
+
+#[gpui::test]
 fn all_default_buttons_can_be_dragged_to_hidden_and_restored(cx: &mut TestAppContext) {
     let cx = menu_order_page(cx);
     let original = button_labels(cx);
