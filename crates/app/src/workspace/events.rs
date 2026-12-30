@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use arke_core::NavKind;
+use arke_core::{Location, NavKind};
 use gpui::{Context, Entity, Window};
 
 use super::sides::Spot;
@@ -180,9 +180,38 @@ impl Workspace {
         let Some((tab_ix, pane_ix)) = self.locate(source) else {
             return;
         };
+        let from = Spot {
+            tab: tab_ix,
+            pane: pane_ix,
+        };
         match event {
+            ExplorerEvent::Navigate {
+                target,
+                kind,
+                select,
+                columns,
+            } => {
+                if let Some(view) = self.reuse_for_navigation(from, target, window, cx) {
+                    if let Location::Folder(path) = target
+                        && !select.is_empty()
+                    {
+                        view.update(cx, |e, cx| e.select_in_folder(path, select.clone(), cx));
+                    }
+                } else if let Location::Folder(path) = target
+                    && *kind == NavKind::New
+                {
+                    source.update(cx, |e, cx| {
+                        e.continue_navigation(path.clone(), *kind, select.clone(), *columns, cx);
+                    });
+                } else {
+                    source.update(cx, |e, cx| e.follow_history(target.clone(), *kind, cx));
+                }
+            }
             ExplorerEvent::OpenInNewTab { path, activate } => {
                 self.open_child_tab(tab_ix, path.clone(), *activate, window, cx);
+            }
+            ExplorerEvent::CtrlOpen(path) => {
+                self.ctrl_open_child(tab_ix, path, window, cx);
             }
             ExplorerEvent::OpenInSplit { path } => {
                 self.open_in_split(tab_ix, pane_ix, path.clone(), window, cx);
@@ -200,22 +229,21 @@ impl Workspace {
             ExplorerEvent::OpenLocations { folders } => {
                 self.open_locations(source, tab_ix, folders, window, cx);
             }
-            ExplorerEvent::LockedNewItem { dir, kind } => {
-                self.open_child_tab(tab_ix, dir.clone(), true, window, cx);
-                let (dir, kind) = (dir.clone(), *kind);
-                self.active_view()
-                    .update(cx, |e, cx| e.create_on_arrival(kind, dir, cx));
+            ExplorerEvent::NewItemIn { dir, kind } => {
+                let view = if source.read(cx).keeps_folder() {
+                    self.open_child_tab(tab_ix, dir.clone(), true, window, cx);
+                    self.active_view().clone()
+                } else if let Some(view) =
+                    self.reuse_for_navigation(from, &Location::Folder(dir.clone()), window, cx)
+                {
+                    view
+                } else {
+                    source.update(cx, |e, cx| e.navigate_in_place(dir.clone(), cx));
+                    source.clone()
+                };
+                view.update(cx, |e, cx| e.create_on_arrival(*kind, dir.clone(), cx));
             }
-            ExplorerEvent::ToggleSplit => {
-                self.toggle_split(
-                    Spot {
-                        tab: tab_ix,
-                        pane: pane_ix,
-                    },
-                    window,
-                    cx,
-                );
-            }
+            ExplorerEvent::ToggleSplit => self.toggle_split(from, window, cx),
             ExplorerEvent::Activated => self.activate_pane(tab_ix, pane_ix, window, cx),
             // The question is drawn over the pane that asks: its tab comes forward (#642).
             ExplorerEvent::ConflictAsked if tab_ix != self.active => {
@@ -302,10 +330,7 @@ impl Workspace {
                 self.import_settings_from_menu(path.clone(), window, cx);
             }
             ExplorerEvent::FocusOtherPane => {
-                if let Some(beside) = self.beside(Spot {
-                    tab: tab_ix,
-                    pane: pane_ix,
-                }) {
+                if let Some(beside) = self.beside(from) {
                     self.activate_pane(beside.tab, beside.pane, window, cx);
                 }
             }
@@ -313,11 +338,7 @@ impl Workspace {
                 self.step_stop(*forward, window, cx);
             }
             ExplorerEvent::Arrived { dir, names } => {
-                let spot = Spot {
-                    tab: tab_ix,
-                    pane: pane_ix,
-                };
-                self.select_arrived_beside(spot, dir, names, cx);
+                self.select_arrived_beside(from, dir, names, cx);
             }
         }
     }

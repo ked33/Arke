@@ -734,10 +734,20 @@ pub(crate) enum ViewMode {
 /// Events handled by the tab strip (`Workspace`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ExplorerEvent {
+    /// Give the window a chance to reuse a tab before this pane changes its path,
+    /// selection or history. The pane keeps browsing in columns on a miss.
+    Navigate {
+        target: arke_core::Location,
+        kind: NavKind,
+        select: Vec<Arc<str>>,
+        columns: bool,
+    },
     OpenInNewTab {
         path: PathBuf,
         activate: bool,
     },
+    /// Ctrl+click: focus an existing tab, open a new one in the background.
+    CtrlOpen(PathBuf),
     /// Open `path` in the other side of this tab's split, splitting the tab first when it isn't.
     OpenInSplit {
         path: PathBuf,
@@ -759,9 +769,8 @@ pub(crate) enum ExplorerEvent {
     OpenLocations {
         folders: Vec<(PathBuf, Vec<Arc<str>>)>,
     },
-    /// "New folder in…" / "New file in…" on a subfolder of a pinned tab: `dir` opens in a new
-    /// tab (or the one already on it), and the item is made there.
-    LockedNewItem {
+    /// A pin or one tab per folder can send the creation to a different pane.
+    NewItemIn {
         dir: PathBuf,
         kind: ops::NewItem,
     },
@@ -1108,6 +1117,9 @@ pub(crate) struct Explorer {
     /// Back and forward button states set by the workspace when they follow the timeline
     /// across tabs (`workspace/nav.rs`); `None`: this pane's own history.
     pub(crate) global_nav: Option<(bool, bool)>,
+    /// A workspace is listening for navigation requests. The initial listing and
+    /// standalone explorers navigate directly.
+    pub(crate) in_workspace: bool,
     /// The pane is in a pinned tab, which keeps its folder: going anywhere else opens a new tab
     /// instead ([`ExplorerEvent::LockedNav`]), and its own back and forward are off. Set by the
     /// workspace.
@@ -1608,6 +1620,7 @@ impl Explorer {
             history: History::default(),
             page: None,
             global_nav: None,
+            in_workspace: false,
             locked: false,
             sort: defaults.0,
             // A benchmark measures a fixed view, never one saved by the user

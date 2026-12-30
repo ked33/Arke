@@ -170,6 +170,27 @@ impl Explorer {
         select: Vec<Arc<str>>,
         cx: &mut Context<Self>,
     ) {
+        self.request_navigation(path, kind, select, true, cx);
+    }
+
+    /// The caller needs this specific pane (restoring a layout, synchronized browsing,
+    /// spring-loaded folders). Still honor pins and saved searches.
+    pub(crate) fn navigate_in_place(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.request_navigation(path, NavKind::New, Vec::new(), false, cx);
+    }
+
+    pub(super) fn reuse_tabs(&self, cx: &App) -> bool {
+        self.in_workspace && crate::workspace::Workspace::one_tab_per_folder(cx)
+    }
+
+    fn request_navigation(
+        &mut self,
+        path: PathBuf,
+        kind: NavKind,
+        select: Vec<Arc<str>>,
+        reuse: bool,
+        cx: &mut Context<Self>,
+    ) {
         // Remote URLs and places in archives in one spelling (`Path::join` adds backslashes), so
         // history and the sidebar compare them right.
         let path = arke_core::site::canonical(path);
@@ -182,6 +203,36 @@ impl Explorer {
         // A pinned tab keeps its folder (QTTabBar's locked tabs): somewhere else opens beside it.
         if kind != NavKind::Refresh && self.locked_elsewhere(&path) {
             cx.emit(ExplorerEvent::LockedNav { path, select });
+            return;
+        }
+        if reuse {
+            self.browse_folder(path, kind, select, cx);
+        } else {
+            self.go_to(path, kind, select, cx);
+        }
+    }
+
+    pub(super) fn browse_folder(
+        &mut self,
+        path: PathBuf,
+        kind: NavKind,
+        select: Vec<Arc<str>>,
+        cx: &mut Context<Self>,
+    ) {
+        // Only the window knows which tabs are on this side and which show pages.
+        // Ask before go_to replaces the path that Ctrl+Shift+T needs to restore.
+        if kind == NavKind::New
+            && self.reuse_tabs(cx)
+            && (self.page.is_some()
+                || self.searching()
+                || self.display_path().is_none_or(|p| !same_folder(p, &path)))
+        {
+            cx.emit(ExplorerEvent::Navigate {
+                target: Location::Folder(path),
+                kind,
+                select,
+                columns: self.browsing_columns(),
+            });
             return;
         }
         self.go_to(path, kind, select, cx);
@@ -766,6 +817,25 @@ impl Explorer {
         let Some(target) = self.history_target(kind).cloned() else {
             return false;
         };
+        if self.reuse_tabs(cx) && !cx.has_active_drag() {
+            cx.emit(ExplorerEvent::Navigate {
+                target,
+                kind,
+                select: Vec::new(),
+                columns: false,
+            });
+        } else {
+            self.follow_history(target, kind, cx);
+        }
+        true
+    }
+
+    pub(crate) fn follow_history(
+        &mut self,
+        target: Location,
+        kind: NavKind,
+        cx: &mut Context<Self>,
+    ) {
         match target {
             Location::Folder(path) => {
                 // The folder under the page is already shown, or still opening for the first
@@ -795,7 +865,6 @@ impl Explorer {
                 cx.notify();
             }
         }
-        true
     }
 
     /// Where the pane is for the history: the page over it, else its folder (`None` before the

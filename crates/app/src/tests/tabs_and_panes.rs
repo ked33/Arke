@@ -14,6 +14,7 @@ fn tabs_open_switch_and_close(cx: &mut TestAppContext) {
     wait_until(cx, &first, "load", loaded(r"C:\t"));
 
     // Ctrl+T then Enter: the first item opens a new tab on the current folder.
+    super::kit::change(cx, |s| s.one_tab_per_folder = false);
     cx.simulate_keystrokes("ctrl-t");
     cx.run_until_parked();
     cx.simulate_keystrokes("enter");
@@ -538,6 +539,15 @@ fn ctrl_double_click_opens_a_folder_in_a_new_tab(cx: &mut TestAppContext) {
     assert_eq!(view.update(cx, |v, _| selected_names(v)), ["one"]);
     assert!(view.update(cx, |v, _| loaded(r"C:\t")(v)), "this tab stays");
 
+    // Repeating Ctrl+double-click focuses the existing tab and keeps the opener.
+    double_click(one, ctrl, cx);
+    ws.update_in(cx, |ws, window, cx| {
+        assert_eq!(ws.tab_views().count(), 2);
+        assert_eq!(ws.active, 1);
+        ws.activate(0, window, cx);
+    });
+    cx.run_until_parked();
+
     let ctrl_shift = Modifiers {
         control: true,
         shift: true,
@@ -551,4 +561,21 @@ fn ctrl_double_click_opens_a_folder_in_a_new_tab(cx: &mut TestAppContext) {
             Some(PathBuf::from(r"C:\t\two"))
         );
     });
+
+    // A plain double-click replaces the opener, even when removing it shifts the
+    // destination's index. The original folder can be reopened with Ctrl+Shift+T.
+    let target = ws.update(cx, |ws, _| ws.active_view().clone());
+    let remaining = ws.update(cx, |ws, cx| tab_paths(ws, cx)[1..].to_vec());
+    ws.update_in(cx, |ws, window, cx| ws.activate(0, window, cx));
+    cx.run_until_parked();
+    double_click(two, Modifiers::none(), cx);
+    ws.update(cx, |ws, cx| {
+        assert_eq!(ws.active_view().entity_id(), target.entity_id());
+        assert_eq!(tab_paths(ws, cx), remaining);
+    });
+    cx.simulate_keystrokes("ctrl-shift-t");
+    cx.run_until_parked();
+    let reopened = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &reopened, "original parent", loaded(r"C:\t"));
+    assert_eq!(ws.update(cx, |ws, _| ws.tab_views().count()), 3);
 }

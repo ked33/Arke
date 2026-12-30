@@ -446,6 +446,20 @@ impl Explorer {
         self.column_view.browsing
     }
 
+    /// Resume after the window checked other tabs, with the original column context.
+    pub(crate) fn continue_navigation(
+        &mut self,
+        path: PathBuf,
+        kind: NavKind,
+        select: Vec<Arc<str>>,
+        columns: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.column_view.browsing = columns;
+        self.go_to(path, kind, select, cx);
+        self.column_view.browsing = false;
+    }
+
     /// The menu and the keyboard's commands are for the item `name` of the level listing `dir`.
     pub(super) fn pick_in_level(&mut self, dir: PathBuf, name: Arc<str>) {
         self.selection.clear();

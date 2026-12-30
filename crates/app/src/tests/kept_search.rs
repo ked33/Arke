@@ -141,6 +141,9 @@ fn the_search_is_saved_as_typed(cx: &mut TestAppContext) {
     );
     cx.simulate_input("report");
     wait_until(cx, &view, "found", |v| final_hits(v).len() == 1);
+    assert!(ws.update(cx, |ws, cx| {
+        ws.tab_showing(&p(r"C:\a"), false, cx).is_none()
+    }));
     assert_eq!(
         snapshot(&ws, cx).tabs[0].searches,
         [Some(search("report", Scope::Subfolders, None))]

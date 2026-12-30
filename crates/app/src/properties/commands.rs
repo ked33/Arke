@@ -160,7 +160,7 @@ impl Properties {
             || (path.to_path_buf(), Vec::new()),
             |(folder, name)| (folder, vec![Arc::from(name)]),
         );
-        cx.defer(move |cx| show_in_arke(folder, select, false, cx));
+        cx.defer(move |cx| show_in_arke(folder, select, cx));
     }
 
     /// "Open": a file with its program, a folder or drive in Arke.
@@ -170,7 +170,7 @@ impl Properties {
         };
         let path = row.path.clone();
         if row.entry.is_dir_like() {
-            cx.defer(move |cx| show_in_arke(path, Vec::new(), false, cx));
+            cx.defer(move |cx| show_in_arke(path, Vec::new(), cx));
             return;
         }
         let shell = Arc::clone(&self.services.shell);
@@ -185,7 +185,7 @@ impl Properties {
     pub(crate) fn open_in_new_tab(&self, cx: &mut Context<Self>) {
         if let Some(row) = self.single() {
             let path = row.path.clone();
-            cx.defer(move |cx| show_in_arke(path, Vec::new(), true, cx));
+            cx.defer(move |cx| show_in_arke(path, Vec::new(), cx));
         }
     }
 
@@ -310,9 +310,8 @@ impl Properties {
     }
 }
 
-/// Brings Arke's window used last to the front on `folder`, with `select` selected; `new_tab`
-/// opens it in a tab of its own.
-fn show_in_arke(folder: PathBuf, select: Vec<Arc<str>>, new_tab: bool, cx: &mut App) {
+/// Opens the folder in the last window, reusing its tab when requested in Settings.
+fn show_in_arke(folder: PathBuf, select: Vec<Arc<str>>, cx: &mut App) {
     let last = cx
         .try_global::<crate::workspace::LastActiveWindow>()
         .and_then(|l| l.0)
@@ -327,11 +326,7 @@ fn show_in_arke(folder: PathBuf, select: Vec<Arc<str>>, new_tab: bool, cx: &mut 
         return;
     };
     let _ = window.update(cx, |workspace, window, cx| {
-        if new_tab {
-            workspace.open_tab(folder, usize::MAX, true, window, cx);
-        } else {
-            workspace.open_external(Target::Folder(folder), select, window, cx);
-        }
+        workspace.open_external(Target::Folder(folder), select, window, cx);
         window.activate_window();
     });
 }

@@ -4,10 +4,10 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use arke_core::{History, NavKind, NavPage};
+use arke_core::{History, Location, NavKind, NavPage};
 use gpui::{App, Context, Entity, Focusable, Window};
 
-use super::sides::{Pair, Slot};
+use super::sides::{Pair, Slot, Spot};
 use super::{CloseTab, NewTab, NewWindow, NextTab, PrevTab, ReopenClosedTab, Tab, Workspace, home};
 use crate::explorer::{Explorer, Printers};
 use crate::settings::{SessionPage, SessionSearch, SessionTab, SettingsStore};
@@ -119,7 +119,7 @@ impl Workspace {
     /// "Open in new tab" and the like: with one tab per folder (a setting, on by default), a tab
     /// already showing `path` comes forward instead of a second one opening. Asked for in the
     /// background (middle click), that tab stays where it is: a run of middle clicks isn't
-    /// interrupted. Duplicate tab and New tab here always open one ([`Self::open_tab`]). Of the
+    /// interrupted. Duplicate tab explicitly asks for a copy ([`Self::open_tab`]). Of the
     /// window's two sides only the one it opens on counts: they are for seeing two folders.
     pub(crate) fn open_folder_tab(
         &mut self,
@@ -143,6 +143,35 @@ impl Workspace {
         let at = self.insert_tab(path, at, activate, window, cx);
         let view = self.tabs[at].view().clone();
         view.update(cx, |e, _| e.printers = Printers::HandOver);
+    }
+
+    /// Ctrl+click leaves the opener intact. Only a newly created tab stays behind.
+    pub(super) fn ctrl_open_child(
+        &mut self,
+        opener: usize,
+        path: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.focus_folder_tab(path, self.is_right(opener), window, cx) {
+            self.open_child_tab(opener, path.to_path_buf(), false, window, cx);
+        }
+    }
+
+    fn focus_folder_tab(
+        &mut self,
+        path: &Path,
+        right: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if Self::one_tab_per_folder(cx)
+            && let Some((tab, pane)) = self.tab_showing(path, right, cx)
+        {
+            self.activate_pane(tab, pane, window, cx);
+            return true;
+        }
+        false
     }
 
     /// Opens `path` in a new tab from the content of tab `opener`: it goes right after that tab,
@@ -245,7 +274,7 @@ impl Workspace {
             .map(|(_, serial)| serial)
     }
 
-    pub(super) fn one_tab_per_folder(cx: &App) -> bool {
+    pub(crate) fn one_tab_per_folder(cx: &App) -> bool {
         cx.try_global::<crate::settings::GlobalSettings>()
             .is_some_and(|g| g.0.read(cx).settings.one_tab_per_folder)
     }
@@ -284,26 +313,100 @@ impl Workspace {
         }
     }
 
+    /// A page or search can have a folder underneath without showing its contents.
+    pub(super) fn folder_view<'a>(
+        &self,
+        view: &'a Entity<Explorer>,
+        cx: &'a App,
+    ) -> Option<&'a Explorer> {
+        let explorer = view.read(cx);
+        (self.page_icon(view.entity_id()).is_none() && !explorer.searching()).then_some(explorer)
+    }
+
     /// The tab (and pane of it) showing `path`, with no page over it, among those on side
     /// `right` of the window (all of them without sides).
     pub(crate) fn tab_showing(&self, path: &Path, right: bool, cx: &App) -> Option<(usize, usize)> {
-        let side = self.side_range(right);
-        let tabs = self.tabs.iter().enumerate();
-        tabs.filter(|(t, _)| side.contains(t)).find_map(|(t, tab)| {
+        self.folder_in_tabs(path, right, None, cx)
+    }
+
+    fn folder_in_tabs(
+        &self,
+        path: &Path,
+        right: bool,
+        except: Option<usize>,
+        cx: &App,
+    ) -> Option<(usize, usize)> {
+        let key = arke_core::path::key(path);
+        self.side_range(right).find_map(|t| {
+            if except == Some(t) {
+                return None;
+            }
+            let tab = &self.tabs[t];
             tab.panes
                 .iter()
                 .position(|pane| {
-                    self.page_title(pane.view.entity_id()).is_none() && {
-                        let view = pane.view.read(cx);
+                    self.folder_view(&pane.view, cx).is_some_and(|view| {
                         view.display_path()
-                            .is_some_and(|p| crate::explorer::same_folder(p, path))
-                            // A folder shortcut asked for again (#1891): the tab that went
-                            // through it shows its target.
+                            .is_some_and(|p| arke_core::path::key(p) == key)
                             || view.reached_through(path)
-                    }
+                    })
                 })
                 .map(|pane| (t, pane))
         })
+    }
+
+    /// An in-place navigation replaces the source. Keep the destination pane, including
+    /// its selection and history, and remember the source as it was before the request.
+    pub(super) fn reuse_for_navigation(
+        &mut self,
+        from: Spot,
+        destination: &Location,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<Explorer>> {
+        if !Self::one_tab_per_folder(cx) {
+            return None;
+        }
+        let right = self.is_right(from.tab);
+        let (tab, pane) = match destination {
+            Location::Folder(path) => self.folder_in_tabs(path, right, Some(from.tab), cx),
+            Location::Page(NavPage::Home) => self.home_on_side(right, cx),
+            Location::Page(NavPage::RecycleBin) => None,
+        }?;
+        if tab == from.tab {
+            return None;
+        }
+        let target = self.tabs[tab].panes[pane].view.clone();
+        let foreground = from == self.spot_in_use();
+        // Home over a different folder gives way without closing that folder. An
+        // independent Home tab, or one hiding a second copy, closes as a unit.
+        if foreground
+            && let Location::Folder(path) = destination
+            && let Some(home) = self.home_of(self.active_view().entity_id())
+            && !home.owner.own_tab
+            && !crate::explorer::same_folder(&self.current_dir(cx), path)
+        {
+            self.take_home_here();
+            self.activate_pane(tab, pane, window, cx);
+            return Some(target);
+        }
+        // Never discard a pin or the other half of a split. A delayed result in a
+        // background tab must not steal focus from a more recent user action.
+        if !self.tabs[from.tab].pinned {
+            if self.tabs[from.tab].is_split() {
+                if foreground {
+                    self.close_pane(from.tab, from.pane, window, cx);
+                }
+            } else {
+                self.remember_closed(from.tab, cx);
+                self.take_tab(from.tab, cx);
+                cx.notify();
+            }
+        }
+        if foreground && let Some((tab, pane)) = self.locate(&target) {
+            self.activate_pane(tab, pane, window, cx);
+        }
+        Some(target)
     }
 
     /// [`Self::open_tab`], returning where the tab went: new tabs never go among the pinned ones.
@@ -643,6 +746,24 @@ impl Workspace {
         if self.go_to_page(existing.as_ref(), window, cx) {
             return None;
         }
+        // A folder may have been opened again since it was closed. Restore a split,
+        // search or pin as saved, since a plain folder cannot replace that state.
+        if Self::one_tab_per_folder(cx)
+            && !closed.pinned
+            && let [pane] = closed.panes.as_slice()
+            && !pane.shelf
+            && pane.search.is_none()
+        {
+            let existing = match closed.page {
+                Some(ClosedPage::Home) => self.home_on_side(closed.right, cx),
+                None if pane.page.is_none() => self.tab_showing(&pane.path, closed.right, cx),
+                _ => None,
+            };
+            if let Some((tab, pane)) = existing {
+                self.activate_pane(tab, pane, window, cx);
+                return None;
+            }
+        }
         if self.shelf_is_there(&mut closed.panes, window, cx) {
             return None;
         }
@@ -786,17 +907,11 @@ impl Workspace {
             .iter()
             .enumerate()
             .map(|(ix, tab)| {
-                if tab.is_split()
-                    || self.page_title(tab.view().entity_id()).is_some()
-                    || self.tab_has_home(ix)
-                {
+                if tab.is_split() {
                     return None;
                 }
-                let key = tab
-                    .view()
-                    .read(cx)
-                    .display_path()
-                    .map(arke_core::path::key)?;
+                let path = self.folder_view(tab.view(), cx)?.display_path()?;
+                let key = arke_core::path::key(path);
                 Some((self.is_right(ix), key))
             })
             .collect();
@@ -929,8 +1044,13 @@ impl Workspace {
         }
     }
 
-    /// Opens a new tab on the current folder without going through Ctrl+T.
+    /// "New tab here" would duplicate the current folder. With one tab per folder,
+    /// give the user a place to pick a different folder instead.
     pub(super) fn new_tab(&mut self, _: &NewTab, window: &mut Window, cx: &mut Context<Self>) {
+        if Self::one_tab_per_folder(cx) {
+            self.open_home_tab(window, cx);
+            return;
+        }
         let path = self.current_dir(cx);
         let at = self.end_of_tabs();
         self.open_tab(path, at, true, window, cx);
@@ -1095,6 +1215,10 @@ impl Workspace {
             self.open_child_tab(self.active, path, true, window, cx);
             return;
         }
+        if self.home_open() {
+            self.run_home_event(&crate::home::HomeEvent::OpenFolder(path), window, cx);
+            return;
+        }
         // A page over the tab gives way, even when the folder clicked is the one under it (#98);
         // the tab stays.
         self.drop_shown_page();
@@ -1189,6 +1313,9 @@ impl Workspace {
             return;
         }
         if modifiers.control {
+            if !modifiers.shift && self.focus_folder_tab(&path, self.right_in_use(), window, cx) {
+                return;
+            }
             let at = self.end_of_tabs();
             self.open_folder_tab(path, at, modifiers.shift, window, cx);
         } else {

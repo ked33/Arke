@@ -99,6 +99,7 @@ fn remembered_view_follows_the_folder_into_new_tabs(cx: &mut TestAppContext) {
     assert_eq!(view_mode(&first, cx), ViewMode::Icons);
 
     // Ctrl+T, Enter: a new tab in the current folder
+    super::kit::change(cx, |s| s.one_tab_per_folder = false);
     cx.simulate_keystrokes("ctrl-t");
     cx.run_until_parked();
     cx.simulate_keystrokes("enter");

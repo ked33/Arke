@@ -2005,10 +2005,12 @@ fn crumb_piece(
             move |this, e: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 // Ctrl: a new tab (in front with Shift too), as a link in a browser (#291).
-                if e.modifiers().control {
+                if e.modifiers().control && !e.modifiers().shift {
+                    cx.emit(super::ExplorerEvent::CtrlOpen(target.clone()));
+                } else if e.modifiers().control {
                     cx.emit(super::ExplorerEvent::OpenInNewTab {
                         path: target.clone(),
-                        activate: e.modifiers().shift,
+                        activate: true,
                     });
                 } else {
                     this.navigate(target.clone(), NavKind::New, cx);

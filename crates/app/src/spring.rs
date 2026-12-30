@@ -259,7 +259,7 @@ fn fire(
                 state.origin = Some((view.downgrade(), here));
             }
             view.update(cx, |e, cx| match action {
-                Action::Open(path) => e.navigate(path.clone(), arke_core::NavKind::New, cx),
+                Action::Open(path) => e.navigate_in_place(path.clone(), cx),
                 Action::Back => e.go_back(&crate::explorer::GoBack, window, cx),
                 Action::Levels(levels) => e.open_levels_for_drag(levels.clone(), window, cx),
                 Action::Expand(..) | Action::Activate(_) => {}
@@ -305,7 +305,7 @@ pub(crate) fn settle(window: &mut Window, cx: &mut App) {
     if let Some((view, path)) = state.origin
         && let Some(view) = view.upgrade()
     {
-        view.update(cx, |e, cx| e.navigate(path, arke_core::NavKind::New, cx));
+        view.update(cx, |e, cx| e.navigate_in_place(path, cx));
     }
     for (ws, path, favorite) in state.expanded.into_iter().rev() {
         if let Some(ws) = ws.upgrade() {

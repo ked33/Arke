@@ -15,7 +15,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use arke_core::NavKind;
 use arke_core::path::{PathMove, apply_move, path_move};
 use gpui::{App, ClickEvent, Context, Entity, Subscription, Task, Window, prelude::*};
 
@@ -274,7 +273,7 @@ impl Workspace {
             other.update(cx, |e, cx| {
                 // Skip it if that pane went somewhere else in the meantime.
                 if e.current_path() == Some(base.as_path()) {
-                    e.navigate(target, NavKind::New, cx);
+                    e.navigate_in_place(target, cx);
                 }
             });
         })

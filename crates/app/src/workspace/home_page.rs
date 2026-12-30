@@ -253,9 +253,34 @@ impl Workspace {
         }
     }
 
-    /// Ctrl+T (and the New tab buttons) set to Home: always a new tab with Home, even when Home
-    /// is already open somewhere. Every tab has its own Home page, so the others stay as they are.
+    /// Finds Home on this side, including an inactive pane of a split tab. Ignore the
+    /// owners of closed or navigated tabs even before the next frame cleans them up.
+    pub(super) fn home_on_side(&self, right: bool, cx: &App) -> Option<(usize, usize)> {
+        if !home_on(cx) {
+            return None;
+        }
+        let side = self.side_range(right);
+        self.pages.homes.iter().find_map(|page| {
+            let tab = self.tab_of(&page.owner)?;
+            if !side.contains(&tab) || !self.owner_alive(&page.owner, cx) {
+                return None;
+            }
+            let pane = self.tabs[tab]
+                .panes
+                .iter()
+                .position(|p| p.view.entity_id() == page.owner.view)?;
+            Some((tab, pane))
+        })
+    }
+
+    /// Ctrl+T and the New tab buttons share the same Home as the sidebar.
     pub(super) fn open_home_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if Self::one_tab_per_folder(cx)
+            && let Some((tab, pane)) = self.home_on_side(self.right_in_use(), cx)
+        {
+            self.activate_pane(tab, pane, window, cx);
+            return;
+        }
         self.open_home_fresh(true, true, window, cx);
     }
 
@@ -272,20 +297,14 @@ impl Workspace {
             self.open_user_folder(new_tab, window, cx);
             return;
         }
-        // Home in another tab is gone to; Home in the other side of this split tab isn't: going
-        // there changed nothing, and this side is the one Home was asked for (#1031).
-        let existing = self
-            .home_here()
-            .or_else(|| {
-                // On the side in use: Home on the other one stays there, beside it.
-                let side = self.side_range(self.right_in_use());
-                self.pages.homes.iter().find(|p| {
-                    let tab = self.tab_of(&p.owner);
-                    tab != Some(self.active) && tab.is_none_or(|tab| side.contains(&tab))
-                })
-            })
-            .map(|p| p.owner.clone());
-        if self.go_to_page(existing.as_ref(), window, cx) {
+        if self.home_open() {
+            return;
+        }
+        // Asking for Home in this pane of a split should leave the other pane alone (#1031).
+        if let Some((tab, pane)) = self.home_on_side(self.right_in_use(), cx)
+            && (tab != self.active || new_tab)
+        {
+            self.activate_pane(tab, pane, window, cx);
             return;
         }
         // A pinned tab keeps its folder: Home gets a tab of its own, as a folder does (#1558).
@@ -298,7 +317,7 @@ impl Workspace {
     fn open_user_folder(&mut self, new_tab: bool, window: &mut Window, cx: &mut Context<Self>) {
         let folder = crate::app_windows::home_folder();
         if new_tab {
-            self.open_tab(folder, self.end_of_tabs(), true, window, cx);
+            self.open_folder_tab(folder, self.end_of_tabs(), true, window, cx);
             return;
         }
         self.clear_pages_here();
@@ -511,6 +530,10 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         // Middle or Ctrl+click: a new tab, in the background (Home stays) or in front.
+        if let HomeEvent::CtrlOpen(path) = event {
+            self.ctrl_open_child(self.active, path, window, cx);
+            return;
+        }
         if let HomeEvent::OpenInNewTab { path, activate } = event {
             self.open_child_tab(self.active, path.clone(), *activate, window, cx);
             return;
@@ -530,6 +553,7 @@ impl Workspace {
             }
             HomeEvent::OpenRecycle => self.open_recycle(false, window, cx),
             HomeEvent::OpenInNewTab { .. }
+            | HomeEvent::CtrlOpen(_)
             | HomeEvent::Menu { .. }
             | HomeEvent::PartMenu { .. }
             | HomeEvent::RenameFavorite(_)
@@ -582,6 +606,7 @@ impl Workspace {
             },
             HomeEvent::OpenRecycle
             | HomeEvent::OpenInNewTab { .. }
+            | HomeEvent::CtrlOpen(_)
             | HomeEvent::Menu { .. }
             | HomeEvent::PartMenu { .. }
             | HomeEvent::RenameFavorite(_)
@@ -593,22 +618,16 @@ impl Workspace {
         };
         if self.active_pinned_elsewhere(&folder, cx) {
             self.open_child_tab(self.active, folder.clone(), true, window, cx);
-        } else {
-            // Home in a tab of its own closes with it; Home over a folder's tab just gives way
-            // ([`Self::dismiss_page`]), so the tab keeps its folder.
-            let Some(view) = self
-                .tab_showing(&folder, self.right_in_use(), cx)
-                .filter(|&(tab, _)| tab != self.active && Self::one_tab_per_folder(cx))
-                .map(|(tab, pane)| self.tabs[tab].panes[pane].view.clone())
-            else {
-                return false;
-            };
-            if let Some(page) = self.take_home_here() {
-                self.dismiss_page(&page.owner, window, cx);
-            }
-            if let Some((tab, pane)) = self.locate(&view) {
-                self.activate_pane(tab, pane, window, cx);
-            }
+        } else if self
+            .reuse_for_navigation(
+                self.spot_in_use(),
+                &arke_core::Location::Folder(folder.clone()),
+                window,
+                cx,
+            )
+            .is_none()
+        {
+            return false;
         }
         if !select.is_empty() {
             self.active_view()

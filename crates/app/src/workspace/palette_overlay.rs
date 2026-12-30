@@ -4,7 +4,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use arke_core::NavKind;
 use arke_core::path::shown_text;
 use gpui::{App, Context, Entity, SharedString, Window, prelude::*};
 
@@ -64,7 +63,7 @@ impl Workspace {
         match (settings.new_tab, settings.new_tab_folder.clone()) {
             (NewTabAction::Folder, Some(folder)) => {
                 let at = self.end_of_tabs();
-                self.open_tab(folder, at, true, window, cx);
+                self.open_folder_tab(folder, at, true, window, cx);
             }
             // Settings chooses it only along with its folder; a file edited by hand may not say.
             (NewTabAction::GoToFolder | NewTabAction::Folder, _) => {
@@ -130,7 +129,9 @@ impl Workspace {
             if ix == self.active {
                 continue;
             }
-            if let Some(path) = tab.view().read(cx).display_path() {
+            if let Some(view) = self.folder_view(tab.view(), cx)
+                && let Some(path) = view.display_path()
+            {
                 push(shown_text(path), None, Target::Tab(ix), Source::Tab);
             }
         }
@@ -233,7 +234,7 @@ impl Workspace {
             if self.active_pinned_elsewhere(&path, cx) {
                 self.open_child_tab(beside.tab, path, true, window, cx);
             } else {
-                view.update(cx, |e, cx| e.navigate(path, NavKind::New, cx));
+                view.update(cx, |e, cx| e.navigate_in_place(path, cx));
             }
         } else {
             self.split(tab_ix, path, window, cx);
@@ -266,7 +267,7 @@ impl Workspace {
                 self.open_child_tab(tab, here.clone(), true, window, cx);
             } else {
                 let here = here.clone();
-                source.update(cx, |e, cx| e.navigate(here, NavKind::New, cx));
+                source.update(cx, |e, cx| e.navigate_in_place(here, cx));
             }
         }
         let now = self.spot_in_use();
@@ -322,15 +323,10 @@ impl Workspace {
             let tab_ix = self.active;
             let from_pane = self.tabs[tab_ix].active_pane;
             self.open_in_split(tab_ix, from_pane, path, window, cx);
+        } else if *source == Source::Current {
+            self.new_tab(&NewTab, window, cx);
         } else {
-            let at = self.end_of_tabs();
-            if *source == Source::Current {
-                // "New tab here" (the row of an empty box) asks for a second tab on this folder.
-                // The same path typed goes through the one-tab-per-folder check like any other.
-                self.open_tab(path, at, true, window, cx);
-            } else {
-                self.open_folder_tab(path, at, true, window, cx);
-            }
+            self.open_folder_tab(path, self.end_of_tabs(), true, window, cx);
         }
     }
 }
