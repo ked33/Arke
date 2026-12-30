@@ -416,9 +416,8 @@ impl Workspace {
         window.focus(&focus, cx);
     }
 
-    /// A tab closed with the mouse (its close button, a middle click). On the horizontal strip
-    /// the tabs left keep their widths until the pointer leaves the strip (#488), so the next
-    /// tab's close button comes under the pointer.
+    /// A mouse close on a single row keeps the next close button under the pointer
+    /// until it leaves the strip (#488).
     pub(crate) fn close_tab_with_mouse(
         &mut self,
         ix: usize,

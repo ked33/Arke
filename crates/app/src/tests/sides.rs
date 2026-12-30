@@ -303,8 +303,17 @@ fn in_the_sidebar_two_tabs_become_one(cx: &mut TestAppContext) {
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn wrapped_sides_share_the_height_and_reorder_on_the_second_row(cx: &mut TestAppContext) {
-    let (ws, cx) = window(cx, ABC, 1400.);
-    super::kit::change_and_settle(cx, |s| s.wrap_tabs = true);
+    let dirs = [
+        r"C:\Quarterly financial reports for department A",
+        r"C:\Quarterly financial reports for department B",
+        r"C:\Quarterly financial reports for department C",
+    ];
+    let (ws, cx) = window(cx, &dirs, 1400.);
+    super::kit::change_and_settle(cx, |s| {
+        s.tab_max_width = 240;
+        s.wrap_tabs = true;
+        s.tab_strip_place = TabStripPlace::TitleBar;
+    });
     split_button(&ws, cx);
     come_to_rest(cx);
     let left = bounds(cx, "tab-strip");
@@ -323,8 +332,8 @@ fn wrapped_sides_share_the_height_and_reorder_on_the_second_row(cx: &mut TestApp
     move_to(cx, to);
     release(cx, to);
     let after = sides(&ws, cx);
-    assert_eq!(after.left, [r"C:\b", r"C:\c", r"C:\a"]);
-    assert_eq!(after.right, [r"C:\c"]);
+    assert_eq!(after.left, [dirs[1], dirs[2], dirs[0]]);
+    assert_eq!(after.right, [dirs[2]]);
 }
 
 /// A tab dragged over the other side's strip goes there, and Esc puts it back.

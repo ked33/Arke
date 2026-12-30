@@ -316,16 +316,20 @@ fn tab_width(cx: &mut VisualTestContext, ix: usize) -> gpui::Pixels {
         .width
 }
 
-/// Closing tabs in a row with the mouse on the horizontal strip: the tabs left keep their widths
-/// (so the next tab's close button is under the pointer), until the pointer leaves the strip
-/// (#488). The vertical list is not affected.
+/// On consecutive mouse closes the next tab fills the vacated slot until the pointer
+/// leaves the strip (#488). Then its own name determines the width again.
 #[gpui::test]
 fn tabs_keep_their_widths_while_closing_with_the_mouse(cx: &mut TestAppContext) {
     let dirs = [
-        r"C:\a", r"C:\b", r"C:\c", r"C:\d", r"C:\e", r"C:\f", r"C:\g",
+        r"C:\a",
+        r"C:\Quarterly financial reports",
+        r"C:\c",
+        r"C:\d",
+        r"C:\e",
+        r"C:\f",
+        r"C:\g",
     ];
     let (ws, cx) = window(cx, &dirs);
-    // Seven tabs are squeezed here (the strip is the window less the sidebar); four aren't.
     cx.simulate_resize(size(px(1400.), px(700.)));
     layout(cx, TabLayout::Horizontal);
     settle(cx);
@@ -358,8 +362,8 @@ fn tabs_keep_their_widths_while_closing_with_the_mouse(cx: &mut TestAppContext) 
     settle(cx);
     let after = tab_width(cx, 1);
     assert!(
-        after > before,
-        "fewer tabs share the strip again: {before:?} then {after:?}"
+        after < before,
+        "the short name fits a smaller tab: {before:?} then {after:?}"
     );
 }
 

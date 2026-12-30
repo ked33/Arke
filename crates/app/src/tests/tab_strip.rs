@@ -16,6 +16,7 @@ use crate::theme;
 
 /// Every tab shows this folder name, the title measured in #533.
 const NAME: &str = "Quarterly Reports 2026";
+const LONG: &str = "Quarterly financial reports and charts for the whole year";
 
 fn folder_named(name: &str, ix: usize) -> String {
     format!(r"C:\q{ix}\{name}")
@@ -88,7 +89,10 @@ fn strip_with_names<'a>(
     cx.update(|_, cx| {
         crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
             s.update(
-                |st| st.tab_layout = crate::settings::TabLayout::Horizontal,
+                |st| {
+                    st.tab_layout = crate::settings::TabLayout::Horizontal;
+                    st.wrap_tabs = false;
+                },
                 cx,
             );
         });
@@ -102,11 +106,6 @@ fn strip_with_names<'a>(
 
 /// How wide `text` is in the UI font at the tabs' size.
 fn text_width(cx: &mut VisualTestContext, text: &str) -> Pixels {
-    text_width_at(cx, text, theme::fs_14())
-}
-
-/// How wide `text` is in the UI font at `size`.
-fn text_width_at(cx: &mut VisualTestContext, text: &str, size: Pixels) -> Pixels {
     cx.update(|window, _| {
         let run = gpui::TextRun {
             len: text.len(),
@@ -120,7 +119,7 @@ fn text_width_at(cx: &mut VisualTestContext, text: &str, size: Pixels) -> Pixels
             .text_system()
             .shape_line(
                 gpui::SharedString::from(text.to_owned()),
-                size,
+                theme::fs_14(),
                 &[run],
                 None,
             )
@@ -128,19 +127,11 @@ fn text_width_at(cx: &mut VisualTestContext, text: &str, size: Pixels) -> Pixels
     })
 }
 
-/// The first `chars` characters of the title and the ellipsis after them.
-fn title_start(cx: &mut VisualTestContext, chars: usize) -> Pixels {
-    let start: String = NAME.chars().take(chars).collect();
-    text_width(cx, &format!("{start}\u{2026}"))
-}
-
 fn offset(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> Pixels {
     ws.update(cx, |ws, _| ws.strip_offset_for_test())
 }
 
-/// #533: twelve tabs in a 1200 px window used to shrink to "Qu…". They now stop at the minimum
-/// width and the strip scrolls, so each title keeps a dozen characters on an inactive tab and
-/// most of that with the close button showing.
+/// Turning wrapping off scrolls the strip without squeezing any titles.
 #[gpui::test]
 fn many_tabs_keep_readable_titles(cx: &mut TestAppContext) {
     let (ws, cx) = strip_with_tabs(cx, 12, 12, 1200.);
@@ -148,20 +139,13 @@ fn many_tabs_keep_readable_titles(cx: &mut TestAppContext) {
         ws.update(cx, |ws, _| ws.strip_max_offset_for_test()) > px(0.),
         "twelve tabs overflow the strip"
     );
-    let inactive_room = title_start(cx, 12);
-    let active_room = title_start(cx, 10);
+    let text = text_width(cx, NAME);
+    let width = text.ceil() + theme::s_8() * 2. + theme::icon() + theme::s_6();
     for ix in 0..12 {
         let tab = bounds(cx, tab_part("tab", ix));
-        assert!(
-            tab.size.width >= theme::scaled_px(160.) - px(0.5),
-            "tab {ix} stops at the minimum width: {tab:?}"
-        );
+        assert!((tab.size.width - width).abs() < px(1.), "tab {ix}: {tab:?}");
         let title = bounds(cx, tab_part("tab-title", ix)).size.width;
-        let room = if ix == 0 { active_room } else { inactive_room };
-        assert!(
-            title >= room,
-            "tab {ix}'s title has {title:?}, wanted at least {room:?}"
-        );
+        assert!(title >= text - px(0.5), "tab {ix}: {title:?} for {text:?}");
     }
 }
 
@@ -210,6 +194,8 @@ fn an_inactive_tab_keeps_the_close_buttons_room(cx: &mut TestAppContext) {
 #[gpui::test]
 fn hiding_close_buttons_gives_the_title_the_whole_end(cx: &mut TestAppContext) {
     let (ws, cx) = strip_with_tabs(cx, 3, 3, 1200.);
+    // Keep the slot capped so turning the button on takes room from the title.
+    super::kit::change_and_settle(cx, |s| s.tab_max_width = 120);
     let full = bounds(cx, "tab-title-0").size.width;
     let tab = bounds(cx, "tab-1");
     let at = Point::new(tab.right() - theme::s_16(), tab.center().y);
@@ -229,32 +215,49 @@ fn hiding_close_buttons_gives_the_title_the_whole_end(cx: &mut TestAppContext) {
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn the_width_limit_applies_to_both_strips_and_pins(cx: &mut TestAppContext) {
     use crate::settings::TabStripPlace;
-    let (ws, cx) = strip_with_names(cx, "A very long quarterly financial report", 3, 3, 1400.);
+    let paths = [
+        r"C:\Pinned financial reports and charts for the whole year",
+        r"C:\a",
+        r"C:\Project files",
+        r"C:\Quarterly financial reports and charts",
+    ];
+    let (ws, cx) = setup_workspace(cx, super::kit::folders(&paths), paths[0]);
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "first folder", loaded(paths[0]));
+    super::kit::open_tabs(&ws, cx, &paths[1..]);
+    cx.simulate_resize(size(px(1600.), px(700.)));
     ws.update(cx, |ws, cx| ws.toggle_pin(0, cx));
     for place in [TabStripPlace::OwnRow, TabStripPlace::TitleBar] {
         super::kit::change_and_settle(cx, |s| {
+            s.tab_layout = crate::settings::TabLayout::Horizontal;
             s.tab_strip_place = place;
-            s.tab_max_width = 100;
+            s.tab_max_width = 160;
         });
-        for ix in 0..3 {
-            let tab = bounds(cx, tab_part("tab", ix));
-            assert!(tab.size.width <= theme::scaled_px(100.) + px(1.));
+        let short = bounds(cx, "tab-1").size.width;
+        let medium = bounds(cx, "tab-2").size.width;
+        assert_eq!(short, theme::scaled_px(80.));
+        assert!(medium > short && medium < theme::scaled_px(160.));
+        for tab in ["tab-0", "tab-3"] {
+            assert_eq!(bounds(cx, tab).size.width, theme::scaled_px(160.));
+        }
+        assert_eq!(bounds(cx, "tab-1").top(), bounds(cx, "tab-3").top());
+        super::kit::change_and_settle(cx, |s| s.tab_max_width = 0);
+        assert_eq!(bounds(cx, "tab-1").size.width, short);
+        assert_eq!(bounds(cx, "tab-2").size.width, medium);
+        for tab in ["tab-0", "tab-3"] {
+            assert!(bounds(cx, tab).size.width > theme::scaled_px(200.));
         }
     }
-    super::kit::change_and_settle(cx, |s| {
-        s.tab_strip_place = TabStripPlace::OwnRow;
-        s.tab_max_width = 0;
-    });
-    assert!(bounds(cx, "tab-1").size.width > theme::scaled_px(200.));
 }
 
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
-fn closing_a_wide_tab_holds_each_slot_until_the_pointer_leaves(cx: &mut TestAppContext) {
+fn closing_a_wide_tab_holds_only_its_slot_until_the_pointer_leaves(cx: &mut TestAppContext) {
     let paths = [
-        r"C:\short",
+        r"C:\a",
         r"C:\A very long quarterly financial report with charts",
-        r"C:\next",
+        r"C:\b",
+        r"C:\Another project folder",
     ];
     let (ws, cx) = setup_workspace(cx, super::kit::folders(&paths), paths[0]);
     let first = ws.update(cx, |ws, _| ws.active_view().clone());
@@ -269,11 +272,13 @@ fn closing_a_wide_tab_holds_each_slot_until_the_pointer_leaves(cx: &mut TestAppC
     let short = bounds(cx, "tab-0");
     let wide = bounds(cx, "tab-1");
     assert!(wide.size.width > short.size.width);
+    let fourth = bounds(cx, "tab-3").size.width;
     let at = Point::new(wide.right() - theme::s_16(), wide.center().y);
     cx.simulate_mouse_move(at, None, Modifiers::none());
     settle(cx);
     press(cx, at);
-    assert_eq!(ws.update(cx, |ws, _| ws.tab_views().count()), 2);
+    assert_eq!(ws.update(cx, |ws, _| ws.tab_views().count()), 3);
+    assert_eq!(bounds(cx, "tab-2").size.width, fourth);
     assert_eq!(bounds(cx, "tab-0"), short);
     assert_eq!(bounds(cx, "tab-1"), wide);
     cx.simulate_mouse_move(Point::new(px(600.), px(500.)), None, Modifiers::none());
@@ -284,41 +289,61 @@ fn closing_a_wide_tab_holds_each_slot_until_the_pointer_leaves(cx: &mut TestAppC
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn wrapping_moves_the_paper_and_hits_the_tab_on_the_clicked_row(cx: &mut TestAppContext) {
-    let (ws, cx) = strip_with_tabs(cx, 10, 10, 1200.);
+    use crate::settings::TabStripPlace;
+    let (ws, cx) = strip_with_names(cx, LONG, 10, 10, 1200.);
     let before = bounds(cx, "paper").top();
     super::kit::change_and_settle(cx, |s| {
-        s.tab_max_width = 120;
+        s.tab_max_width = 160;
         s.wrap_tabs = true;
     });
     let strip = bounds(cx, "tab-strip");
     let last = bounds(cx, "tab-9");
     assert!(last.top() > bounds(cx, "tab-0").bottom());
     assert!(strip.contains(&last.center()));
-    assert!(last.size.width <= theme::scaled_px(120.) + px(1.));
+    assert_eq!(last.size.width, theme::scaled_px(160.));
     assert!(cx.debug_bounds("strip-scroll-right").is_none());
     let shift = bounds(cx, "paper").top() - before;
     assert!((shift - (strip.size.height - theme::h_bar())).abs() < px(1.));
     press(cx, last.center());
     assert_eq!(ws.update(cx, |ws, _| ws.active), 9);
+    super::kit::change_and_settle(cx, |s| s.tab_strip_place = TabStripPlace::TitleBar);
+    let title = bounds(cx, "title-row");
+    let first = bounds(cx, "tab-0");
+    let last = bounds(cx, "tab-9");
+    assert_eq!(bounds(cx, "tab-strip").size.height, title.size.height);
+    assert!(last.top() > first.bottom());
+    assert!(title.contains(&last.center()));
+    assert!(bounds(cx, "pane-row").top() >= title.bottom() - px(1.));
+    assert!(cx.debug_bounds("all-tabs").is_none());
+    for button in ["win-min", "win-max", "win-close", "strip-new-tab"] {
+        assert!((bounds(cx, button).center().y - first.center().y).abs() < px(1.));
+    }
+    let target = bounds(cx, "tab-8").center();
+    press(cx, target);
+    assert_eq!(ws.update(cx, |ws, _| ws.active), 8);
     cx.dispatch_action(crate::workspace::OpenSettings);
     settle(cx);
     assert!(bounds(cx, "settings-nav").top() >= bounds(cx, "tab-strip").bottom() - px(1.));
-    super::kit::change_and_settle(cx, |s| {
-        s.tab_strip_place = crate::settings::TabStripPlace::TitleBar;
-    });
+    super::kit::change_and_settle(cx, |s| s.wrap_tabs = false);
     assert_eq!(bounds(cx, "tab-0").top(), bounds(cx, "tab-9").top());
+    assert!(cx.debug_bounds("all-tabs").is_some());
+    assert!(ws.update(cx, |ws, _| ws.strip_max_offset_for_test()) > px(0.));
     super::kit::change_and_settle(cx, |s| {
-        s.tab_strip_place = crate::settings::TabStripPlace::OwnRow;
-        s.wrap_tabs = false;
+        s.tab_strip_place = TabStripPlace::OwnRow;
+        s.wrap_tabs = true;
     });
+    assert!(bounds(cx, "settings-nav").top() >= bounds(cx, "tab-strip").bottom() - px(1.));
+    super::kit::change_and_settle(cx, |s| s.wrap_tabs = false);
     assert!((bounds(cx, "tab-strip").size.height - theme::h_bar()).abs() < px(1.));
 }
 
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn wrapped_overflow_reveals_the_active_row_and_allows_wheeling_away(cx: &mut TestAppContext) {
-    let (ws, cx) = strip_with_tabs(cx, 24, 24, 1200.);
+    let (ws, cx) = strip_with_names(cx, LONG, 24, 24, 1200.);
     super::kit::change_and_settle(cx, |s| {
+        s.tab_strip_place = crate::settings::TabStripPlace::TitleBar;
+        s.tab_max_width = 240;
         s.wrap_tabs = true;
         s.hide_tab_close_button = false;
     });
@@ -354,8 +379,12 @@ fn wrapped_overflow_reveals_the_active_row_and_allows_wheeling_away(cx: &mut Tes
 fn a_wrapped_drop_uses_the_row_scrolled_under_the_pointer(cx: &mut TestAppContext) {
     use gpui::MouseButton;
 
-    let (ws, cx) = strip_with_tabs(cx, 24, 24, 1200.);
-    super::kit::change_and_settle(cx, |s| s.wrap_tabs = true);
+    let (ws, cx) = strip_with_names(cx, LONG, 24, 24, 1200.);
+    super::kit::change_and_settle(cx, |s| {
+        s.tab_strip_place = crate::settings::TabStripPlace::TitleBar;
+        s.tab_max_width = 240;
+        s.wrap_tabs = true;
+    });
     let start = bounds(cx, "tab-0").center();
     let at = start + gpui::point(px(12.), px(1.));
     cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::none());
@@ -375,13 +404,13 @@ fn a_wrapped_drop_uses_the_row_scrolled_under_the_pointer(cx: &mut TestAppContex
     cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
     settle(cx);
     let paths = ws.update(cx, |ws, cx| tab_paths(ws, cx));
-    assert_eq!(paths[target], Some(PathBuf::from(folder(0))));
+    assert_eq!(paths[target], Some(PathBuf::from(folder_named(LONG, 0))));
 }
 
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn wrapped_height_fits_four_whole_rows_at_fractional_scales(cx: &mut TestAppContext) {
-    let (_ws, cx) = strip_with_tabs(cx, 24, 24, 1200.);
+    let (_ws, cx) = strip_with_names(cx, LONG, 24, 24, 1200.);
     for (ui, display) in [(80, 1.), (90, 1.25)] {
         cx.simulate_scale_factor_change(display);
         super::kit::change_and_settle(cx, |s| {
@@ -582,10 +611,7 @@ fn the_buttons_go_by_themselves_once_the_tabs_fit(cx: &mut TestAppContext) {
 fn a_tab_on_the_strip_shows_its_path_on_hover(cx: &mut TestAppContext) {
     let (ws, cx) = strip_with_tabs(cx, 14, 14, 1200.);
     let tab = bounds(cx, "tab-1");
-    assert!(
-        tab.size.width >= theme::scaled_px(160.) - px(0.5),
-        "{tab:?}"
-    );
+    assert!(bounds(cx, "tab-title-1").size.width >= text_width(cx, NAME) - px(0.5));
     assert!(cx.debug_bounds("strip-scroll-right").is_some());
     assert_eq!(
         ws.update(cx, |ws, cx| ws.tab_tip(1, cx)),
@@ -617,9 +643,7 @@ fn a_tab_on_the_strip_shows_its_path_on_hover(cx: &mut TestAppContext) {
     );
 }
 
-/// #1513: a pinned tab on top is as wide as its title needs, up to a normal tab's width, so
-/// there is room for the whole name while the strip has room, and no more. It was a fixed
-/// 132 px, which cut a name of ten characters whatever the window's width.
+/// #1513: a pinned tab fits the whole name and its pin.
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_pinned_tab_on_top_shows_its_whole_title_while_there_is_room(cx: &mut TestAppContext) {
@@ -627,8 +651,7 @@ fn a_pinned_tab_on_top_shows_its_whole_title_while_there_is_room(cx: &mut TestAp
     let (ws, cx) = strip_with_names(cx, TITLE, 2, 2, 1400.);
     ws.update(cx, |ws, cx| ws.toggle_pin(0, cx));
     settle(cx);
-    // Pinned tabs are drawn smaller than the others.
-    let wanted = text_width_at(cx, TITLE, theme::fs_13());
+    let wanted = text_width(cx, TITLE);
     let title = bounds(cx, tab_part("tab-title", 0)).size.width;
     assert!(
         title >= wanted - px(0.5),

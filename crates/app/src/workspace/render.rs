@@ -121,6 +121,7 @@ impl Render for Workspace {
                 self.view_at(spot).update(cx, |_, cx| cx.notify());
             }
         }
+        self.release_wrapped_widths();
         let rows_h = self.top_rows_height(window, cx);
         // What the sidebar draws from the window, as of this frame: it redraws only if that
         // changed.
@@ -726,11 +727,8 @@ impl Workspace {
         )
     }
 
-    /// The tabs on top: in a row of their own under the title row, with "+", the drag area, the
-    /// Workspaces button and the tab layout button; or (`in_title`) just the tabs, for the title
-    /// row that has the rest (`title_bar.rs`), where they shrink further before the "All tabs"
-    /// list takes over from the scroll buttons. `part` is which strip: with two sides each has
-    /// one, the left one without what the window has once (the Workspaces and layout buttons).
+    /// The scroll area always owns the tab slots. In the title bar its parent supplies
+    /// the buttons and drag area. Below the title bar they belong to this strip.
     #[expect(
         clippy::too_many_lines,
         reason = "the strip's parts left to right, as on screen"
@@ -755,17 +753,28 @@ impl Workspace {
         // Its highlight travels to the new one when it changes (#605).
         let shown_id = self.tabs.get(shown).map(|t| t.id);
         self.sidebar.read(cx).tabs_glide[side].target(shown_id.as_ref());
-        // The title row reserves the same widths as the actual slots, plus its gap of slack.
-        let mut natural = theme::s_4();
+        // Only the viewport gives way to controls. Each slot keeps its measured width
+        // unless a single tab is wider than the entire wrapping viewport.
+        let gap = window.pixel_snap(theme::s_4());
+        let mut natural = gap * part.tabs.len().saturating_sub(1) as f32;
         let tabs: Vec<AnyElement> = part
             .tabs
             .clone()
             .map(|ix| {
-                let pinned = self.tabs[ix].pinned;
-                let width = self.tab_width(part, ix, in_title, window, cx);
-                natural += width + theme::s_4();
+                let mut width = self.tab_width(part, ix, window, cx);
+                if part.line_at == Some(ix) {
+                    width += window.pixel_snap(theme::s_8());
+                }
+                natural += width;
                 div()
                     .w(width)
+                    .flex_none()
+                    .min_w_0()
+                    .h(theme::h_row())
+                    .flex()
+                    .flex_col()
+                    .justify_center()
+                    .when(wrap, gpui::Styled::max_w_full)
                     // Both sides' tabs on one strip: a line where the right side's start.
                     .when(part.line_at == Some(ix), |d| {
                         d.relative().pl(theme::s_8()).child(
@@ -778,26 +787,6 @@ impl Workspace {
                                 .w(theme::scaled_px(1.))
                                 .bg(theme::line_strong()),
                         )
-                    })
-                    // Keep every tab a direct child of the scroll area. A long tab can
-                    // take a row of its own but never crosses the strip's right edge.
-                    .when(wrap, |d| {
-                        d.flex_none()
-                            .min_w_0()
-                            .max_w_full()
-                            .h(theme::h_row())
-                            .flex()
-                            .flex_col()
-                            .justify_center()
-                    })
-                    .when(!wrap && pinned && !in_title, |d| d.flex_none())
-                    .when(!wrap && (!pinned || in_title), |d| {
-                        let min = if in_title {
-                            tabstrip::TITLE_TAB_MIN_W
-                        } else {
-                            tabstrip::TAB_MIN_W
-                        };
-                        d.min_w(theme::scaled_px(min).min(width)).flex_shrink(1.)
                     })
                     .child({
                         let strip_close = self.strip_close_shown(ix);
@@ -823,9 +812,7 @@ impl Workspace {
         // In the title bar the "All tabs" list after them does instead (`title_bar.rs`).
         let edges = tabstrip::StripEdges::of(scroll);
         let arrows = edges.overflow && !in_title && !wrap;
-        let strip_w = in_title
-            .then(|| self.title_strip_width(part, natural))
-            .flatten();
+        let list = !in_title && (arrows || (wrap && tabstrip::wrapped_overflow(scroll, window)));
         let right = part.is_right();
         let two = part.two;
         let strip = div()
@@ -857,10 +844,9 @@ impl Workspace {
             .items_center()
             .gap(theme::s_4());
         let strip = if in_title {
-            // Its tabs' own widths, or what the title row leaves them when that is less, giving
-            // way down to nothing; the row's empty drag area is what is left over. The width is
-            // the basis, so a row that turns out narrower than counted still shrinks it.
-            strip.h_full().min_w_0().when_some(strip_w, gpui::Styled::w)
+            // Flex takes out the actual lead, buttons, caption and minimum drag area.
+            // No space is reserved for a hidden list button.
+            strip.h_full().w(natural).min_w_0().flex_shrink(1.)
         } else {
             strip
                 .h(height)
@@ -913,32 +899,34 @@ impl Workspace {
                     .debug_selector(|| part.selector("tab-strip-tabs"))
                     .flex()
                     .items_center()
-                    .gap(theme::s_4())
+                    .gap(gap)
                     .min_w_0()
+                    .map(|d| {
+                        if in_title {
+                            d.flex_1()
+                        } else {
+                            d.w(natural).flex_shrink(1.)
+                        }
+                    })
                     .when(wrap, |d| {
                         let extra = height - window.pixel_snap(theme::h_bar());
-                        d.flex_1()
-                            .flex_wrap()
+                        d.flex_wrap()
                             .content_start()
                             .h(window.pixel_snap(theme::h_row()) + extra)
                             .overflow_hidden()
                             .overflow_y_scroll()
                     })
-                    .when(!wrap, |d| {
-                        d.h_full()
-                            .when(strip_w.is_some(), gpui::Styled::flex_1)
-                            .overflow_x_scroll()
-                    })
+                    .when(!wrap, |d| d.h_full().overflow_x_scroll())
                     .track_scroll(scroll)
                     .children(tabs),
             )
             .when(arrows, |d| {
                 d.child(Self::strip_scroll_button(part, true, edges.forward, cx))
             })
-            .when(arrows || (wrap && scroll.max_offset().y > px(0.5)), |d| {
+            .when(list, |d| {
                 d.child(Self::all_tabs_list(part, tabstrip::TitleFold::KEPT, cx))
             })
-            .when(!in_title, |d| d.children(self.strip_row_end(part, wrap, cx)))
+            .when(!in_title, |d| d.children(self.strip_row_end(part, cx)))
             // After the tabs, so it reads their layout of this frame.
             .child(self.strip_watch(side, edges, place, wrap))
             .into_any_element()
@@ -950,7 +938,6 @@ impl Workspace {
     fn strip_row_end(
         &self,
         part: &tabstrip::StripPart,
-        wrap: bool,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let side = part.two.then_some(part.is_right());
@@ -985,8 +972,7 @@ impl Workspace {
                 .into_any_element(),
             strip_drag_area(cx)
                 .debug_selector(|| part.selector("strip-drag"))
-                .when(!wrap, gpui::Styled::flex_1)
-                .when(wrap, |d| d.flex_none().w(theme::s_32()))
+                .flex_1()
                 .min_w(theme::s_32())
                 .h_full()
                 .into_any_element(),

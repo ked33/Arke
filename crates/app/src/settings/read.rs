@@ -200,8 +200,8 @@ macro_rules! settings {
             });
             *other = keys;
             // Keep the icon and close button usable, even for settings edited by hand.
-            if !matches!(settings.tab_max_width, 0 | 80..=4096) {
-                settings.tab_max_width = super::DEFAULT_TAB_WIDTH;
+            if !matches!(settings.tab_max_width, 0 | super::TAB_MIN_WIDTH..=4096) {
+                settings.tab_max_width = 0;
                 unread.push("tab_max_width".to_owned());
             }
             crate::commands::keep_assigned_keys(&mut settings.shortcuts, &settings.commands);

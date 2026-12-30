@@ -12,9 +12,8 @@
 //! pane's path box (`explorer/top_bar.rs`). The command palette (Ctrl+Shift+P) is in a tab's menu
 //! instead of on the row.
 //!
-//! - Too narrow for the tabs: they shrink to their icon ([`tabstrip::TITLE_TAB_MIN_W`]), then
-//!   the "All tabs" button lists them all. Narrower still, the Workspaces button and then "+"
-//!   go into that list too ([`tabstrip::title_fold`]), so the drag area keeps its room.
+//! - Tabs wrap or scroll in the space left by the controls. The caption and buttons
+//!   stay on the first row. When even "+" won't fit, it moves into the "All tabs" list.
 //! - Every empty part of the row drags the window, and a double click there maximizes it (the
 //!   system's title bar, through the drag areas); right click opens the window menu.
 //!
@@ -47,6 +46,8 @@ impl Workspace {
         let title = window.pixel_snap(theme::h_bar());
         if Self::strip_own_row(cx) {
             title + self.strip_height(window, cx)
+        } else if Self::tabs_in_title(cx) {
+            self.strip_height(window, cx)
         } else {
             title
         }
@@ -144,18 +145,17 @@ impl Workspace {
         let (row, tail) = self.title_part(part);
         tabstrip::title_fold(
             row,
-            tail + tabstrip::title_chrome() + Self::lead_workspaces_w(part),
+            tail + tabstrip::title_chrome() + self.title_lead_width(part),
             theme::h_ctl(),
-            theme::h_ctl(),
+            tabstrip::tab_min_width(),
             tabstrip::drag_min(),
         )
     }
 
-    /// The room of the Workspaces button at the start of `part`, which only stands there while
-    /// the sidebar's column isn't drawn ([`Self::window_lead`]).
-    fn lead_workspaces_w(part: &tabstrip::StripPart) -> gpui::Pixels {
+    /// The mark, Settings and Workspaces move here when the sidebar is hidden.
+    fn title_lead_width(&self, part: &tabstrip::StripPart) -> gpui::Pixels {
         if theme::sidebar_gone() && !part.is_right() {
-            theme::h_ctl_xs() + theme::s_4()
+            self.title_cells.lead.get()
         } else {
             gpui::Pixels::ZERO
         }
@@ -174,40 +174,13 @@ impl Workspace {
             + tabstrip::title_chrome()
             + theme::h_ctl() * 2.
             + tabstrip::drag_min()
-            + theme::scaled_px(tabstrip::TITLE_TAB_MIN_W);
+            + tabstrip::tab_min_width();
         let left = self.divider_at().min(row - least).max(gpui::Pixels::ZERO);
         if part.is_right() {
             (row - left, tail)
         } else {
             (left, gpui::Pixels::ZERO)
         }
-    }
-
-    /// How wide the tab strip `part` is drawn in the title bar: the tabs at their own widths and no
-    /// more, or what the row leaves them once its other parts and the drag area's minimum have
-    /// theirs, whichever is less. So the tabs take their normal width first and shrink only when
-    /// the row is full, and the drag area is what is left over. `None` before the row was laid
-    /// out (the strip then takes its content's width).
-    pub(super) fn title_strip_width(
-        &self,
-        part: &tabstrip::StripPart,
-        natural: gpui::Pixels,
-    ) -> Option<gpui::Pixels> {
-        if self.title_cells.row.get() <= gpui::Pixels::ZERO {
-            return None;
-        }
-        let (row, tail) = self.title_part(part);
-        let fold = self.title_fold(part);
-        // The row's other parts, as `title_fold` counts them: the list button is always counted.
-        let mut other = tail
-            + tabstrip::title_chrome()
-            + Self::lead_workspaces_w(part)
-            + theme::h_ctl()
-            + tabstrip::drag_min();
-        if fold.new_tab {
-            other += theme::h_ctl();
-        }
-        Some(natural.min((row - other).max(gpui::Pixels::ZERO)))
     }
 
     /// The window's title row with the tab strip in it (see the module docs), over the panes or
@@ -229,8 +202,8 @@ impl Workspace {
             .relative()
             .flex()
             .flex_none()
-            .items_center()
-            .h(theme::h_bar())
+            .items_start()
+            .h(self.strip_height(window, cx))
             .child(tabstrip::measure_width(&cells.row))
             .children(Self::title_bands(caption_w, cx))
             .child(self.render_title_part(&left, window, cx))
@@ -241,7 +214,7 @@ impl Workspace {
                     .flex()
                     .flex_none()
                     .items_center()
-                    .h_full()
+                    .h(theme::h_bar())
                     .child(tabstrip::measure_width(&cells.tail))
                     // Back to the sidebar, as at the end of the strip's own row.
                     .child(super::sidebar::tab_layout_button(true, cx))
@@ -265,15 +238,19 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let fold = self.title_fold(part);
-        let edges = tabstrip::StripEdges::of(&self.strips[part.side].scroll);
-        // The list shows the tabs that don't fit, and what the row had no room for.
-        let list = edges.overflow || !fold.new_tab;
+        let scroll = &self.strips[part.side].scroll;
+        let overflow = if Self::wrap_tabs(cx) {
+            tabstrip::wrapped_overflow(scroll, window)
+        } else {
+            tabstrip::StripEdges::of(scroll).overflow
+        };
+        let list = overflow || !fold.new_tab;
         let first = !part.is_right();
         let side = part.two.then_some(part.is_right());
         div()
             .id(("title-side", part.side))
             .flex()
-            .items_center()
+            .items_start()
             .h_full()
             .min_w_0()
             .map(|d| {
@@ -289,13 +266,29 @@ impl Workspace {
             }))
             // Without the sidebar's column, what it had: the mark, Settings and the workspaces.
             .when(first && theme::sidebar_gone(), |d| {
-                d.child(Self::window_lead(cx))
+                d.child(
+                    div()
+                        .relative()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .h(theme::h_bar())
+                        .child(tabstrip::measure_width(&self.title_cells.lead))
+                        .child(Self::window_lead(cx)),
+                )
             })
             .child(drag_area("title-start", cx).flex_none().w(theme::s_8()).h_full())
-
             .child(self.render_tab_strip(part, true, window, cx))
-            .when(list, |d| d.child(Self::all_tabs_list(part, fold, cx)))
-            .when(fold.new_tab, |d| d.child(Self::title_new_tab(part, cx)))
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .h(theme::h_bar())
+                    .ml(theme::s_4())
+                    .when(list, |d| d.child(Self::all_tabs_list(part, fold, cx)))
+                    .when(fold.new_tab, |d| d.child(Self::title_new_tab(part, cx))),
+            )
             // The empty title bar: the window's drag area, never narrower than its minimum.
             .child(
                 drag_area("title-drag", cx)
