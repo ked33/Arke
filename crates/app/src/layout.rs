@@ -32,7 +32,9 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 
 use crate::key_reorder::KeyMove;
-use crate::settings::{NavPlace, Settings, SidebarSection, TabStripPlace};
+use crate::settings::{
+    EditLayoutSwap, LogoPlace, NavPlace, Settings, SidebarSection, TabLayout, TabStripPlace,
+};
 
 pub(crate) mod marks;
 pub(crate) mod places;
@@ -590,6 +592,25 @@ pub(crate) fn nav_order(place: NavPlace, s: &Settings) -> Vec<Item> {
     }
 }
 
+/// Vertical tabs keep their own "Move to top" button. Remember a swap with the reverse
+/// direction until there is a top strip again.
+pub(crate) fn edit_swap(s: &Settings) -> EditLayoutSwap {
+    match (s.edit_layout_swap, s.tab_layout) {
+        (EditLayoutSwap::TabsToSide, TabLayout::Vertical) => EditLayoutSwap::None,
+        (swap, _) => swap,
+    }
+}
+
+/// A swapped pen is a single window control. Keep its saved navigation slot for swapping
+/// back, but leave it out of the panes and the editor's navigation handles.
+pub(crate) fn active_nav_order(place: NavPlace, s: &Settings) -> Vec<Item> {
+    let mut order = nav_order(place, s);
+    if edit_swap(s) != EditLayoutSwap::None {
+        order.retain(|i| *i != Item::EditLayout);
+    }
+    order
+}
+
 /// Where `item` of the navigation group is drawn.
 pub(crate) fn nav_item_place(item: Item, s: &Settings) -> NavPlace {
     if nav_order(NavPlace::PaneBar, s).contains(&item) {
@@ -601,7 +622,7 @@ pub(crate) fn nav_item_place(item: Item, s: &Settings) -> NavPlace {
 
 /// The navigation group's buttons drawn at `place`, in their order, hidden ones left out.
 pub(crate) fn nav_at(place: NavPlace, s: &Settings) -> Vec<Item> {
-    nav_order(place, s)
+    active_nav_order(place, s)
         .into_iter()
         .filter(|item| !is_hidden(*item, s))
         .collect()
@@ -907,6 +928,13 @@ fn save(s: &Settings, area: Area) -> Saved {
 pub(crate) struct Snapshot {
     areas: [Saved; 3],
     strip: TabStripPlace,
+    hide_new_tab: bool,
+    hide_tab_close: bool,
+    hide_tabs_to_side: bool,
+    hide_operations: bool,
+    swap: EditLayoutSwap,
+    hide_logo: bool,
+    logo: LogoPlace,
 }
 
 impl Snapshot {
@@ -915,6 +943,13 @@ impl Snapshot {
         Self {
             areas: [Area::Nav, Area::PaneBar, Area::Sidebar].map(|area| save(s, area)),
             strip: s.tab_strip_place,
+            hide_new_tab: s.hide_new_tab_button,
+            hide_tab_close: s.hide_tab_close_button,
+            hide_tabs_to_side: s.hide_tabs_to_side_button,
+            hide_operations: s.hide_file_operations_button,
+            swap: s.edit_layout_swap,
+            hide_logo: s.hide_arke_logo,
+            logo: s.arke_logo_place,
         }
     }
 
@@ -924,6 +959,13 @@ impl Snapshot {
             saved.restore(s);
         }
         s.tab_strip_place = self.strip;
+        s.hide_new_tab_button = self.hide_new_tab;
+        s.hide_tab_close_button = self.hide_tab_close;
+        s.hide_tabs_to_side_button = self.hide_tabs_to_side;
+        s.hide_file_operations_button = self.hide_operations;
+        s.edit_layout_swap = self.swap;
+        s.hide_arke_logo = self.hide_logo;
+        s.arke_logo_place = self.logo;
     }
 }
 
@@ -969,8 +1011,8 @@ impl Bar {
                 .into_iter()
                 .filter(|item| !matches!(item.region(), Region::Sidebar) && is_hidden(*item, s))
                 .collect(),
-            nav: nav_order(NavPlace::PaneBar, s),
-            top: nav_order(NavPlace::SidebarTop, s),
+            nav: active_nav_order(NavPlace::PaneBar, s),
+            top: active_nav_order(NavPlace::SidebarTop, s),
         }
     }
 
@@ -1459,12 +1501,20 @@ mod tests {
             nav_hidden: vec!["edit_layout".to_owned()],
             nav_pane_bar: vec!["back".to_owned()],
             tab_strip_place: TabStripPlace::TitleBar,
+            hide_new_tab_button: false,
+            hide_tab_close_button: false,
+            hide_tabs_to_side_button: false,
+            hide_file_operations_button: true,
+            edit_layout_swap: EditLayoutSwap::TabsToSide,
+            hide_arke_logo: true,
+            arke_logo_place: LogoPlace::AfterNavigation,
             ..Settings::default()
         };
         let before = s.clone();
         assert!(!is_all_builtin(&s));
         let saved = reset_all(&mut s);
         assert!(is_all_builtin(&s));
+        assert_eq!(s, Settings::default());
         assert_eq!(nav_item_place(Item::Back, &s), NavPlace::SidebarTop);
         saved.restore(&mut s);
         assert_eq!(s, before);

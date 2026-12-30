@@ -5,7 +5,10 @@
 
 use std::sync::{Arc, LazyLock};
 
-use gpui::{AnyElement, Image, ImageFormat, IntoElement, ParentElement, Styled, div, img};
+use gpui::{
+    AnyElement, Image, ImageFormat, InteractiveElement as _, IntoElement, ParentElement, Styled, div,
+    img,
+};
 
 use crate::theme;
 
@@ -22,6 +25,7 @@ fn png(bytes: &'static [u8]) -> Arc<Image> {
 /// below it), with a little more room before the back button than between the nav buttons.
 pub(crate) fn sidebar_mark() -> impl IntoElement {
     div()
+        .debug_selector(|| "arke-logo".to_owned())
         .flex_none()
         .ml(theme::s_4())
         .mr(theme::s_8())

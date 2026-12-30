@@ -18,6 +18,7 @@
 
 use gpui::{AnyElement, App, ClickEvent, Context, Window, div, prelude::*};
 
+use super::header::Header;
 use super::sidebar::SidebarAction;
 use super::{DraggedTab, Workspace, drag_area, tabstrip};
 use crate::assets::Icon;
@@ -56,12 +57,12 @@ impl Workspace {
         if Self::tabs_in_title(cx) {
             return Vec::new();
         }
-        let ops = self
+        let controls = self
             .active_view()
             .clone()
-            .update(cx, |e, cx| e.render_title_ops(true, window, cx));
+            .update(cx, |e, cx| e.render_title_controls(window, cx));
         let buttons = crate::explorer::caption_buttons(window).into_any_element();
-        ops.into_iter().chain([buttons]).collect()
+        controls.into_iter().chain([buttons]).collect()
     }
 
     /// The start of a page's own title row (tabs on top in a row of their own): the mark and
@@ -178,11 +179,10 @@ impl Workspace {
     pub(super) fn render_title_tabs(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let cells = self.title_cells.clone();
         let (left, right) = self.strip_parts();
-        let show_ops = !Self::ops_in_sidebar(cx);
-        let ops = self
+        let controls = self
             .active_view()
             .clone()
-            .update(cx, |e, cx| e.render_title_ops(show_ops, window, cx));
+            .update(cx, |e, cx| e.render_title_controls(window, cx));
         // The window buttons and the space after them, which the bands above and below the
         // controls leave alone (maximized, the buttons reach up to the screen edge).
         let caption_w = theme::h_ctl() * 3. + theme::s_2() * 2. + theme::s_8() * 2.;
@@ -206,7 +206,8 @@ impl Workspace {
                     .items_center()
                     .h(theme::h_bar())
                     .child(tabstrip::measure_width(&cells.tail))
-                    .children(ops)
+                    .children(Header::get(cx).strip_buttons(cx))
+                    .children(controls)
                     .child(crate::explorer::caption_buttons(window))
                     .child(
                         drag_area("title-end", cx)
@@ -337,6 +338,8 @@ impl Workspace {
 
     /// [`Self::window_lead`] for a view of the window other than the workspace (Settings).
     pub(super) fn window_lead_of(ws: gpui::WeakEntity<Self>, cx: &gpui::App) -> AnyElement {
+        use crate::settings::LogoPlace;
+        let logo = Header::get(cx).logo;
         let workspaces = Self::workspaces_button(ws.clone());
         div()
             .debug_selector(|| "window-lead".to_owned())
@@ -346,7 +349,7 @@ impl Workspace {
             .gap(theme::s_4())
             // After the window's gap before the paper (`theme::sidebar_width`).
             .pl(theme::s_8())
-            .child(crate::brand::sidebar_mark())
+            .when(logo == Some(LogoPlace::BeforeNavigation), |d| d.child(crate::brand::sidebar_mark()))
             .child(
                 crate::components::IconButton::new(
                     "title-settings",
@@ -365,6 +368,7 @@ impl Workspace {
                 }),
             )
             .child(workspaces)
+            .when(logo == Some(LogoPlace::AfterNavigation), |d| d.child(crate::brand::sidebar_mark()))
             .into_any_element()
     }
 

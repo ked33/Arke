@@ -209,7 +209,8 @@ macro_rules! settings {
 settings! {
     plain:
         recycle_pinned one_tab_per_folder tab_max_width wrap_tabs hide_tab_close_button
-        hide_new_tab_button double_click_closes_tab preview_pane
+        hide_new_tab_button hide_tabs_to_side_button hide_file_operations_button hide_arke_logo
+        double_click_closes_tab preview_pane
         external_preview external_preview_switch global_search search_skip_build_dirs
         search_history remember_folders remember_commands home_recent_files
         search_network_auto
@@ -234,7 +235,8 @@ settings! {
         whats_new_previewed autostart start_menu start_menu_offered
         onboarding_done onboarding_offered start_folder start_workspace new_tab_folder;
     lenient:
-        tab_layout tab_strip_place new_tab last_tab density search_default theme dark_shade file_icons accent
+        tab_layout tab_strip_place edit_layout_swap arke_logo_place new_tab last_tab density
+        search_default theme dark_shade file_icons accent
         tint material copy_path_style start_location sort_by folders default_view nav_scope
         language drag_default update_channel_choice group_by;
     lists:

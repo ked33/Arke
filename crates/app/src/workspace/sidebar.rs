@@ -1301,19 +1301,25 @@ impl Sidebar {
     /// icons was (its right edge starting at the column's) while it fades in; it is in place and
     /// takes clicks from the first frame.
     fn render_full_sidebar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        use super::header::{At, Header};
+        let header = Header::get(cx);
         let ops = self
             .props
             .view
             .as_ref()
-            .filter(|_| Workspace::ops_in_sidebar(cx))
-            .and_then(|view| view.update(cx, |e, cx| e.render_op_center(true, window, cx)));
+            .filter(|_| matches!(header.ops, Some(At::Navigation | At::Collapse)))
+            .and_then(|view| {
+                view.update(cx, |e, cx| {
+                    e.render_op_center(crate::explorer::OpButton::Sidebar, window, cx)
+                })
+            });
         let body = div()
             .flex_1()
             .min_h_0()
             .w_full()
             .flex()
             .flex_col()
-            .children(self.render_brand_row(ops, cx))
+            .children(self.render_brand_row(header, ops, cx))
             // Above the places while it is the first section (R-10); among them otherwise.
             .children(
                 Self::home_sticky(cx)

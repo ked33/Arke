@@ -515,6 +515,11 @@ impl Workspace {
         // Already open: switch to that tab.
         let existing = self.pages.settings.as_ref().map(|p| p.owner.clone());
         if self.go_to_page(existing.as_ref(), window, cx) {
+            if let Some(page) = &self.pages.settings {
+                page.panel.update(cx, |panel, cx| {
+                    panel.focus_settings_search(&crate::explorer::FocusFilter, window, cx);
+                });
+            }
             return;
         }
         // Open in a new tab as Files does, keeping the folder tab.
@@ -565,7 +570,8 @@ impl Workspace {
         let popup = Rc::clone(&self.dropdown_window);
         let panel = cx.new(|cx| SettingsPanel::new(workspace, (fs, shell), popup, window, cx));
         let focus = panel.read(cx).focus.clone();
-        window.focus(&focus, cx);
+        // Start typing immediately. Keep the page's own handle for Esc and focus restoration.
+        window.focus(&panel.read(cx).search.input.focus_handle(cx), cx);
         let owner = self.owner_here(true, cx);
         let events = cx.subscribe_in(&panel, window, Self::on_settings_event);
         self.pages.settings = Some(SettingsPage {

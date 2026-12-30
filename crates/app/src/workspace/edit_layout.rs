@@ -68,6 +68,7 @@ use crate::reorder::Reorder;
 use crate::settings::{NavPlace, Settings, SettingsStore, TabLayout, TabStripPlace};
 use crate::theme;
 
+mod buttons;
 mod places;
 
 use places::{DraggedPlace, LastPlace, PlacePiece};
@@ -166,6 +167,8 @@ enum Stop {
     Scene(Scene),
     /// A choice of where the tabs go.
     Tabs(TabsAt),
+    /// The header buttons and mark, including ones not currently drawn in the window.
+    Button(buttons::Choice),
     /// "Reset all".
     Reset,
     Cancel,
@@ -296,6 +299,11 @@ impl Render for PieceGhost {
 pub(super) struct Editor {
     /// The arrangement as the editor found it: Cancel and Esc put it back.
     before: Snapshot,
+    // The top/side preference is also a Settings row. Cancel restores its preview, while
+    // resetting the arrangement leaves this independent preference alone.
+    before_tabs: TabLayout,
+    dock_scroll: gpui::ScrollHandle,
+    reveal_stop: Cell<bool>,
     /// The editor's keyboard focus: one stop for the whole editor, the item it is on being the
     /// cursor.
     focus: FocusHandle,
@@ -380,7 +388,7 @@ struct Arrangement {
 fn drawn_among(item: Item, s: &Settings, scene: Scene) -> Vec<Item> {
     let region = item.region();
     if region == Region::Nav {
-        return layout::nav_order(layout::nav_item_place(item, s), s);
+        return layout::active_nav_order(layout::nav_item_place(item, s), s);
     }
     if layout::foot(s).contains(&item) {
         return vec![item];
@@ -414,8 +422,8 @@ impl Arrangement {
                 .collect()
         };
         Self {
-            nav_top: layout::nav_order(NavPlace::SidebarTop, s),
-            nav_pane: layout::nav_order(NavPlace::PaneBar, s),
+            nav_top: layout::active_nav_order(NavPlace::SidebarTop, s),
+            nav_pane: layout::active_nav_order(NavPlace::PaneBar, s),
             tabs: TabsAt::of(s),
             sections,
             foot: layout::foot(s),
@@ -451,6 +459,7 @@ impl Arrangement {
         );
         stops.extend(Scene::ALL.map(Stop::Scene));
         stops.extend(TabsAt::ALL.map(Stop::Tabs));
+        stops.extend(buttons::stops());
         stops.extend([Stop::Reset, Stop::Cancel, Stop::Done]);
         stops
     }
@@ -467,7 +476,8 @@ impl Arrangement {
             // On the editor's own bar, drawn over the pane's.
             Stop::Piece(_) => drawn.contains_key(&Mark::PaneBar),
             Stop::Place(key) => drawn.contains_key(&Mark::Place(*key)),
-            Stop::Scene(_) | Stop::Tabs(_) | Stop::Reset | Stop::Cancel | Stop::Done => true,
+            Stop::Scene(_) | Stop::Tabs(_) | Stop::Button(_) | Stop::Reset | Stop::Cancel
+            | Stop::Done => true,
         });
         stops
     }
@@ -564,7 +574,7 @@ fn shift(s: &mut Settings, item: Item, to: KeyMove, scene: Scene) -> Option<Stri
     match (layout::nav_item_place(item, s), earlier) {
         (NavPlace::PaneBar, true) => place_nav(s, item, NavPlace::SidebarTop, None),
         (NavPlace::SidebarTop, false) => {
-            let first = layout::nav_order(NavPlace::PaneBar, s).first().copied();
+            let first = layout::active_nav_order(NavPlace::PaneBar, s).first().copied();
             place_nav(s, item, NavPlace::PaneBar, first)
         }
         _ => None,
@@ -927,6 +937,8 @@ fn region_tag(id: &'static str, label: SharedString, at: TagAt) -> Div {
 /// A group of the dock: its name (`label`) over what it holds.
 fn dock_group(label: SharedString, body: impl IntoElement) -> Div {
     div()
+        .min_w_0()
+        .max_w_full()
         .flex()
         .flex_col()
         .gap(theme::s_6())
@@ -942,7 +954,7 @@ fn chip(id: SharedString, label: SharedString, here: bool) -> Stateful<Div> {
         .debug_selector(move || selector)
         .a11y(gpui::Role::RadioButton, label.clone())
         .aria_toggled(crate::a11y::toggled(here))
-        .h(theme::h_ctl_sm())
+        .min_h(theme::h_ctl_sm())
         .px(theme::s_12())
         .flex()
         .items_center()
@@ -1093,6 +1105,7 @@ fn tabs_choices(paint: &Paint, now: TabsAt, cx: &Context<Workspace>) -> Div {
     div()
         .flex()
         .gap(theme::s_8())
+        .flex_wrap()
         .children(TabsAt::ALL.map(choice))
 }
 
@@ -1262,6 +1275,7 @@ fn appear(el: Stateful<Div>, id: &'static str, lit: bool) -> AnyElement {
 /// where the window drew what is arranged (in the last frame, `layout/marks.rs`).
 struct Paint {
     cursor: Option<Stop>,
+    reveal_in: Option<gpui::ScrollHandle>,
     /// The keyboard ring shows on the cursor's stop (the editor has the keys, from the keyboard).
     ring: bool,
     reorder: Rc<Reorder<Item>>,
@@ -1317,6 +1331,32 @@ impl Paint {
         // that has the keys.
         el.when(here, gpui::StatefulInteractiveElement::a11y_focus_override)
             .when(here && self.ring, |d| d.shadow(theme::focus_ring()))
+            .when(here && !matches!(stop, Stop::Piece(_) | Stop::Place(_)), |d| {
+                d.when_some(self.reveal_in.clone(), |d, scroll| {
+                    d.relative().child(
+                        gpui::canvas(
+                            move |bounds, window, _| {
+                                let shift = crate::keynav::shift_to_show(
+                                    bounds,
+                                    scroll.bounds(),
+                                    theme::s_4(),
+                                );
+                                if shift != px(0.) {
+                                    let offset = scroll.offset();
+                                    let y = (offset.y + shift).clamp(-scroll.max_offset().y, px(0.));
+                                    scroll.set_offset(point(offset.x, y));
+                                    window.on_next_frame(|window, _| window.refresh());
+                                }
+                            },
+                            |_, (), _, _| {},
+                        )
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full(),
+                    )
+                })
+            })
     }
 
     /// Where the window drew `item` in the last frame.
@@ -1994,10 +2034,11 @@ impl Workspace {
         {
             self.activate(folder, window, cx);
         }
-        let (before, tip, first) = {
+        let (before, before_tabs, tip, first) = {
             let s = &store.read(cx).settings;
             (
                 Snapshot::of(s),
+                s.tab_layout,
                 !s.layout_tip_seen,
                 Arrangement::of(s, Scene::All).stops().first().copied(),
             )
@@ -2013,6 +2054,9 @@ impl Workspace {
         window.focus(&focus, cx);
         self.edit = Some(Editor {
             before,
+            before_tabs,
+            dock_scroll: gpui::ScrollHandle::new(),
+            reveal_stop: Cell::new(false),
             focus,
             back,
             cursor: first,
@@ -2055,7 +2099,10 @@ impl Workspace {
         };
         marks::stop(&editor.marks);
         if !keep {
-            change(cx, |s| editor.before.restore(s));
+            change(cx, |s| {
+                editor.before.restore(s);
+                s.tab_layout = editor.before_tabs;
+            });
         }
         match self.layout_back(editor.back.as_ref(), cx) {
             Some(back) => window.focus(&back, cx),
@@ -2200,6 +2247,7 @@ impl Workspace {
         // Never empty: the dock's are always there.
         let at = now.and_then(|now| stops.iter().position(|s| *s == now));
         editor.cursor = stops.get(pick(at, stops.len())).copied();
+        editor.reveal_stop.set(true);
         // The row it is on, and the section that row is in.
         let row = match editor.cursor {
             Some(Stop::Piece(item)) => drawn.get(&Mark::Item(item)).map(|row| (row, item)),
@@ -2249,6 +2297,7 @@ impl Workspace {
         let item = match self.layout_cursor(cx) {
             Some(Stop::Piece(item)) => item,
             Some(Stop::Place(key)) => return self.hide_layout_place(key, true, cx),
+            Some(Stop::Button(choice)) => return self.choose_layout_button(choice, true, cx),
             _ => return,
         };
         if !hideable(item) {
@@ -2288,6 +2337,7 @@ impl Workspace {
             Some(Stop::Piece(item)) => self.show_layout_item(item, cx),
             Some(Stop::Place(key)) => self.hide_layout_place(key, false, cx),
             Some(Stop::Scene(scene)) => self.set_layout_scene(scene, cx),
+            Some(Stop::Button(choice)) => self.choose_layout_button(choice, false, cx),
             Some(Stop::Tabs(place)) => {
                 let said = change(cx, |s| place_tabs(s, place)).flatten();
                 self.layout_said(said, cx);
@@ -2369,6 +2419,7 @@ impl Workspace {
         let drawn = editor.marks.seen();
         let paint = Paint {
             cursor: editor.cursor_in(&arrangement, &drawn),
+            reveal_in: None,
             ring: editor.focus.is_focused(window) && window.last_input_was_keyboard(),
             reorder: Rc::clone(&editor.reorder),
             ws: cx.entity().downgrade(),
@@ -2454,7 +2505,10 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
         let editor = self.edit.as_ref()?;
-        let (paint, arrangement) = self.layout_paint(window, cx)?;
+        let (mut paint, arrangement) = self.layout_paint(window, cx)?;
+        if editor.reveal_stop.replace(false) {
+            paint.reveal_in = Some(editor.dock_scroll.clone());
+        }
         let builtin = SettingsStore::try_global(cx)
             .is_none_or(|store| layout::is_all_builtin(&store.read(cx).settings));
         let preview = dock_group(
@@ -2467,17 +2521,21 @@ impl Workspace {
         );
         let body = div()
             .flex()
+            .flex_none()
+            .flex_wrap()
             .items_start()
             .gap(theme::s_12())
             .child(
                 div()
                     .flex_1()
-                    .min_w_0()
+                    .min_w(theme::scaled_px(210.).min(window.viewport_size().width / 2.))
+                    .max_w_full()
                     .flex()
                     .flex_wrap()
-                    .gap(theme::s_16())
+                    .gap(theme::s_12())
                     .child(preview)
-                    .child(tabs),
+                    .child(tabs)
+                    .children(buttons::groups(&paint, cx)),
             )
             .child(layout_bin(paint.dragging, cx));
         let dock = div()
@@ -2490,6 +2548,7 @@ impl Workspace {
             // A short window keeps most of its height for the content.
             .max_h(theme::scaled_px(260.).min(window.viewport_size().height * 0.36))
             .overflow_y_scroll()
+            .track_scroll(&editor.dock_scroll)
             .flex()
             .flex_col()
             .gap(theme::s_12())
@@ -2500,7 +2559,7 @@ impl Workspace {
             .shadow(theme::elev_2())
             .text_size(theme::fs_13())
             .text_color(theme::text())
-            .child(Self::layout_head(&paint, editor.tip, builtin, cx))
+            .child(Self::layout_head(&paint, editor.tip, builtin, cx).flex_none())
             .child(body);
         Some(gpui::deferred(marks::mark(dock, Mark::Dock)).into_any_element())
     }
@@ -2569,7 +2628,8 @@ impl Workspace {
             .child(
                 div()
                     .flex()
-                    .flex_none()
+                    .max_w_full()
+                    .flex_wrap()
                     .items_center()
                     .gap(theme::s_8())
                     .child(paint.mark(reset, Stop::Reset))

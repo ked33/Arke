@@ -35,6 +35,7 @@ mod follow_rename;
 mod fresh;
 mod full_page;
 mod grain;
+pub(crate) mod header;
 mod highlights_page;
 mod home_page;
 mod kept_search;

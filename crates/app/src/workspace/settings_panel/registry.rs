@@ -762,11 +762,23 @@ pub(super) static ROWS: &[Row] = &[
     )
     .sub()
     .words(&[
-        "edit layout",
+        "layout.edit",
+        "layout.show_buttons",
+        "layout.swap_edit",
+        "layout.logo_place",
         "reset layout",
         "hidden items",
         "arrange",
         "customize",
+        "sidebar.new_tab",
+        "+",
+        "ctrl+t",
+        "sidebar.close_tab",
+        "ellipsis",
+        "sidebar.tabs_to_side",
+        "move tabs to sidebar",
+        "ops.center_title",
+        "省略号",
     ]),
     // Browsing.
     Row::new(
@@ -1149,24 +1161,6 @@ pub(super) static ROWS: &[Row] = &[
     .sub()
     .words(&["wrap", "multiple rows", "wrapTabs"])
     .holds(on_off!(wrap_tabs)),
-    Row::new(
-        (P::TabsWindows, G::Tabs, 13),
-        "hide-tab-close-button",
-        "settings.hide_tab_close_button",
-        tabs_sidebar::hide_tab_close_button,
-    )
-    .sub()
-    .words(&["close", "x", "ellipsis"])
-    .holds(on_off!(hide_tab_close_button)),
-    Row::new(
-        (P::TabsWindows, G::Tabs, 14),
-        "hide-new-tab-button",
-        "settings.hide_new_tab_button",
-        tabs_sidebar::hide_new_tab_button,
-    )
-    .sub()
-    .words(&["+", "new tab", "ctrl+t"])
-    .holds(on_off!(hide_new_tab_button)),
     // On the Tabs card (#471).
     Row::new(
         (P::TabsWindows, G::Tabs, 15),
@@ -1915,8 +1909,6 @@ mod tests {
             show_created: true,
             tab_max_width: 120,
             wrap_tabs: false,
-            hide_tab_close_button: false,
-            hide_new_tab_button: false,
             external_copy: "copy.exe".to_owned(),
             ..Settings::default()
         };
@@ -1931,8 +1923,6 @@ mod tests {
                 "columns",
                 "tab-max-width",
                 "wrap-tabs",
-                "hide-tab-close-button",
-                "hide-new-tab-button",
                 "external-copy"
             ]
         );
