@@ -153,6 +153,7 @@ pub(crate) use menu::{
     OpenContextMenu, OpenExtendedContextMenu,
 };
 // The access keys of those menus, drawn and told as the file list's menu does.
+pub(crate) use menu::bindings as menu_bindings;
 pub(crate) use menu::{Cues, access_key_text, access_text, assign_access};
 // The menus of folders and files outside the file list and of a page's items, and the submenus of
 // the window's own menus, which are the file list's menu's.

@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       tests_only:
-        description: "仅运行标签页和导航测试（不构建发布版）"
+        description: "仅运行整个工作区的自动测试（不构建发布版）"
         type: boolean
         default: false
 
@@ -14,7 +14,11 @@ permissions:
 
 jobs:
   portable:
-    name: ${{ inputs.tests_only && 'Tab and navigation tests' || 'portable' }}
+    name: ${{ matrix.task }}
+    strategy:
+      fail-fast: false
+      matrix:
+        task: ${{ fromJSON(inputs.tests_only && '["tests"]' || '["portable", "tests"]') }}
     # A deleted ref has no new revision to package. Do not cancel earlier pushes.
     if: github.event.deleted != true
     runs-on: windows-2025
@@ -55,26 +59,27 @@ jobs:
           version: v0.23.0
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: ${{ inputs.tests_only && 'windows-x64-tab-tests' || 'windows-x64-portable' }}
+          shared-key: ${{ matrix.task == 'tests' && 'windows-x64-tests' || 'windows-x64-portable' }}
           save-if: ${{ env.SCCACHE_GHA_RW_MODE == 'READ_WRITE' }}
 
       - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
-        if: inputs.tests_only
+        if: matrix.task == 'tests'
         with:
           tool: cargo-nextest
-      - name: Test tabs, panes and folder navigation
-        if: inputs.tests_only
-        run: >-
-          cargo nextest run --locked --profile ci -p arke-app --lib
-          -E 'test(/^tests::(tabs|tabs_and_panes|tab_menu|tab_strip|tab_drag|title_bar_tabs|sides|tests_home_favorites|tests_home_keys|sidebar_home|folder_views|redraw|properties_card|integration_api|path_bar|column_view|search_select|kept_search|archives|drag_drop)::/)'
+      - name: Run all workspace tests
+        if: matrix.task == 'tests'
+        run: cargo nextest run --locked --workspace --profile ci
+      - name: Run workspace doctests
+        if: matrix.task == 'tests' && !cancelled()
+        run: cargo test --locked --workspace --doc
 
       - name: Build the standalone executable
-        if: ${{ !inputs.tests_only }}
+        if: matrix.task == 'portable'
         run: cargo build --release --locked --target x86_64-pc-windows-msvc -p arke-app --bin arke
 
       # Upload the file directly so the downloaded ZIP contains only arke.exe at its root.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !inputs.tests_only }}
+        if: matrix.task == 'portable'
         with:
           name: Arke-Windows-x64-Portable
           path: target/x86_64-pc-windows-msvc/release/arke.exe

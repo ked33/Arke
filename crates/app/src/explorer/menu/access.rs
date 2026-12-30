@@ -15,7 +15,7 @@ pub(super) fn writes_key_after(locale: &str) -> bool {
 /// The access key for `letter` in `label`: its first occurrence there, compared without case and
 /// outside `skip`, which is where it is underlined. When the letter isn't in the label (or the
 /// language writes the key after the text), it goes after it as `(C)`, which is still right.
-fn derive_access(letter: char, label: &str, skip: Option<&str>, after: bool) -> Access {
+pub(super) fn derive_access(letter: char, label: &str, skip: Option<&str>, after: bool) -> Access {
     if !after {
         let hole = skip.and_then(|s| label.find(s).map(|at| at..at + s.len()));
         let found = label.char_indices().find(|(at, c)| {
@@ -712,6 +712,7 @@ mod access_tests {
         MenuEntry::Submenu {
             label: label.to_owned().into(),
             access: Some(derive_access(letter, label, None, false)),
+            access_name: None,
             enabled,
             icon: None,
             glyph: None,

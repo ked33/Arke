@@ -65,7 +65,7 @@ impl ContextMenu {
     pub(super) fn tell_apart(&mut self, pinned: &[String]) {
         let verbs = &self.pin_verbs;
         if let Some(rows) = shell_rows_mut(
-            self.expanded,
+            self.expanded || self.more.active(),
             self.shell_slot,
             &mut self.entries,
             &mut self.source,
@@ -169,22 +169,36 @@ impl ContextMenu {
             return;
         };
         let Some(children) = shell_rows_mut(
-            self.expanded,
+            self.expanded || self.more.active(),
             self.shell_slot,
             &mut self.entries,
             &mut self.source,
         ) else {
             return;
         };
+        // The dedicated source must correspond to exactly one real submenu.
+        // Never replace two same-named submenus with one handler's targets.
+        let candidate = |row: &&MenuEntry| matches!(row,
+            MenuEntry::Submenu { label: l, pin: Some(_), .. } if l == label);
+        if self.whole_request.is_none() || children.iter().filter(candidate).count() != 1 {
+            return;
+        }
         for entry in children.iter_mut() {
             if let MenuEntry::Submenu {
                 label: l,
                 children: c,
                 lazy,
+                pin: Some(_),
                 ..
             } = entry
                 && l == label
             {
+                if self.more.unique_lazy(label) {
+                    self.more.send_to = Some(label.to_string());
+                    if let Some(recall) = &mut self.recall {
+                        recall.confirm_send_to(label);
+                    }
+                }
                 c.clone_from(targets);
                 *lazy = None;
             }
@@ -195,7 +209,7 @@ impl ContextMenu {
     /// expanded into the main menu, the copy kept aside that its rows are drawn from.
     pub(super) fn shell_children(&self) -> Option<&Vec<MenuEntry>> {
         let slot = self.shell_slot?;
-        if self.expanded {
+        if self.separate_source() {
             return Some(&self.source);
         }
         match self.entries.get(slot) {
@@ -207,7 +221,7 @@ impl ContextMenu {
     /// [`Self::shell_children`], to change.
     pub(super) fn shell_children_mut(&mut self) -> Option<&mut Vec<MenuEntry>> {
         shell_rows_mut(
-            self.expanded,
+            self.expanded || self.more.active(),
             self.shell_slot,
             &mut self.entries,
             &mut self.source,
@@ -273,7 +287,11 @@ impl ContextMenu {
         let mut rows: Vec<MenuEntry> = Vec::new();
         for (ix, entry) in self.source.iter().enumerate() {
             // That there are no others is for who opened "More options" (#2538).
-            if self.drawn_as_pin(ix, entry) || self.hides_item(ix, entry) || is_no_others(entry) {
+            if self.more.hides(ix)
+                || self.drawn_as_pin(ix, entry)
+                || self.hides_item(ix, entry)
+                || is_no_others(entry)
+            {
                 continue;
             }
             // No leading line, and no two in a row.
@@ -307,6 +325,7 @@ impl ContextMenu {
     /// in, a submenu filled, a pin changed). Open submenus and the highlight stay on their rows
     /// (by name), and the rows below move with the block.
     pub(super) fn refresh_inline(&mut self) {
+        self.filter_more();
         if !self.expanded {
             return;
         }
@@ -342,6 +361,7 @@ impl ContextMenu {
         let new_len = rows.len();
         self.entries.splice(slot..old_end, rows);
         self.inline_len = new_len;
+        super::bindings::apply(&mut self.entries, &self.access_keys);
         // The rows it opened with stay where they are (`recall.rs`), also one whose name is
         // another now; only a pin makes them fewer.
         let in_place = self.rows_stay() && new_len >= before.len();
@@ -579,6 +599,7 @@ impl Explorer {
                 filling = shell_menu.filling.iter().map(|(ix, _)| *ix).collect();
                 menu.left_filling.clone_from(&filling);
                 menu.shell_session = Some(shell_menu.session);
+                menu.more.note_lazy(&shell_menu.entries);
                 let pinned = &SettingsStore::global(cx).read(cx).settings.menu_pinned;
                 let entries: Vec<MenuEntry> =
                     without_duplicates(shell_menu.entries, &menu.ours(), pinned)
@@ -1272,7 +1293,7 @@ impl ContextMenu {
         let recalled = self.recalled();
         let covered = covered_verbs(&self.ours());
         let Some(children) = shell_rows_mut(
-            self.expanded,
+            self.expanded || self.more.active(),
             self.shell_slot,
             &mut self.entries,
             &mut self.source,
@@ -1335,7 +1356,7 @@ impl ContextMenu {
                 children.len()
             };
             children.splice(end..end, std::iter::once(MenuEntry::Separator).chain(added));
-            if !self.expanded {
+            if !self.separate_source() {
                 self.note_moved(1, end);
             }
         }
@@ -1674,6 +1695,7 @@ fn coming_row(key: &str, ix: usize) -> Option<MenuEntry> {
         return Some(MenuEntry::Submenu {
             label: label.to_string().into(),
             access,
+            access_name: None,
             enabled: true,
             icon,
             glyph: None,
@@ -1687,6 +1709,8 @@ fn coming_row(key: &str, ix: usize) -> Option<MenuEntry> {
     Some(MenuEntry::Item(MenuItem {
         label: label.to_string().into(),
         access,
+        access_name: None,
+        access_skip: None,
         shortcut: None,
         command: MenuCommand::PinPending(ix),
         enabled: true,
@@ -1828,6 +1852,7 @@ mod duplicate_tests {
         MenuEntry::Submenu {
             label: "New".into(),
             access: None,
+            access_name: None,
             enabled: true,
             icon: None,
             glyph: None,
@@ -2076,6 +2101,7 @@ mod submenu_tests {
         MenuEntry::Submenu {
             label: label.to_owned().into(),
             access: None,
+            access_name: None,
             enabled: true,
             icon: None,
             glyph: None,

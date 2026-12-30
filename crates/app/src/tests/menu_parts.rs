@@ -1473,6 +1473,65 @@ fn send_to_comes_from_the_hosts_own_list(cx: &mut TestAppContext) {
     assert!(shell.extensions_read.lock().contains(&"SendTo".to_owned()));
 }
 
+#[gpui::test]
+fn hiding_send_to_keeps_pinned_targets_and_other_lazy_submenus(cx: &mut TestAppContext) {
+    use super::menu_customize::{change, highlight, labels_at};
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\p", vec![file("a.txt", 1)]);
+    let shell = shell_with_extensions();
+    let item = |id, label: &str| ShellMenuEntry::Item {
+        id,
+        verb: None,
+        label: label.into(),
+        access: None,
+        enabled: true,
+        checked: false,
+        default: false,
+        icon: None,
+    };
+    // FakeShell already has a populated English "Send to". Use a distinct label.
+    *shell.lazy_submenus.lock() = vec![
+        ("发送到".into(), vec![item(40, "First")]),
+        ("Other targets".into(), vec![item(41, "Later")]),
+    ];
+    shell.extensions.lock().push((
+        MenuHandler::send_to(),
+        vec![ShellMenuEntry::Submenu {
+            label: "发送到".into(),
+            access: None,
+            enabled: true,
+            icon: None,
+            children: vec![item(1, "Notes"), item(2, "Drive")],
+            lazy: None,
+        }],
+    ));
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\p");
+    wait_until(cx, &view, "load", loaded(r"C:\p"));
+    change(cx, |s| {
+        s.expand_more_options = false;
+        s.menu_pinned = vec!["发送到 › Notes".into()];
+        s.menu_hidden = vec!["more:sendto:发送到".into()];
+    });
+    right_click(&view, cx, Some(0));
+    wait_until(cx, &view, "Send To source retained", |v| {
+        v.context_menu.open.as_ref()
+            .and_then(|m| m.shell_submenu_for_test("发送到"))
+            .is_some_and(|(rows, lazy)| rows == ["Notes", "Drive"] && !lazy)
+    });
+    assert_eq!(pickable(&view, cx, "Notes"), Some(true));
+    highlight(cx, &t!("menu.more_options"));
+    cx.simulate_keystrokes("right");
+    let rows = labels_at(&view, cx, 1);
+    assert!(!rows.iter().any(|r| r == "发送到 ›"), "{rows:?}");
+    assert!(rows.iter().any(|r| r == "Send to ›"), "{rows:?}");
+    highlight(cx, "Other targets");
+    cx.simulate_keystrokes("right");
+    wait_for(cx, "other submenu filled", |cx| labels_at(&view, cx, 2) == ["Later"]);
+    cx.simulate_keystrokes("left");
+    assert!(!labels_at(&view, cx, 1).iter().any(|r| r == "发送到 ›"));
+    assert_eq!(pickable(&view, cx, "Notes"), Some(true));
+}
+
 /// A right press, as the list gets it on a row.
 fn right_press() -> gpui::MouseDownEvent {
     gpui::MouseDownEvent {

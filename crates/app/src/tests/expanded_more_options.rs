@@ -1111,3 +1111,67 @@ fn no_pin_line_without_a_more_options_row(cx: &mut TestAppContext) {
         "{labels:?}"
     );
 }
+
+#[gpui::test]
+fn a_more_rule_is_checked_again_for_each_menu(cx: &mut TestAppContext) {
+    use super::menu_customize::{change, highlight, labels_at};
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\x", vec![file("a.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\x");
+    wait_until(cx, &view, "load", loaded(r"C:\x"));
+    let share = |id, verb: &str| ShellMenuEntry::Item {
+        id,
+        verb: Some(verb.into()),
+        label: "Share".into(),
+        access: None,
+        enabled: true,
+        checked: false,
+        default: false,
+        icon: None,
+    };
+    change(cx, |s| {
+        s.menu_hidden = vec!["more:cmd:windows.share:Share".into()];
+        s.pin_hint_seen = true;
+        s.expand_more_options = false;
+    });
+    *shell.extra_menu.lock() = vec![share(17, "Windows.Share"), ShellMenuEntry::Separator, item(42, "Other")];
+    right_click(&view, cx, Some(0));
+    whole_in(&view, cx);
+    highlight(cx, &t!("menu.more_options"));
+    cx.simulate_keystrokes("right");
+    let labels = labels_at(&view, cx, 1);
+    assert!(!labels.iter().any(|l| l == "Share"));
+    assert!(labels.iter().any(|l| l == "Other"));
+    assert!(!labels.windows(2).any(|pair| pair == ["—", "—"]));
+    assert!(view.update(cx, |v, _| {
+        v.context_menu.open.as_ref().unwrap().more_options_command("Share").is_some()
+    }));
+    cx.simulate_keystrokes("escape escape");
+    cx.run_until_parked();
+
+    expand(cx, None, true);
+    *shell.extra_menu.lock() = vec![share(20, "another.share"), share(44, "windows.share")];
+    right_click(&view, cx, Some(0));
+    whole_in(&view, cx);
+    let commands = view.update(cx, |v, _| v.context_menu.open.as_ref().unwrap().commands());
+    assert!(commands.contains(&MenuCommand::Shell(20)));
+    assert!(!commands.contains(&MenuCommand::Shell(44)));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+
+    *shell.extra_menu.lock() = vec![share(20, "windows.share"), share(44, "windows.share")];
+    right_click(&view, cx, Some(0));
+    whole_in(&view, cx);
+    let commands = view.update(cx, |v, _| v.context_menu.open.as_ref().unwrap().commands());
+    assert!(commands.contains(&MenuCommand::Shell(20)) && commands.contains(&MenuCommand::Shell(44)));
+    assert!(view.update(cx, |v, _| v.notice.text.as_deref() == Some(t!("menuorder.ambiguous").as_ref())));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+
+    *shell.extra_menu.lock() = vec![share(17, "windows.share")];
+    cx.simulate_modifiers_change(gpui::Modifiers::shift());
+    right_click(&view, cx, Some(0));
+    whole_in(&view, cx);
+    assert!(texts(&rows(&view, cx)).contains(&"Share"));
+}

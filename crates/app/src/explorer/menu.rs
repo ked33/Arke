@@ -47,12 +47,14 @@ use crate::menu_entries::command_def;
 use crate::shell::{Access, ShellMenuEntry};
 
 mod access;
+pub(crate) mod bindings;
 mod archive;
 mod build;
 mod commands;
 mod drop_parts;
 mod keys;
 mod lazy;
+mod more;
 mod new_types;
 mod open_with;
 mod parts;
@@ -500,6 +502,9 @@ pub(crate) struct MenuItem {
     pub(crate) label: SharedString,
     /// The key that picks it while the menu is open (`&O` in its text).
     access: Option<Access>,
+    /// The access.* name belongs to the individual row, not the entry moved by a drag.
+    access_name: Option<&'static str>,
+    access_skip: Option<String>,
     shortcut: Option<&'static str>,
     pub(crate) command: MenuCommand,
     pub(crate) enabled: bool,
@@ -527,6 +532,7 @@ pub(crate) enum MenuEntry {
     Submenu {
         label: SharedString,
         access: Option<Access>,
+        access_name: Option<&'static str>,
         enabled: bool,
         icon: Option<MenuIcon>,
         /// Arke's own icon for its own submenus (`icon` is the one Windows gives its submenus).
@@ -602,6 +608,8 @@ impl MenuEntry {
                 Self::Item(MenuItem {
                     label: label.into(),
                     access,
+                    access_name: None,
+                    access_skip: None,
                     shortcut: None,
                     command: match session {
                         Some(session) => MenuCommand::ShellPart { session, id },
@@ -641,6 +649,7 @@ impl MenuEntry {
                 Self::Submenu {
                     label: label.into(),
                     access,
+                    access_name: None,
                     enabled,
                     icon: icon(i),
                     glyph: None,
@@ -708,6 +717,8 @@ fn plain(
 ) -> MenuEntry {
     MenuEntry::Item(MenuItem {
         access: label.access(),
+        access_name: label.name,
+        access_skip: label.skip,
         ..text_row(label.text, shortcut, command, enabled)
     })
 }
@@ -722,6 +733,8 @@ const fn text_row(
     MenuItem {
         label,
         access: None,
+        access_name: None,
+        access_skip: None,
         shortcut,
         command,
         enabled,
@@ -741,6 +754,8 @@ fn action(label: impl Into<Label>, command: MenuCommand, enabled: bool) -> MenuI
     let label = label.into();
     MenuItem {
         access: label.access(),
+        access_name: label.name,
+        access_skip: label.skip,
         ..text_row(label.text, None, command, enabled)
     }
 }
@@ -873,11 +888,13 @@ pub(crate) struct ContextMenu {
     left_filling: Vec<u32>,
     /// Top-level row index of the "Show more options" submenu.
     shell_slot: Option<usize>,
+    access_keys: bindings::Overrides,
+    more: more::Filter,
     /// The Windows menu's items are in the main menu instead of under "More options": its rows
     /// are kept in `source`, and `entries[shell_slot..][..inline_len]` are copies of them
     /// (`refresh_inline`).
     expanded: bool,
-    /// While `expanded`: the Windows menu's rows as read (what "More options" would hold).
+    /// The Shell rows as read when expanded or filtering More options.
     source: Vec<MenuEntry>,
     /// While `expanded`: how many rows of `entries`, from `shell_slot`, stand for the items.
     inline_len: usize,
@@ -1091,6 +1108,8 @@ impl ContextMenu {
             send_to: None,
             left_filling: Vec::new(),
             shell_slot: None,
+            access_keys: bindings::Overrides::new(),
+            more: more::Filter::default(),
             expanded: false,
             source: Vec::new(),
             inline_len: 0,

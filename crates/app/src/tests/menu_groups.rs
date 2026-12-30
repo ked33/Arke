@@ -268,7 +268,7 @@ fn rows_are_dragged_into_a_group_and_out_of_it(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("menu-editor-main-only").is_none());
 }
 
-/// The icon row's buttons can't be turned off, so they are never in a group: let go on one, a button
+/// The default icon buttons stay outside groups. Let go on one, a button
 /// is a row next to it, and goes back into the icon row.
 #[gpui::test]
 fn an_icon_let_go_on_a_group_is_a_row_next_to_it(cx: &mut TestAppContext) {

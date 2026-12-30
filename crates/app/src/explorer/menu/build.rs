@@ -150,6 +150,8 @@ impl Explorer {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         self.release_shell_menu();
+        let mut children = children;
+        super::bindings::apply(&mut children, &SettingsStore::global(cx).read(cx).settings.menu_access_keys);
         let mut menu = ContextMenu::new(at, children, focus, Vec::new(), Some(&**cx));
         menu.cues.pressed();
         self.show_menu(menu, window, cx);
@@ -474,6 +476,8 @@ impl Explorer {
         if row.is_some_and(|row| row.toggles_folded()) && self.pane.pair_toggles {
             add_rows(&mut entries, self.dual_toggle_items());
         }
+        let keys = &SettingsStore::global(cx).read(cx).settings.menu_access_keys;
+        super::bindings::apply(&mut entries, keys);
         let mut menu = ContextMenu::new(position, entries, cx.focus_handle(), targets, Some(&**cx));
         menu.timeline.made = asked;
         menu.mark("Arke's rows built");
@@ -502,6 +506,10 @@ impl Explorer {
             &crate::custom_commands::keys(&settings.commands),
             &settings.menu_pinned,
         );
+        menu.access_keys.clone_from(&settings.menu_access_keys);
+        menu.access_keys.retain(|id, _| {
+            id.strip_prefix("pin:").is_none_or(|key| settings.menu_pinned.iter().any(|p| p == key))
+        });
         // Known as the menu opens, so the names under the icons never go while it is open (#2350).
         menu.icons_only = plan.as_ref().is_some_and(|plan| {
             let hidden = &settings.menu_hidden;
@@ -514,6 +522,7 @@ impl Explorer {
                 let hidden = &settings.menu_hidden;
                 let names = (hidden.iter()).filter_map(|key| crate::menu_layout::item_of(key));
                 menu.hidden_items = names.map(str::to_owned).collect();
+                menu.more.load(hidden);
                 // What is in a submenu that is turned off is, too.
                 let pins = plan.iter().flat_map(|plan| {
                     let is_off = |place| {
@@ -563,6 +572,7 @@ impl Explorer {
         let settings = &SettingsStore::global(cx).read(cx).settings;
         menu.absent = super::parts::absent_pins(settings);
         menu.sync_pin_buttons(&settings.menu_pinned);
+        super::bindings::apply(&mut menu.entries, &menu.access_keys);
     }
 
     /// `entries` without "More options" when the system can have nothing for it: on Linux, when
@@ -622,6 +632,7 @@ impl Explorer {
         MenuEntry::Submenu {
             label: label.into(),
             access,
+            access_name: Some("view"),
             enabled: true,
             icon: None,
             glyph: None,
@@ -696,6 +707,7 @@ impl Explorer {
         MenuEntry::Submenu {
             label: label.into(),
             access,
+            access_name: Some("new"),
             enabled: true,
             icon: None,
             glyph: Some(Icon::Plus),
@@ -751,6 +763,7 @@ impl Explorer {
         MenuEntry::Submenu {
             label: label.into(),
             access,
+            access_name: Some("sort_by"),
             enabled: true,
             icon: None,
             glyph: Some(Icon::Sort),
@@ -800,6 +813,7 @@ impl Explorer {
         MenuEntry::Submenu {
             label: t!("menu.group_by").into(),
             access: None,
+            access_name: Some("group_by"),
             enabled: true,
             icon: None,
             glyph: None,
@@ -1847,6 +1861,7 @@ pub(super) fn more_options() -> MenuEntry {
     MenuEntry::Submenu {
         label: label.into(),
         access,
+        access_name: Some("more"),
         enabled: true,
         icon: None,
         glyph: None,

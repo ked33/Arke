@@ -127,6 +127,10 @@ fn entry_of(row: SideRow) -> MenuEntry {
         let shortcut = row.shortcut.as_deref().map(kept);
         return MenuEntry::Item(MenuItem {
             access: row.access,
+            access_name: match row.command {
+                MenuCommand::RevealInExplorer => Some("open_explorer"),
+                _ => None,
+            },
             glyph: row.icon,
             checked: row.checked,
             danger: row.danger,
@@ -140,6 +144,7 @@ fn entry_of(row: SideRow) -> MenuEntry {
     MenuEntry::Submenu {
         label: row.label,
         access: row.access,
+        access_name: key,
         enabled: true,
         icon: None,
         glyph: row.icon,
@@ -226,6 +231,7 @@ impl Explorer {
         let entries = vec![MenuEntry::Submenu {
             label,
             access: None,
+            access_name: None,
             enabled: true,
             icon: None,
             glyph: None,
@@ -294,7 +300,8 @@ impl Explorer {
         let targets = vec![(place.path, place.folder)];
         add_custom_rows(&mut entries, self.custom_rows(&targets, cx), None);
         let entries = as_set(entries, place.extended, place.keeps, cx);
-        let entries = self.without_empty_more_options(entries, &targets);
+        let mut entries = self.without_empty_more_options(entries, &targets);
+        super::bindings::apply(&mut entries, &crate::settings::SettingsStore::global(cx).read(cx).settings.menu_access_keys);
         let mut menu = ContextMenu::new(place.position, entries, cx.focus_handle(), targets, None);
         menu.extended = place.extended;
         menu.covers = LEFT_OUT.to_vec();

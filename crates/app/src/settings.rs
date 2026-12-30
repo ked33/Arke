@@ -1427,7 +1427,8 @@ pub(crate) struct Settings {
     /// Notification area icon while running in the background.
     pub(crate) tray_icon: bool,
     /// Arke context menu entries turned off (keys from `menu_layout::ENTRIES`), and other programs'
-    /// items left out of the main menu (`menu_layout::hidden_item`). What isn't known is kept.
+    /// items left out of the main menu (`menu_layout::hidden_item`), and verified More options
+    /// rules (`menu_rows::MoreId`). What isn't known is kept.
     pub(crate) menu_hidden: Vec<String>,
     /// Arke context menu entries in the order Arke 0.13 and earlier let them be dragged to (keys
     /// from `menu_order::DEFAULT`), empty for the built-in order (#263). Read only to make
@@ -1438,6 +1439,9 @@ pub(crate) struct Settings {
     /// Unknown tokens are ignored and entries it doesn't mention keep their built-in place, so
     /// files from other versions still load (#1431, #823).
     pub(crate) menu_layout: Vec<String>,
+    /// Per-row access keys. Missing inherits the language, empty disables the key.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(crate) menu_access_keys: std::collections::BTreeMap<String, String>,
     /// Windows commands pinned to the main menu from "More options" (`explorer_menu::pin_key` keys, in pin order).
     pub(crate) menu_pinned: Vec<String>,
     /// The user's own commands (`custom_commands.rs`), in the order the menus have them.
@@ -1688,6 +1692,7 @@ impl Default for Settings {
             menu_hidden: Vec::new(),
             menu_order: Vec::new(),
             menu_layout: Vec::new(),
+            menu_access_keys: std::collections::BTreeMap::new(),
             menu_pinned: Vec::new(),
             commands: Vec::new(),
             menu_pin_owners: std::collections::BTreeMap::new(),
@@ -1853,6 +1858,7 @@ impl Settings {
 
     /// Forgets what was learned of the command `key`, unpinned from the menu.
     pub(crate) fn forget_pin(&mut self, key: &str) {
+        self.menu_access_keys.remove(&format!("pin:{key}"));
         self.menu_pin_seen.remove(key);
         self.menu_pin_verbs.remove(key);
         if let Some(owner) = self.menu_pin_owners.remove(key)
@@ -2557,6 +2563,19 @@ mod tests {
             assert!(!back.wrap_tabs && back.hide_tab_close_button);
             assert!(back.hide_new_tab_button);
         }
+    }
+
+    #[test]
+    fn menu_access_overrides_survive_a_save_independently_of_shortcuts() {
+        let mut s = Settings::default();
+        s.menu_access_keys.insert("refresh".into(), "F".into());
+        s.menu_access_keys.insert("props".into(), String::new());
+        let bytes = serde_json::to_vec(&s).unwrap();
+        let back = parse_settings(&bytes, Path::new("settings.json")).unwrap();
+        assert_eq!(back.menu_access_keys, s.menu_access_keys);
+        assert!(back.shortcuts.is_empty());
+        let old = parse_settings(b"{}", Path::new("settings.json")).unwrap();
+        assert!(old.menu_access_keys.is_empty());
     }
 
     /// Changed shortcuts are written to the file and read back; files from before have none.

@@ -34,6 +34,7 @@
 //! with which menu is shown and "Add separator", and the menu, raised as menus are, with the
 //! tray of hidden entries beside it.
 
+mod access;
 mod groups;
 
 use std::cell::{Cell, RefCell};
@@ -132,6 +133,8 @@ enum Over {
 pub(in crate::workspace) struct Editor {
     /// Which kind of menu is shown.
     kind: MenuKind,
+    access_mode: bool,
+    recording: Option<access::Recording>,
     /// Where a row dragged now would land.
     target: Option<Target>,
     /// What is being dragged.
@@ -173,17 +176,21 @@ pub(in crate::workspace) struct Editor {
     /// "Add separator" found no place for one: the turn it said so in and the row that was
     /// selected ([`Self::selected`]). The page says why until either is another.
     no_line: Option<(usize, Option<String>)>,
+    /// A failed hide is also visible to users who don't have a screen reader.
+    warning: Option<gpui::Task<()>>,
     /// The page's own focus, which the keys of the page are on until a row has them.
     pub(in crate::workspace) page: FocusHandle,
-    /// The focus of "Add group" and of "Add separator", which puts them after the menu's list in
+    /// The focus of the three toolbar buttons, which puts them after the menu's list in
     /// Tab's order ([`ADD_TAB`]).
-    add: [FocusHandle; 2],
+    add: [FocusHandle; 3],
 }
 
 impl Editor {
     pub(in crate::workspace) fn new(cx: &mut App) -> Self {
         Self {
             kind: MenuKind::File,
+            access_mode: false,
+            recording: None,
             target: None,
             dragging: None,
             over: None,
@@ -203,8 +210,9 @@ impl Editor {
             said: None,
             turn: 0,
             no_line: None,
+            warning: None,
             page: cx.focus_handle(),
-            add: [(); 2].map(|()| cx.focus_handle().tab_index(ADD_TAB)),
+            add: [(); 3].map(|()| cx.focus_handle().tab_index(ADD_TAB)),
         }
     }
 
@@ -399,6 +407,7 @@ struct Snapshot {
     layout: Vec<String>,
     hidden: Vec<String>,
     pinned: Vec<String>,
+    access: std::collections::BTreeMap<String, String>,
     /// What is known of the pinned commands, forgotten as they are unpinned.
     known: crate::settings::KnownPins,
 }
@@ -410,6 +419,7 @@ impl Snapshot {
             hidden: s.menu_hidden.clone(),
             pinned: s.menu_pinned.clone(),
             known: s.known_pins(),
+            access: s.menu_access_keys.clone(),
         }
     }
 
@@ -418,6 +428,7 @@ impl Snapshot {
         s.menu_hidden = self.hidden;
         s.menu_pinned = self.pinned;
         s.set_known_pins(self.known);
+        s.menu_access_keys = self.access;
     }
 }
 
@@ -432,7 +443,7 @@ struct DraggedRow {
     submenu: bool,
     /// It is in the box of hidden entries.
     hidden: bool,
-    /// It is in "More options", which has everything Windows has: nothing is hidden there.
+    /// Hiding in More options needs a verified command identity.
     in_more: bool,
 }
 
@@ -452,18 +463,22 @@ impl DraggedRow {
 
     /// Whether the box takes it: what isn't in it already, the entries always shown aside.
     fn hideable(&self) -> bool {
-        !self.hidden && !self.always_shown()
+        !self.hidden && !self.always_shown() && !self.uncertain()
+    }
+
+    fn uncertain(&self) -> bool {
+        self.in_more && !matches!(self.owner, MenuOwner::Item(_, Some(_)))
     }
 
     /// Whether it is one of the entries that can't be turned off.
     fn always_shown(&self) -> bool {
-        self.in_more || matches!(&self.owner, MenuOwner::Entry(key) if is_core(key))
+        matches!(&self.owner, MenuOwner::Entry(key) if is_core(key))
     }
 
     /// Whether it goes back to where it was, wherever it is let go: a hidden item of another
     /// program, which is where Windows has it.
     fn goes_home(&self) -> bool {
-        self.hidden && matches!(self.owner, MenuOwner::Item(_))
+        self.hidden && matches!(self.owner, MenuOwner::Item(_, None))
     }
 
     /// Whether the icon row takes it (#2350): one command, which needs an icon to be known by
@@ -472,7 +487,7 @@ impl DraggedRow {
     fn can_be_button(&self) -> bool {
         let one = match &self.owner {
             MenuOwner::Entry(key) => menu_layout::can_be_button(key),
-            MenuOwner::Pin(_) | MenuOwner::Item(_) => !self.submenu,
+            MenuOwner::Pin(_) | MenuOwner::Item(..) => !self.submenu,
             MenuOwner::Line(_) => false,
         };
         one && (self.glyph.is_some() || self.image.is_some())
@@ -483,7 +498,8 @@ impl DraggedRow {
 fn hidden_key(owner: &MenuOwner) -> Option<String> {
     match owner {
         MenuOwner::Entry(key) => Some((*key).to_owned()),
-        MenuOwner::Pin(name) | MenuOwner::Item(name) => Some(menu_layout::hidden_item(name)),
+        MenuOwner::Item(name, Some(identity)) => Some(identity.hidden_key(name)),
+        MenuOwner::Pin(name) | MenuOwner::Item(name, None) => Some(menu_layout::hidden_item(name)),
         MenuOwner::Line(_) => None,
     }
 }
@@ -549,6 +565,7 @@ fn row_h() -> gpui::Pixels {
 /// The menu settings as one change makes them: the whole layout, the hidden entries and the
 /// pinned commands.
 struct Change {
+    pin_verb: Option<(String, String)>,
     kind: MenuKind,
     layout: Vec<Token>,
     hidden: Vec<String>,
@@ -568,6 +585,7 @@ impl Change {
         Self {
             kind,
             layout,
+            pin_verb: None,
             hidden: s.menu_hidden.clone(),
             pinned: s.menu_pinned.clone(),
         }
@@ -576,7 +594,7 @@ impl Change {
     /// Takes away the line at `line` of the layout, as the menu `shown` has it.
     fn drop_line(&mut self, shown: &[Shown], line: usize) {
         let owners = groups::all_owners(shown);
-        let items = owners.iter().any(|o| matches!(o, MenuOwner::Item(_)));
+        let items = owners.iter().any(|o| matches!(o, MenuOwner::Item(..)));
         self.layout = menu_layout::without_line(&self.layout, line, |token| match token {
             // In its place are the other programs' items.
             Token::Entry("more_options") if items => true,
@@ -612,7 +630,7 @@ impl Change {
             }
             MenuOwner::Line(at) => (self.layout.get(*at) == Some(&Token::Line)).then_some(*at),
             // Not in it: it comes where "More options" is.
-            MenuOwner::Item(_) => self.index(&MenuOwner::Entry("more_options")),
+            MenuOwner::Item(..) => self.index(&MenuOwner::Entry("more_options")),
         }
     }
 
@@ -622,7 +640,10 @@ impl Change {
         let shown = hidden_key(owner);
         self.hidden.retain(|k| Some(k) != shown.as_ref());
         match owner {
-            MenuOwner::Item(text) => {
+            MenuOwner::Item(text, id) => {
+                if let Some(crate::menu_rows::MoreId::Command(verb)) = id {
+                    self.pin_verb = Some((text.clone(), verb.clone()));
+                }
                 if !self.pinned.contains(text) {
                     self.pinned.push(text.clone());
                 }
@@ -667,7 +688,7 @@ impl Change {
         let Some(mut from) = self.take(owner) else {
             return false;
         };
-        if matches!(owner, MenuOwner::Item(_)) {
+        if matches!(owner, MenuOwner::Item(..)) {
             // It was one of the items in the place of "More options".
             let more = self.index(owner);
             self.layout = menu_layout::dropped(&self.layout, from, None, more);
@@ -698,6 +719,7 @@ impl Change {
     fn save(self, s: &mut Settings) {
         let built = menu_built_layout(self.kind, &s.commands, &self.pinned);
         s.menu_layout = menu_layout::stored(&self.layout, &built);
+        s.menu_pin_verbs.extend(self.pin_verb);
         s.menu_hidden = self.hidden;
         s.menu_pinned = self.pinned;
     }
@@ -718,7 +740,8 @@ fn owner_key(owner: &MenuOwner) -> String {
         MenuOwner::Entry(key) => format!("entry {key}"),
         MenuOwner::Pin(key) => format!("pin {key}"),
         MenuOwner::Line(at) => format!("line {at}"),
-        MenuOwner::Item(text) => format!("item {text}"),
+        MenuOwner::Item(text, Some(id)) => id.hidden_key(text),
+        MenuOwner::Item(text, None) => format!("item {text}"),
     }
 }
 
@@ -800,7 +823,7 @@ fn drop_row(s: &mut Settings, kind: MenuKind, dragged: &DraggedRow, (level, at):
 /// programs' items, whose order and lines are theirs.
 fn line_fits(above: &MenuOwner, below: &MenuOwner) -> bool {
     let line = |owner: &MenuOwner| matches!(owner, MenuOwner::Line(_));
-    !line(above) && !line(below) && !matches!(above, MenuOwner::Item(_))
+    !line(above) && !line(below) && !matches!(above, MenuOwner::Item(..))
 }
 
 /// Whether the icon row has no room for `dragged` in the menu of `kind`: it is one line in every
@@ -885,7 +908,9 @@ fn drop_hidden(s: &mut Settings, kind: MenuKind, dragged: &DraggedRow) {
 /// [`drop_hidden`], and what screen readers are told of it.
 fn hide(s: &mut Settings, kind: MenuKind, dragged: &DraggedRow) -> String {
     drop_hidden(s, kind, dragged);
-    if dragged.always_shown() {
+    if dragged.uncertain() {
+        t!("menuorder.ambiguous").into_owned()
+    } else if dragged.always_shown() {
         t!("menuorder.always_shown").into_owned()
     } else {
         t!("menuorder.hidden").into_owned()
@@ -940,7 +965,7 @@ fn add_line(s: &mut Settings, kind: MenuKind, below: Option<&MenuOwner>) -> bool
 /// as it is). `None` for an icon button or another program's item, which a line can't follow.
 fn add_line_below(s: &mut Settings, kind: MenuKind, owner: &MenuOwner) -> Option<bool> {
     let shown = menu_sample(kind, s);
-    if icon_owners(&shown).contains(owner) || matches!(owner, MenuOwner::Item(_)) {
+    if icon_owners(&shown).contains(owner) || matches!(owner, MenuOwner::Item(..)) {
         return None;
     }
     let owners = groups::owners_at(&shown, groups::level_of(&shown, owner)?);
@@ -1041,7 +1066,7 @@ fn cross_by_key(
 /// What `owner` is known by once it was put somewhere: an item of another program is pinned then.
 fn in_layout(owner: &MenuOwner) -> MenuOwner {
     match owner {
-        MenuOwner::Item(text) => MenuOwner::Pin(text.clone()),
+        MenuOwner::Item(text, _) => MenuOwner::Pin(text.clone()),
         owner => owner.clone(),
     }
 }
@@ -1140,12 +1165,24 @@ fn edit(
     let changed = now(cx) != before;
     panel.update(cx, |panel, cx| {
         if let Some(editor) = panel.menu_editor.as_mut() {
+            editor.recording = None;
             editor.undo.extend(changed.then_some(before));
             editor.target = None;
             editor.dragging = None;
             editor.over = None;
             editor.over_group = false;
             editor.held = None;
+            editor.warning = (said.as_deref() == Some(t!("menuorder.ambiguous").as_ref())).then(|| {
+                cx.spawn(async move |panel, cx| {
+                    cx.background_executor().timer(std::time::Duration::from_secs(5)).await;
+                    let _ = panel.update(cx, |panel, cx| {
+                        if let Some(editor) = &mut panel.menu_editor {
+                            editor.warning = None;
+                            cx.notify();
+                        }
+                    });
+                })
+            });
             editor.said = said;
             editor.turn = editor.turn.wrapping_add(1);
         }
@@ -1160,6 +1197,8 @@ fn undo(weak: &WeakEntity<SettingsPanel>, cx: &mut App) {
     };
     let last = panel.update(cx, |panel, cx| {
         let editor = panel.menu_editor.as_mut()?;
+        editor.recording = None;
+        editor.warning = None;
         let last = editor.undo.pop();
         let said = if last.is_some() {
             t!("menu.undo")
@@ -1241,6 +1280,25 @@ pub(super) fn draw(
     cx: &mut Context<SettingsPanel>,
 ) -> Vec<AnyElement> {
     let weak = cx.entity().downgrade();
+    if editor.access_mode {
+        let title = title_row(s, true, &weak, cx);
+        let said = editor.said.clone();
+        let page = div()
+            .id("menu-editor-access-page")
+            .key_context(PAGE_CONTEXT)
+            .track_focus(&editor.page)
+            .a11y(Role::Group, t!("menuorder.access"))
+            .a11y_announce_each(editor.turn, move || said)
+            .rounded(theme::r_8())
+            .bg(theme::card())
+            .border_1()
+            .border_color(theme::line())
+            .child(kind_bar(editor, ui, &weak))
+            .child(access::draw(editor, s, &weak, cx))
+            .on_action(move |_: &UndoMenuChange, _, cx| undo(&weak, cx))
+            .into_any_element();
+        return vec![title, page];
+    }
     editor.taken.borrow_mut().clear();
     let shown = menu_sample(editor.kind, s);
     let dragging = cx.has_active_drag();
@@ -1297,7 +1355,7 @@ pub(super) fn draw(
         window,
         cx,
     );
-    let title = title_row(s, &weak, cx);
+    let title = title_row(s, false, &weak, cx);
     let keys = (&menu_keys, &group_keys);
     let menus = menus(editor, &shown, drag, keys, &weak, (window, cx));
     let tray = hidden_tray(editor, &hidden, drag, &hidden_keys, &weak, cx);
@@ -1358,6 +1416,7 @@ fn kind_bar(editor: &Editor, ui: &Ui, weak: &WeakEntity<SettingsPanel>) -> AnyEl
             let _ = weak.update(cx, |panel, cx| {
                 if let Some(editor) = panel.menu_editor.as_mut() {
                     editor.kind = kind;
+                    editor.recording = None;
                     editor.no_line = None;
                 }
                 cx.notify();
@@ -1434,7 +1493,9 @@ fn kind_bar(editor: &Editor, ui: &Ui, weak: &WeakEntity<SettingsPanel>) -> AnyEl
                 } else {
                     theme::text_muted()
                 })
-                .child(if refused {
+                .child(if editor.access_mode {
+                    t!("menuorder.access_hint").into_owned()
+                } else if refused {
                     t!("menuorder.no_line").into_owned()
                 } else {
                     t!("menuorder.shared").into_owned()
@@ -1446,8 +1507,10 @@ fn kind_bar(editor: &Editor, ui: &Ui, weak: &WeakEntity<SettingsPanel>) -> AnyEl
                 .ml_auto()
                 .flex()
                 .gap(theme::s_4())
-                .child(groups::add_button(weak).track_focus(&editor.add[0]))
-                .child(add),
+                .when(!editor.access_mode, |d| {
+                    d.child(groups::add_button(weak).track_focus(&editor.add[0])).child(add)
+                })
+                .child(access::toggle(editor, weak).track_focus(&editor.add[2])),
         )
         .into_any_element()
 }
@@ -1456,22 +1519,38 @@ fn kind_bar(editor: &Editor, ui: &Ui, weak: &WeakEntity<SettingsPanel>) -> AnyEl
 /// the other settings pages have theirs.
 fn title_row(
     s: &Settings,
+    access_mode: bool,
     weak: &WeakEntity<SettingsPanel>,
     cx: &mut Context<SettingsPanel>,
 ) -> AnyElement {
-    let changed = !(s.menu_layout.is_empty() && s.menu_hidden.is_empty());
+    let changed = if access_mode {
+        !s.menu_access_keys.is_empty()
+    } else {
+        !(s.menu_layout.is_empty() && s.menu_hidden.is_empty())
+    };
+    let label = if access_mode { t!("menuorder.access_reset") } else { t!("menupref.reset") };
     let reset = {
         let weak = weak.clone();
-        Button::new("menu-editor-reset", t!("menupref.reset").into_owned())
+        Button::new("menu-editor-reset", label.into_owned())
             .variant(ButtonVariant::Quiet)
             .icon(Icon::Restore)
             .key_stop()
             .disabled(!changed)
-            .on_click(move |_: &ClickEvent, _, cx: &mut App| {
+            .on_click(move |_: &ClickEvent, window, cx: &mut App| {
                 edit(&weak, cx, |s, _| {
-                    s.menu_layout.clear();
-                    s.menu_hidden.clear();
+                    if access_mode {
+                        s.menu_access_keys.clear();
+                    } else {
+                        s.menu_layout.clear();
+                        s.menu_hidden.clear();
+                        s.menu_access_keys.retain(|id, _| !menu_layout::is_submenu_key(id));
+                    }
                     None
+                });
+                let _ = weak.update(cx, |panel, cx| {
+                    if let Some(editor) = &panel.menu_editor {
+                        window.focus(&editor.page, cx);
+                    }
                 });
             })
     };
@@ -1925,7 +2004,7 @@ fn group_keys(
             })
             .on_action(move |_: &PressRow, window, cx| groups::enter(&press, key, window, cx))
         }
-        MenuOwner::Pin(_) | MenuOwner::Item(_) => {
+        MenuOwner::Pin(_) | MenuOwner::Item(..) => {
             let (weak, owner) = (weak.clone(), owner.clone());
             el.on_action(move |_: &PressRow, window, cx| {
                 groups::toggle_pin(&weak, &owner, window, cx);
@@ -1970,7 +2049,7 @@ fn row_pin(
 ) -> Option<AnyElement> {
     let on = match owner {
         MenuOwner::Pin(_) => true,
-        MenuOwner::Item(_) => false,
+        MenuOwner::Item(..) => false,
         MenuOwner::Entry(_) | MenuOwner::Line(_) => return None,
     };
     let id = format!("menu-editor-pin {}", owner_key(owner));
@@ -2574,6 +2653,24 @@ fn hidden_tray(
             )
         })
         .when(count == 0, |d| d.child(empty))
+        .when(editor.warning.is_some(), |d| {
+            d.relative().child(
+                div()
+                    .debug_selector(|| "menu-editor-ambiguous".to_owned())
+                    .absolute()
+                    .top(theme::s_32())
+                    .left(theme::s_4())
+                    .right(theme::s_4())
+                    .p(theme::s_12())
+                    .rounded(theme::r_8())
+                    .bg(theme::card())
+                    .border_1()
+                    .border_color(theme::signal_line())
+                    .shadow(theme::elev_menu())
+                    .map(theme::type_detail)
+                    .child(t!("menuorder.ambiguous").into_owned()),
+            )
+        })
         // A place a drag is over (`theme::signal_wash`), when it takes what is dragged.
         .drag_over::<DraggedRow>(|style, row, _, _| {
             if row.hideable() {
@@ -2633,6 +2730,17 @@ fn tray_heading(count: usize) -> gpui::Div {
 /// Arke's entries, or another program's item by the last part of its name, with the icon it last
 /// had. `None` for one this version doesn't know.
 fn hidden_row(s: &Settings, key: &str) -> Option<DraggedRow> {
+    if let Some((name, identity)) = crate::menu_rows::MoreId::parse(key) {
+        return Some(DraggedRow {
+            label: name.to_owned().into(),
+            glyph: None,
+            image: crate::menu_rows::icon(name).map(|icon| icon.shown()),
+            submenu: identity == crate::menu_rows::MoreId::SendTo,
+            owner: MenuOwner::Item(name.to_owned(), Some(identity)),
+            hidden: true,
+            in_more: false,
+        });
+    }
     if let Some(name) = menu_layout::item_of(key) {
         let label = name.rsplit(" › ").next().unwrap_or(name).trim().to_owned();
         let pinned = s.menu_pinned.iter().any(|k| k == name);
@@ -2646,7 +2754,7 @@ fn hidden_row(s: &Settings, key: &str) -> Option<DraggedRow> {
             owner: if pinned {
                 MenuOwner::Pin(name)
             } else {
-                MenuOwner::Item(name)
+                MenuOwner::Item(name, None)
             },
             hidden: true,
             in_more: false,
@@ -3268,6 +3376,7 @@ mod tests {
                 enabled: true,
                 access: None,
                 icon: None,
+                identity: None,
                 apart: false,
             })
         };
@@ -3284,7 +3393,7 @@ mod tests {
         };
         let before = labels(file, &s);
         assert!(before.contains(&"Print".to_owned()), "{before:?}");
-        let print = dragged(MenuOwner::Item("Print".into()));
+        let print = dragged(MenuOwner::Item("Print".into(), None));
         drop_hidden(&mut s, file, &print);
         assert_eq!(s.menu_hidden, ["item:Print"]);
         assert_eq!(labels(file, &s), without(&before, "Print"));
@@ -3297,7 +3406,7 @@ mod tests {
         assert_eq!(labels(file, &s), before);
         assert!(s.menu_hidden.is_empty() && s.menu_pinned.is_empty());
 
-        drop_row(&mut s, file, &dragged(MenuOwner::Item("Sign".into())), 0);
+        drop_row(&mut s, file, &dragged(MenuOwner::Item("Sign".into(), None)), 0);
         let pinned = labels(file, &s);
         assert_eq!(pinned[0], "Sign");
         let sign = MenuOwner::Pin("Sign".into());
@@ -3337,7 +3446,7 @@ mod tests {
             submenu: true,
             ..with_icon("copy_path")
         };
-        let item = MenuOwner::Item("Print".into());
+        let item = MenuOwner::Item("Print".into(), None);
         for row in [
             with_icon("new"),
             with_icon("open_with"),

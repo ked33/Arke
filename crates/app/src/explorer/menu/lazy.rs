@@ -135,7 +135,7 @@ impl ContextMenu {
         let mut found: Vec<&mut LazySubmenu> = Vec::new();
         let whole = self.shell_session;
         if let Some(children) = shell_rows_mut(
-            self.expanded,
+            self.separate_source(),
             self.shell_slot,
             &mut self.entries,
             &mut self.source,
@@ -318,7 +318,7 @@ impl Explorer {
         // (#88): that one isn't asked again.
         mark_asked(&mut menu.entries, whole, session, index);
         // Expanded, the rows in the menu are copies of these.
-        if menu.expanded {
+        if menu.separate_source() {
             mark_asked(&mut menu.source, whole, session, index);
         }
         for (_, entries) in &mut menu.parts {
@@ -441,6 +441,14 @@ impl Explorer {
                     });
                 open_path = vec![at.unwrap_or(usize::MAX)];
                 open_path.extend(&path[1..]);
+            } else if menu.more.active() {
+                let visible = match menu.entries.get(slot) {
+                    Some(MenuEntry::Submenu { children, .. }) => {
+                        find(children, whole, filled.session, filled.index)
+                    }
+                    _ => None,
+                };
+                open_path.extend(visible.unwrap_or_else(|| vec![usize::MAX]));
             } else {
                 open_path.extend(&path);
             }
@@ -477,7 +485,7 @@ impl Explorer {
                 let stays = path.len() == 1 && menu.drop_item(path[0]);
                 if stays {
                     cx.notify();
-                } else if menu.expanded {
+                } else if menu.separate_source() {
                     // The rows in the menu follow it (`refresh_inline`).
                     if let Some(source) = menu.shell_children_mut() {
                         remove_at(source, &path);
