@@ -21,7 +21,7 @@ pub(super) struct Owner {
     pub(super) view: EntityId,
     path: Option<PathBuf>,
     /// The tab was opened just for this page, so closing the page closes the tab too.
-    own_tab: bool,
+    pub(super) own_tab: bool,
     /// For an own tab: the tab it was opened from, shown again when the page closes (like a
     /// browser), instead of whichever tab happens to be next to it.
     opener: Option<EntityId>,
@@ -508,12 +508,23 @@ impl Workspace {
     ) {
         if activate {
             match kind {
-                PageKind::Home => self.open_home_fresh(true, true, window, cx),
+                PageKind::Home => self.open_home_tab(window, cx),
                 PageKind::Settings => self.open_settings(&super::OpenSettings, window, cx),
                 PageKind::Recycle => self.open_recycle(true, window, cx),
                 PageKind::WhatsNew | PageKind::Welcome => {}
             }
             return;
+        }
+        if matches!(kind, PageKind::Home) && Self::one_tab_per_folder(cx) {
+            if !super::home_on(cx) {
+                let folder = crate::app_windows::home_folder();
+                self.open_folder_tab(folder, self.end_of_tabs(), false, window, cx);
+                return;
+            }
+            if let Some((tab, _)) = self.home_on_side(self.right_in_use(), cx) {
+                self.flash_tab(tab, cx);
+                return;
+            }
         }
         let existing = match kind {
             PageKind::Settings => self.pages.settings.as_ref().map(|p| &p.owner),
@@ -550,6 +561,13 @@ impl Workspace {
     ) -> bool {
         if !modifiers.control {
             return false;
+        }
+        if matches!(kind, PageKind::Home)
+            && Self::one_tab_per_folder(cx)
+            && let Some((tab, pane)) = self.home_on_side(self.right_in_use(), cx)
+        {
+            self.activate_pane(tab, pane, window, cx);
+            return true;
         }
         self.open_page_in_background(kind, modifiers.shift, window, cx);
         true

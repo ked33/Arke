@@ -1112,7 +1112,7 @@ pub(crate) struct Settings {
     pub(crate) edit_layout_swap: EditLayoutSwap,
     pub(crate) hide_arke_logo: bool,
     pub(crate) arke_logo_place: LogoPlace,
-    /// Opening a folder in a new tab switches to a tab already showing it instead.
+    /// Reuse a tab already showing the destination folder or Home on this side.
     pub(crate) one_tab_per_folder: bool,
     /// A double click on a tab closes it, but for a pinned one (#471).
     pub(crate) double_click_closes_tab: bool,

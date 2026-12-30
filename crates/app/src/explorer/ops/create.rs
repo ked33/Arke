@@ -126,14 +126,14 @@ impl Explorer {
         } else if dir == shown {
             self.create_new(kind, None, cx);
             return;
-        } else if self.keeps_folder() {
-            // A pinned tab keeps its folder: the item is made in a tab on `dir` instead.
+        } else if self.keeps_folder() || self.reuse_tabs(cx) {
+            // The pane that ends up showing the folder must also own the pending creation.
             let dir = arke_core::site::canonical(dir.to_path_buf());
-            cx.emit(crate::explorer::ExplorerEvent::LockedNewItem { dir, kind });
+            cx.emit(crate::explorer::ExplorerEvent::NewItemIn { dir, kind });
             return;
         } else {
             let dir = arke_core::site::canonical(dir.to_path_buf());
-            self.navigate(dir.clone(), arke_core::NavKind::New, cx);
+            self.navigate_in_place(dir.clone(), cx);
             self.awaited.create = Some(PendingCreate {
                 kind,
                 dir,
@@ -143,8 +143,7 @@ impl Explorer {
         self.poll_pending_create(cx);
     }
 
-    /// Makes a new item in `dir` once this pane shows it listed (a pinned tab asked a tab on
-    /// `dir` to make it, see [`crate::explorer::ExplorerEvent::LockedNewItem`]).
+    /// Makes a new item in `dir` once the chosen pane shows it listed.
     pub(crate) fn create_on_arrival(
         &mut self,
         kind: NewItem,

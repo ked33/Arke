@@ -408,6 +408,7 @@ pub(crate) enum HomeEvent {
     /// Open the folder in a new tab (middle click or Ctrl+click), in the background unless
     /// `activate` (Ctrl+Shift+click); Home stays then.
     OpenInNewTab { path: PathBuf, activate: bool },
+    CtrlOpen(PathBuf),
     /// Go to the file's folder and select it
     Reveal(PathBuf),
     /// Open the Recycle Bin page (listed here only while it is unpinned from the sidebar).
@@ -1306,9 +1307,12 @@ impl HomePage {
         el.on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
             // Ctrl: a new tab, in front with Shift too, as a link in a browser (#291).
             match &ctrl_tab {
+                Some(path) if e.modifiers().control && !e.modifiers().shift => {
+                    cx.emit(HomeEvent::CtrlOpen(path.clone()));
+                }
                 Some(path) if e.modifiers().control => cx.emit(HomeEvent::OpenInNewTab {
                     path: path.clone(),
-                    activate: e.modifiers().shift,
+                    activate: true,
                 }),
                 _ if recent_click_opens(crate::prefs::single_click(), e.click_count()) => {
                     cx.emit(event.clone());

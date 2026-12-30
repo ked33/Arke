@@ -938,7 +938,7 @@ fn the_plus_follows_the_new_tab_setting(cx: &mut TestAppContext) {
         s.new_tab = crate::settings::NewTabAction::Home;
     });
     let nav = NavPlace::SidebarTop;
-    for (n, (layout, strip, plus)) in [
+    for (layout, strip, plus) in [
         (TabLayout::Vertical, TabStripPlace::OwnRow, "new-tab"),
         (
             TabLayout::Horizontal,
@@ -950,16 +950,16 @@ fn the_plus_follows_the_new_tab_setting(cx: &mut TestAppContext) {
             TabStripPlace::TitleBar,
             "strip-new-tab",
         ),
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    ] {
         place(cx, layout, strip, nav);
+        ws.update_in(cx, |ws, window, cx| ws.activate(0, window, cx));
+        settle(cx);
         let at = bounds(cx, plus).center();
         click(cx, at);
         ws.update(cx, |ws, _| {
             assert!(ws.palette.open.is_none(), "{layout:?} {strip:?}: no box");
-            assert_eq!(ws.tab_views().count(), n + 2, "{layout:?} {strip:?}");
+            assert_eq!(ws.tab_views().count(), 2, "{layout:?} {strip:?}");
+            assert_eq!(ws.active, 1);
         });
         assert_eq!(shown_page(cx), Some(t!("home.title").into_owned()));
     }

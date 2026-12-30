@@ -474,7 +474,7 @@ fn home_that_is_off_opens_nowhere(cx: &mut TestAppContext) {
     let tabs = tab_names(cx).len();
     cx.dispatch_action(crate::workspace::OpenPalette);
     refresh(cx);
-    assert_eq!(tab_names(cx).len(), tabs + 1);
+    assert_eq!(tab_names(cx).len(), tabs, "the user folder is already open");
     assert_eq!(folder(cx), Some(user));
 
     // Up from a drive's root stays there.

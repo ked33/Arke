@@ -147,7 +147,7 @@ impl Explorer {
                 cx.notify();
             }
             AppEvent::OpenFolder(path) => self.navigate(path, NavKind::New, cx),
-            AppEvent::EnterArchives { folders, how } => Self::enter_archives(folders, how, cx),
+            AppEvent::EnterArchives { folders, how } => Self::enter_folders(folders, how, cx),
             AppEvent::ArchiveFacts {
                 dir,
                 folder,
@@ -736,7 +736,7 @@ impl Explorer {
         }
         self.error = None;
         self.error_action = None;
-        self.navigate(to, NavKind::New, cx);
+        self.navigate_in_place(to, cx);
     }
 
     /// A drive that failed to open may be a BitLocker drive that is locked (#623): asked in the

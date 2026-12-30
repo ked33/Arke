@@ -886,6 +886,7 @@ impl Workspace {
             .map(|pane| Arc::clone(&pane.view.read(cx).places));
         let view = cx.new(|cx| {
             let mut explorer = Explorer::new(services, path, bench, started_at, window, cx);
+            explorer.in_workspace = true;
             if let Some(known) = known {
                 explorer.set_places(known);
             }

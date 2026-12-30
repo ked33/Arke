@@ -3315,12 +3315,14 @@ fn a_pinned_tab_opens_other_folders_in_a_new_tab(cx: &mut TestAppContext) {
         );
     });
 
-    // Unpinned, the tab browses again.
+    // Unpinned, navigating to the open subfolder closes only the source.
     ws.update(cx, |ws, cx| ws.toggle_pin(0, cx));
     cx.run_until_parked();
+    ws.update_in(cx, |ws, window, cx| ws.activate(0, window, cx));
     pinned.update(cx, |e, cx| e.navigate(p(r"C:\p\sub"), NavKind::New, cx));
-    wait_until(cx, &pinned, "sub in place", loaded(r"C:\p\sub"));
-    assert_eq!(tab_count(&ws, cx), 3);
+    cx.run_until_parked();
+    assert_eq!(tab_count(&ws, cx), 2);
+    assert!(ws.update(cx, |ws, _| ws.active_view() == &sub));
 }
 
 /// A favorite's menu opens its folder in a window of its own or in a split pane (#940, #1024).
@@ -3446,10 +3448,42 @@ fn opening_a_folder_already_in_a_tab_switches_to_it(cx: &mut TestAppContext) {
     assert_eq!(tab_count(&ws, cx), 4);
 }
 
+/// Back, sidebar navigation and reopening a folder all reuse its existing pane.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn existing_folder_wins_on_back_reopen_and_sidebar_navigation(cx: &mut TestAppContext) {
+    let (ws, cx) = setup_workspace(cx, four_folders(), r"C:\a");
+    change(cx, |s| s.nav_scope = crate::settings::NavScope::WithinTab);
+    let first = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &first, "a", loaded(r"C:\a"));
+    go(&first, cx, r"C:\b");
+    open_tabs(&ws, cx, &[r"C:\a"]);
+    let destination = ws.update(cx, |ws, _| ws.active_view().clone());
+    ws.update_in(cx, |ws, window, cx| ws.activate(0, window, cx));
+    cx.simulate_keystrokes("alt-left");
+    cx.run_until_parked();
+    assert_eq!(tab_count(&ws, cx), 1);
+    assert!(ws.update(cx, |ws, _| ws.active_view() == &destination));
+
+    // The source was b. Open it again before undoing its close.
+    open_tabs(&ws, cx, &[r"C:\b"]);
+    let second = ws.update(cx, |ws, _| ws.active_view().clone());
+    ws.update_in(cx, |ws, window, cx| ws.activate(0, window, cx));
+    cx.simulate_keystrokes("ctrl-shift-t");
+    cx.run_until_parked();
+    assert_eq!(tab_count(&ws, cx), 2);
+    assert!(ws.update(cx, |ws, _| ws.active_view() == &second));
+
+    favorite_tiles(cx, &[r"C:\A\"]);
+    click_tile(cx, "A", gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(tab_count(&ws, cx), 1);
+    assert!(ws.update(cx, |ws, _| ws.active_view() == &destination));
+}
+
 /// #2246: Home shown in place over a folder's tab (not a tab of its own) opening a folder that
 /// another tab shows switches to that tab and Home gives way, instead of a second tab on it; and
-/// the Go to folder box takes a typed path through the same check, even the current folder's. Only
-/// the box's first row ("new tab here") asks for a second tab on the folder.
+/// the Go to folder box takes a typed path through the same check, even the current folder's.
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn one_tab_per_folder_holds_from_home_and_the_go_to_box(cx: &mut TestAppContext) {
@@ -3466,6 +3500,9 @@ fn one_tab_per_folder_holds_from_home_and_the_go_to_box(cx: &mut TestAppContext)
     open_home(cx, false);
     cx.run_until_parked();
     assert_eq!(shown_page(cx), Some(t!("home.title").into_owned()));
+    assert!(ws.update(cx, |ws, cx| {
+        ws.tab_showing(&p(r"C:\a"), false, cx).is_none()
+    }));
     open_from_home(cx, &p(r"C:\b"));
     cx.run_until_parked();
     assert_eq!((tab_count(&ws, cx), active(&ws, cx)), (2, 1));
@@ -3482,10 +3519,14 @@ fn one_tab_per_folder_holds_from_home_and_the_go_to_box(cx: &mut TestAppContext)
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     assert_eq!((tab_count(&ws, cx), active(&ws, cx)), (2, 0));
-    // Its first row, with nothing typed, is "new tab here".
+    // Its first row, with nothing typed, is "new tab here". It uses Home.
     cx.simulate_keystrokes("ctrl-t");
     cx.run_until_parked();
     cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(tab_count(&ws, cx), 3);
+    assert_eq!(shown_page(cx), Some(t!("home.title").into_owned()));
+    cx.dispatch_action(NewTab);
     cx.run_until_parked();
     assert_eq!(tab_count(&ws, cx), 3);
 }
@@ -3574,8 +3615,11 @@ fn ctrl_t_does_what_settings_say(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(tab_count(&ws, cx), 1);
 
-    // A new tab on the current folder, straight away.
-    change(cx, |s| s.new_tab = NewTabAction::CurrentFolder);
+    // Explicitly allow copies of the current folder.
+    change(cx, |s| {
+        s.one_tab_per_folder = false;
+        s.new_tab = NewTabAction::CurrentFolder;
+    });
     cx.simulate_keystrokes("ctrl-t");
     cx.run_until_parked();
     ws.update(cx, |ws, cx| {
@@ -3963,14 +4007,52 @@ fn menus_close_on_keys_and_when_the_tabs_change(cx: &mut TestAppContext) {
     assert_eq!(tab_count(&ws, cx), 1);
 }
 
-/// Ctrl+T set to Home opens a Home tab every time, also when Home is already open.
+/// Both new-tab commands reuse Home. A chosen folder opens once, too.
+#[gpui::test]
+fn new_tab_reuses_home_and_the_chosen_folder(cx: &mut TestAppContext) {
+    use crate::settings::NewTabAction;
+    let (ws, cx) = setup_workspace(cx, folders(&[r"C:\a", r"C:\b"]), r"C:\a");
+    let first = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &first, "a", loaded(r"C:\a"));
+    let home = t!("home.title").into_owned();
+    for action in [NewTabAction::CurrentFolder, NewTabAction::Home] {
+        change(cx, |s| s.new_tab = action);
+        ws.update_in(cx, |ws, window, cx| ws.activate(0, window, cx));
+        for _ in 0..2 {
+            cx.simulate_keystrokes("ctrl-t");
+            cx.run_until_parked();
+            assert_eq!((tab_count(&ws, cx), active(&ws, cx)), (2, 1));
+            assert_eq!(shown_page(cx), Some(home.clone()));
+        }
+    }
+    change(cx, |s| {
+        s.new_tab = NewTabAction::Folder;
+        s.new_tab_folder = Some(p(r"C:\b"));
+    });
+    for _ in 0..2 {
+        ws.update_in(cx, |ws, window, cx| ws.activate(0, window, cx));
+        cx.simulate_keystrokes("ctrl-t");
+        cx.run_until_parked();
+        assert_eq!((tab_count(&ws, cx), active(&ws, cx)), (3, 2));
+        assert_eq!(shown_page(cx), None);
+        assert_eq!(
+            ws.update(cx, |ws, cx| tab_paths(ws, cx)[2].clone()),
+            Some(p(r"C:\b"))
+        );
+    }
+}
+
+/// With reuse disabled, Ctrl+T set to Home opens a Home tab every time.
 #[gpui::test]
 fn ctrl_t_opens_home_again_and_again(cx: &mut TestAppContext) {
     use crate::settings::NewTabAction;
     let (ws, cx) = setup_workspace(cx, folders(&[r"C:\a"]), r"C:\a");
     let first = ws.update(cx, |ws, _| ws.active_view().clone());
     wait_until(cx, &first, "load", loaded(r"C:\a"));
-    change(cx, |s| s.new_tab = NewTabAction::Home);
+    change(cx, |s| {
+        s.one_tab_per_folder = false;
+        s.new_tab = NewTabAction::Home;
+    });
     let home = t!("home.title").into_owned();
     for (tabs, active_tab) in [(2, 1), (3, 2)] {
         cx.simulate_keystrokes("ctrl-t");
@@ -4219,9 +4301,13 @@ fn a_pinned_split_tab_keeps_both_sides(cx: &mut TestAppContext) {
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn the_side_a_pinned_tab_is_split_into_goes_anywhere(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
-    fs.insert_dir(r"C:\home", vec![dir("videos"), dir("downloads")]);
+    fs.insert_dir(
+        r"C:\home",
+        vec![dir("videos"), dir("downloads"), dir("docs")],
+    );
     fs.insert_many(r"C:\home\videos", 1);
     fs.insert_many(r"C:\home\downloads", 1);
+    fs.insert_many(r"C:\home\docs", 1);
     let (ws, cx) = setup_workspace(cx, fs, r"C:\home\videos");
     let left = ws.update(cx, |ws, _| ws.active_view().clone());
     wait_until(cx, &left, "videos", loaded(r"C:\home\videos"));
@@ -4243,7 +4329,15 @@ fn the_side_a_pinned_tab_is_split_into_goes_anywhere(cx: &mut TestAppContext) {
     right.update(cx, |e, cx| {
         e.navigate(p(r"C:\home\downloads"), NavKind::New, cx);
     });
-    wait_until(cx, &right, "in place", loaded(r"C:\home\downloads"));
+    cx.run_until_parked();
+    assert_eq!((tab_count(&ws, cx), active(&ws, cx)), (2, 1));
+    assert_eq!(
+        at(&right, cx),
+        Some(p(r"C:\home")),
+        "the split stays intact"
+    );
+    ws.update_in(cx, |ws, window, cx| ws.activate(0, window, cx));
+    go(&right, cx, r"C:\home\docs");
     assert!(right.update(cx, |e, _| e.can_go(true)), "and back");
     // The sidebar opens in this side too.
     favorite_tiles(cx, &[r"C:\home"]);
@@ -4626,7 +4720,10 @@ fn a_new_home_tab_leaves_the_home_tab_it_came_from(cx: &mut TestAppContext) {
     let (ws, cx) = setup_workspace(cx, folders(&[r"C:\a"]), r"C:\a");
     let first = ws.update(cx, |ws, _| ws.active_view().clone());
     wait_until(cx, &first, "load", loaded(r"C:\a"));
-    change(cx, |s| s.new_tab = NewTabAction::Home);
+    change(cx, |s| {
+        s.one_tab_per_folder = false;
+        s.new_tab = NewTabAction::Home;
+    });
     let home = t!("home.title").into_owned();
     start_on_home(&ws, cx);
     cx.run_until_parked();
@@ -4661,7 +4758,10 @@ fn the_sidebar_home_row_closes_no_home_tab(cx: &mut TestAppContext) {
     let (ws, cx) = setup_workspace(cx, folders(&[r"C:\a"]), r"C:\a");
     let first = ws.update(cx, |ws, _| ws.active_view().clone());
     wait_until(cx, &first, "load", loaded(r"C:\a"));
-    change(cx, |s| s.new_tab = NewTabAction::Home);
+    change(cx, |s| {
+        s.one_tab_per_folder = false;
+        s.new_tab = NewTabAction::Home;
+    });
     let home = t!("home.title").into_owned();
     start_on_home(&ws, cx);
     cx.run_until_parked();
@@ -4716,7 +4816,10 @@ fn back_on_one_home_tab_does_not_touch_the_other(cx: &mut TestAppContext) {
     let first = ws.update(cx, |ws, _| ws.active_view().clone());
     wait_until(cx, &first, "a", loaded(r"C:\a"));
     go(&first, cx, r"C:\b");
-    change(cx, |s| s.new_tab = NewTabAction::Home);
+    change(cx, |s| {
+        s.one_tab_per_folder = false;
+        s.new_tab = NewTabAction::Home;
+    });
     let home = t!("home.title").into_owned();
     // Home over b: its history has Home after b. A second tab starts on Home.
     open_home(cx, false);
@@ -5007,13 +5110,17 @@ fn ctrl_click_opens_pages_in_background_tabs(cx: &mut TestAppContext) {
     click_drawn_with(cx, "open-settings", Modifiers::control());
     assert_eq!(active(&ws, cx), 0);
     assert_eq!(tab_names(cx).len(), 4, "Settings isn't opened twice");
+    click_drawn_with(cx, "open-home", Modifiers::control());
+    assert_eq!(active(&ws, cx), 1, "Ctrl+click reuses Home in front");
+    ws.update_in(cx, |ws, window, cx| ws.activate(0, window, cx));
+    cx.run_until_parked();
     click_drawn_with(cx, "open-home", Modifiers::control_shift());
     assert_eq!(
         active(&ws, cx),
-        4,
-        "Ctrl+Shift+click switches to the new Home tab"
+        1,
+        "Ctrl+Shift+click switches to the existing Home tab"
     );
-    assert_eq!(tab_names(cx).len(), 5);
+    assert_eq!(tab_names(cx).len(), 4);
 }
 
 /// Where a split pane's columns leave Name less than its minimum, Type goes behind the others, past
@@ -5411,6 +5518,7 @@ fn new_tabs_go_to_the_end_and_tabs_from_content_follow_their_opener(cx: &mut Tes
     show(&ws, cx, 1);
     cx.dispatch_action(NewTab);
     cx.run_until_parked();
+    assert_eq!(shown_page(cx), Some(t!("home.title").into_owned()));
     assert_eq!(
         paths(&ws, cx),
         [r"C:\a", r"C:\b", r"C:\c", r"C:\b"],
@@ -5555,9 +5663,9 @@ fn a_tab_shows_its_folders_custom_icon(cx: &mut TestAppContext) {
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_reopened_tab_has_its_history_again(cx: &mut TestAppContext) {
-    let (ws, cx) = setup_workspace(cx, four_folders(), r"C:\a");
+    let (ws, cx) = setup_workspace(cx, four_folders(), r"C:\d");
     let first = ws.update(cx, |ws, _| ws.active_view().clone());
-    wait_until(cx, &first, "a", loaded(r"C:\a"));
+    wait_until(cx, &first, "d", loaded(r"C:\d"));
     let go = |cx: &mut VisualTestContext, view: &Entity<Explorer>, path: &str| {
         view.update(cx, |e, cx| e.navigate(p(path), NavKind::New, cx));
         wait_until(cx, view, path, loaded(path));

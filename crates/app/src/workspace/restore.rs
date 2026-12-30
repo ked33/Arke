@@ -7,7 +7,6 @@
 use std::path::Path;
 use std::time::Instant;
 
-use arke_core::NavKind;
 use gpui::{App, Context, Entity, Window};
 
 use super::{Startup, Tab, Workspace, saved};
@@ -326,7 +325,7 @@ impl Workspace {
                     .start_path(start, store.last_session_folder.as_ref());
                 if let Some(folder) = folder {
                     self.active_view()
-                        .update(cx, |v, cx| v.navigate(folder, NavKind::New, cx));
+                        .update(cx, |v, cx| v.navigate_in_place(folder, cx));
                 }
             }
             crate::settings::StartLocation::LastSession => {
@@ -344,7 +343,7 @@ impl Workspace {
                     return false;
                 };
                 self.active_view()
-                    .update(cx, |v, cx| v.navigate(first, NavKind::New, cx));
+                    .update(cx, |v, cx| v.navigate_in_place(first, cx));
                 self.restore_session(&others[took].session, window, cx);
                 if others.len() > 1 {
                     let services = self.services.clone();

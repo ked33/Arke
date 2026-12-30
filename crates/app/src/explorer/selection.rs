@@ -1003,10 +1003,15 @@ impl Explorer {
                 self.open_index(ix, cx);
             }
         }
-        // Ctrl+double-click on a folder: a new tab, in the background; with Shift too, in front, as
-        // Ctrl+click on a link in a browser (#291). Ctrl+click alone selects, as in File Explorer.
+        // Ctrl+double-click switches to a matching tab. A new one opens in the
+        // background unless Shift is held. Ctrl+click alone still selects.
         if is_double_click(event.click_count) && m.control {
-            self.open_row_in_tab(ix, m.shift, cx);
+            let how = if m.shift {
+                EnterIn::Tab { activate: true }
+            } else {
+                EnterIn::CtrlOpen
+            };
+            self.open_row_in_tab(ix, how, cx);
         }
         if let Some(base) = marquee_base {
             self.start_marquee(event.position, base, m.control, Some(ix));
@@ -1137,15 +1142,15 @@ impl Explorer {
 
     /// Middle click on a folder: a new tab in the background, in front with Ctrl (#591).
     pub(super) fn on_row_middle_down(&mut self, ix: usize, activate: bool, cx: &mut Context<Self>) {
-        self.open_row_in_tab(ix, activate, cx);
+        self.open_row_in_tab(ix, EnterIn::Tab { activate }, cx);
     }
 
     /// Opens item `ix` in a new tab when it is a folder, an archive Arke goes into or a shortcut
     /// to a folder (#875).
-    fn open_row_in_tab(&self, ix: usize, activate: bool, cx: &mut Context<Self>) {
+    fn open_row_in_tab(&self, ix: usize, how: EnterIn, cx: &mut Context<Self>) {
         match self.path_at(ix) {
-            Some((path, true)) => cx.emit(ExplorerEvent::OpenInNewTab { path, activate }),
-            Some((path, false)) => self.open_archives_in(&[path], EnterIn::Tab { activate }),
+            Some((path, true)) => Self::enter_folders(vec![path], how, cx),
+            Some((path, false)) => self.open_archives_in(&[path], how),
             None => {}
         }
     }

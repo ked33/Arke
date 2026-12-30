@@ -28,6 +28,8 @@ use crate::shell::Shell;
 pub(crate) enum EnterIn {
     /// A new tab, in front or behind this one.
     Tab { activate: bool },
+    /// Ctrl+double-click on an archive or a shortcut to a folder.
+    CtrlOpen,
     /// The other side of the split.
     Split,
 }
@@ -123,11 +125,16 @@ impl Explorer {
         });
     }
 
-    /// Opens `folders`, the tops of archives, in tabs or the other pane: as many tabs at once as
-    /// "Open in new tab" opens for folders.
-    pub(super) fn enter_archives(mut folders: Vec<PathBuf>, how: EnterIn, cx: &mut Context<Self>) {
+    /// Opens folders, including resolved archive roots and folder shortcuts, in tabs
+    /// or the other pane.
+    pub(super) fn enter_folders(mut folders: Vec<PathBuf>, how: EnterIn, cx: &mut Context<Self>) {
         folders.truncate(MAX_LOCATION_TABS);
         match how {
+            EnterIn::CtrlOpen => {
+                if let Some(path) = folders.into_iter().next() {
+                    cx.emit(ExplorerEvent::CtrlOpen(path));
+                }
+            }
             EnterIn::Tab { activate } if folders.len() == 1 => {
                 for path in folders {
                     cx.emit(ExplorerEvent::OpenInNewTab { path, activate });
@@ -153,7 +160,7 @@ impl Explorer {
         let mut folders: Vec<PathBuf> =
             archives.iter().filter_map(|path| as_folder(path)).collect();
         if folders.len() > 1 {
-            Self::enter_archives(folders, EnterIn::Tab { activate: true }, cx);
+            Self::enter_folders(folders, EnterIn::Tab { activate: true }, cx);
         } else if let Some(folder) = folders.pop() {
             self.navigate(folder, NavKind::New, cx);
         }
@@ -207,6 +214,6 @@ impl Explorer {
         } else {
             kind
         };
-        self.go_to(place, kind, select, cx);
+        self.browse_folder(place, kind, select, cx);
     }
 }
