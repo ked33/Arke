@@ -26,6 +26,14 @@ use crate::shell::OpProgress;
 use crate::theme;
 use crate::workspace::TooltipBelowExt as _;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OpButton {
+    Sidebar,
+    Title,
+    /// An explicit open from a toast still has a panel and a click-away layer.
+    Hidden,
+}
+
 /// As wide as the toasts, so a running job's status line fits beside its Cancel button.
 fn panel_w() -> gpui::Pixels {
     crate::theme::width_for_text(360.)
@@ -198,11 +206,11 @@ impl Explorer {
     /// The compact sidebar button shows speed in its tooltip. An empty list takes no space.
     pub(crate) fn render_op_center(
         &self,
-        compact: bool,
+        place: OpButton,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let button = self.op_center_and_list(compact, window, cx)?;
+        let button = self.op_center_and_list(place, window, cx)?;
         let (turn, line) = OpCenter::news(cx).unzip();
         Some(
             div()
@@ -218,13 +226,32 @@ impl Explorer {
 
     fn op_center_and_list(
         &self,
-        compact: bool,
+        place: OpButton,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let jobs = OpCenter::jobs(cx);
+        let visible = place != OpButton::Hidden;
+        let sidebar = place == OpButton::Sidebar;
         if jobs.is_empty() {
-            return None;
+            // Show the position in the editor even before the first job.
+            return (visible && crate::layout::marks::on_in(window)).then(|| {
+                button(
+                    None,
+                    None,
+                    false,
+                    t!("ops.center_title").into_owned(),
+                    None,
+                    sidebar,
+                    cx,
+                )
+                .into_any_element()
+            });
+        }
+        let open = self.ops_list.is_open();
+        if !visible && !open && self.ops_list.closing.is_none() {
+            // Keep the live region without building cards or scheduling ring animation.
+            return crate::a11y::active().then(|| div().into_any_element());
         }
         // Newest first
         let rows: Vec<Row> = jobs
@@ -265,7 +292,6 @@ impl Explorer {
             .map(|sum| sum / running.len().max(1) as f32);
         // A card asking about permission waits on the user: the button keeps a dot until then.
         let unseen = OpCenter::unseen(cx).or_else(|| OpCenter::asking_admin(cx).then_some(false));
-        let open = self.ops_list.is_open();
         let tip = if running.is_empty() {
             t!("ops.center_title").into_owned()
         } else {
@@ -278,8 +304,10 @@ impl Explorer {
             .rev()
             .filter(|job| job.running())
             .find_map(crate::op_center::Job::speed_text);
-        let ring = busy.then(|| self.header_ring(&running, overall, cx));
-        let button = button(ring, unseen, open, tip, speed, compact, cx);
+        let button = visible.then(|| {
+            let ring = busy.then(|| self.header_ring(&running, overall, cx));
+            button(ring, unseen, open, tip, speed, sidebar, cx)
+        });
         let viewport = window.viewport_size();
         // The sidebar's button is close to the left edge. Leave room for the margins when
         // the list snaps into the window, even with large text.
@@ -293,7 +321,7 @@ impl Explorer {
             .max(theme::h_ctl() * 2.);
         if !open {
             let Some(ghost) = &self.ops_list.closing else {
-                return Some(button.into_any_element());
+                return button.map(IntoElement::into_any_element);
             };
             let panel = crate::motion::leave(
                 panel(rows, width, max_h, cx),
@@ -301,7 +329,7 @@ impl Explorer {
                 0.,
                 -crate::motion::NUDGE,
             );
-            return Some(Self::op_center_with(button, None, panel));
+            return Some(Self::op_center_with(button, sidebar, None, panel));
         }
         let close = cx.listener(|this, _: &MouseDownEvent, _, cx| {
             this.close_ops(cx);
@@ -313,19 +341,24 @@ impl Explorer {
             0.,
             -crate::motion::NUDGE,
         );
-        Some(Self::op_center_with(button, Some(scrim), panel))
+        Some(Self::op_center_with(button, sidebar, Some(scrim), panel))
     }
 
-    /// The button with its list (open, or fading out) under it, right-aligned and kept inside the
-    /// window; `scrim` closes it on a click elsewhere.
+    /// Open down and to the right from the sidebar, down and to the left from the title row.
+    /// Use the same anchor while fading out and keep the panel inside the window.
     fn op_center_with(
-        button: gpui::Stateful<gpui::Div>,
+        button: Option<gpui::Stateful<gpui::Div>>,
+        sidebar: bool,
         scrim: Option<gpui::Deferred>,
         panel: AnyElement,
     ) -> AnyElement {
         let flyout = deferred(
             anchored()
-                .anchor(gpui::Anchor::TopRight)
+                .anchor(if sidebar {
+                    gpui::Anchor::TopLeft
+                } else {
+                    gpui::Anchor::TopRight
+                })
                 .snap_to_window_with_margin(theme::s_8())
                 .child(panel),
         )
@@ -333,13 +366,13 @@ impl Explorer {
         div()
             .relative()
             .flex_none()
-            .child(button)
+            .children(button)
             .children(scrim)
             .child(
                 div()
                     .absolute()
                     .top(theme::h_ctl() + theme::s_4())
-                    .right_0()
+                    .map(|d| if sidebar { d.left_0() } else { d.right_0() })
                     .child(flyout),
             )
             .into_any_element()

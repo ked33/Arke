@@ -46,6 +46,13 @@ fn change_everywhere(cx: &mut VisualTestContext) {
     change(cx, |st| {
         crate::layout::put_nav_at(st, NavPlace::PaneBar);
         st.nav_hidden = vec!["refresh".to_owned()];
+        st.hide_tab_close_button = false;
+        st.hide_new_tab_button = false;
+        st.hide_tabs_to_side_button = false;
+        st.hide_file_operations_button = true;
+        st.edit_layout_swap = crate::settings::EditLayoutSwap::FileOperations;
+        st.hide_arke_logo = true;
+        st.arke_logo_place = crate::settings::LogoPlace::TitleBarRight;
         st.pane_bar_hidden = vec!["cut".to_owned()];
         st.hidden_sections = vec![SidebarSection::Network];
     });

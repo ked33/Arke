@@ -254,6 +254,26 @@ pub(crate) enum TabStripPlace {
     TitleBar,
 }
 
+/// Which window button trades places with Edit layout. Its navigation order stays intact.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum EditLayoutSwap {
+    #[default]
+    None,
+    FileOperations,
+    TabsToSide,
+}
+
+/// Where the small Arke mark goes when shown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum LogoPlace {
+    #[default]
+    BeforeNavigation,
+    AfterNavigation,
+    TitleBarRight,
+}
+
 /// What Ctrl+T and the New tab buttons do (#90).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1080,6 +1100,12 @@ pub(crate) struct Settings {
     pub(crate) hide_tab_close_button: bool,
     /// Omit "+" from top tab strips, leaving the sidebar button and new tab command available.
     pub(crate) hide_new_tab_button: bool,
+    /// Only the direction from the top to the sidebar can be hidden.
+    pub(crate) hide_tabs_to_side_button: bool,
+    pub(crate) hide_file_operations_button: bool,
+    pub(crate) edit_layout_swap: EditLayoutSwap,
+    pub(crate) hide_arke_logo: bool,
+    pub(crate) arke_logo_place: LogoPlace,
     /// Opening a folder in a new tab switches to a tab already showing it instead.
     pub(crate) one_tab_per_folder: bool,
     /// A double click on a tab closes it, but for a pinned one (#471).
@@ -1521,6 +1547,11 @@ impl Default for Settings {
             wrap_tabs: true,
             hide_tab_close_button: true,
             hide_new_tab_button: true,
+            hide_tabs_to_side_button: true,
+            hide_file_operations_button: false,
+            edit_layout_swap: EditLayoutSwap::default(),
+            hide_arke_logo: false,
+            arke_logo_place: LogoPlace::default(),
             one_tab_per_folder: true,
             double_click_closes_tab: false,
             new_tab: NewTabAction::default(),
@@ -2484,12 +2515,21 @@ mod tests {
         assert!(old.wrap_tabs);
         assert!(old.hide_tab_close_button);
         assert!(old.hide_new_tab_button);
+        assert!(old.hide_tabs_to_side_button);
+        assert!(!old.hide_file_operations_button && !old.hide_arke_logo);
+        assert_eq!(old.edit_layout_swap, EditLayoutSwap::None);
+        assert_eq!(old.arke_logo_place, LogoPlace::BeforeNavigation);
         for width in [0, 80, 123, 160, 200, 4096] {
             let settings = Settings {
                 tab_max_width: width,
                 wrap_tabs: false,
                 hide_tab_close_button: false,
                 hide_new_tab_button: false,
+                hide_tabs_to_side_button: false,
+                hide_file_operations_button: true,
+                edit_layout_swap: EditLayoutSwap::FileOperations,
+                hide_arke_logo: true,
+                arke_logo_place: LogoPlace::TitleBarRight,
                 ..Settings::default()
             };
             let bytes = serde_json::to_vec(&settings).unwrap();
@@ -2499,6 +2539,10 @@ mod tests {
             assert!(!back.wrap_tabs);
             assert!(!back.hide_tab_close_button);
             assert!(!back.hide_new_tab_button);
+            assert!(!back.hide_tabs_to_side_button);
+            assert!(back.hide_file_operations_button && back.hide_arke_logo);
+            assert_eq!(back.edit_layout_swap, settings.edit_layout_swap);
+            assert_eq!(back.arke_logo_place, settings.arke_logo_place);
         }
         for value in ["-1", "79", "4097", "123.5", "false"] {
             let json = format!(r#"{{"tab_max_width":{value},"wrap_tabs":false}}"#);

@@ -14,7 +14,7 @@ use gpui::{Modifiers, MouseButton, Pixels, Point, px, size};
 use super::kit::{bounds, change_and_settle, click_and_settle, drawn, searching, settle};
 use super::*;
 use crate::op_center::OpCenter;
-use crate::settings::{NavPlace, TabLayout, TabStripPlace};
+use crate::settings::{EditLayoutSwap, LogoPlace, NavPlace, TabLayout, TabStripPlace};
 use crate::theme;
 use gpui::Focusable as _;
 
@@ -185,6 +185,64 @@ fn the_default_layouts_keep_the_search_in_the_title_row(cx: &mut TestAppContext)
     }
 }
 
+/// Swapping uses one window-wide button even if the pen normally lives in the pane bar.
+/// The sidebar's reverse button still works, and the saved arrangement survives both moves.
+#[gpui::test]
+fn move_to_sidebar_and_edit_trade_places_on_both_top_strips(cx: &mut TestAppContext) {
+    let (_ws, _view, cx) = open_in_title(cx, 1500., NavPlace::PaneBar);
+    change_and_settle(cx, |s| {
+        s.hide_tabs_to_side_button = false;
+        s.arke_logo_place = LogoPlace::AfterNavigation;
+    });
+    for strip in [TabStripPlace::OwnRow, TabStripPlace::TitleBar] {
+        change_and_settle(cx, |s| s.tab_strip_place = strip);
+        let pen = bounds(cx, "edit-layout");
+        assert!(bounds(cx, "pane-nav").contains(&pen.center()));
+        let side = bounds(cx, "toggle-tab-layout");
+        assert_eq!(side.center().y, bounds(cx, "tab-0").center().y);
+        change_and_settle(cx, |s| s.edit_layout_swap = EditLayoutSwap::TabsToSide);
+        assert_eq!(bounds(cx, "edit-layout").center(), side.center());
+        assert!(bounds(cx, "toggle-tab-layout").right() <= bounds(cx, "arke-logo").left());
+        change_and_settle(cx, |s| s.hide_tabs_to_side_button = true);
+        assert!(!drawn(cx, "toggle-tab-layout"));
+        assert_eq!(bounds(cx, "edit-layout").center(), side.center());
+        change_and_settle(cx, |s| s.hide_tabs_to_side_button = false);
+        click_and_settle(cx, "toggle-tab-layout");
+        assert!(!drawn(cx, "tab-strip"));
+        assert!(bounds(cx, "pane-nav").contains(&bounds(cx, "edit-layout").center()));
+        click_and_settle(cx, "toggle-tab-layout");
+        assert_eq!(bounds(cx, "edit-layout").center(), side.center());
+        change_and_settle(cx, |s| s.edit_layout_swap = EditLayoutSwap::None);
+        assert_eq!(bounds(cx, "edit-layout"), pen);
+    }
+}
+
+#[gpui::test]
+fn swapped_operations_follow_the_pen_and_fall_back_with_the_rail(cx: &mut TestAppContext) {
+    let (_ws, _view, cx) = open_in_title(cx, 1500., NavPlace::SidebarTop);
+    change_and_settle(cx, |s| s.sidebar_width = 340.);
+    let pen = bounds(cx, "edit-layout");
+    change_and_settle(cx, |s| s.edit_layout_swap = EditLayoutSwap::FileOperations);
+    assert!(!drawn(cx, "op-center"));
+    let _running = cx.update(|_, cx| OpCenter::begin(cx, "op.copy", None).1);
+    settle(cx);
+    let button = bounds(cx, "op-center");
+    assert_eq!(button.center(), pen.center());
+    click(cx, button.center());
+    let panel = bounds(cx, "op-center-panel");
+    assert!(near(panel.left(), button.left(), 1.) && panel.top() >= button.bottom());
+    click(cx, button.center());
+    click_and_settle(cx, "sidebar-toggle");
+    let right = bounds(cx, "op-center");
+    assert!(bounds(cx, "title-row").contains(&right.center()));
+    click(cx, right.center());
+    assert!(near(bounds(cx, "op-center-panel").right(), right.right(), 1.));
+    click(cx, right.center());
+    change_and_settle(cx, |s| s.hide_file_operations_button = true);
+    assert!(!drawn(cx, "op-center"));
+    assert!(bounds(cx, "title-row").contains(&bounds(cx, "edit-layout").center()));
+}
+
 /// A job takes one slot beside Collapse, even at the sidebar's minimum width. It leaves the
 /// title row and the administrator shield in place. Clearing the list frees the slot.
 #[gpui::test]
@@ -213,6 +271,7 @@ fn file_operations_share_the_sidebar_row_with_collapse(cx: &mut TestAppContext) 
     let panel = bounds(cx, "op-center-panel");
     let viewport = cx.update(|window, _| window.viewport_size());
     assert!(panel.top() >= button.bottom() && panel.bottom() <= viewport.height);
+    assert!(near(panel.left(), button.left(), 1.), "opens down and right");
     assert!(panel.left() >= px(0.) && panel.right() <= viewport.width);
     cx.update(|_, cx| {
         OpCenter::finish::<String>(cx, id, "op.copy", &Ok(crate::shell::OpOutcome::Done));
@@ -580,6 +639,9 @@ fn dragging_homes_search_box_moves_the_window(cx: &mut TestAppContext) {
 fn dragging_settings_search_box_moves_the_window(cx: &mut TestAppContext) {
     let (_ws, _view, cx) = open(cx, 1500.);
     cx.dispatch_action(crate::workspace::OpenSettings);
+    settle(cx);
+    // Leave the initially focused box before dragging the caption.
+    cx.simulate_keystrokes("escape");
     settle(cx);
     drag_by(cx, "settings-search", 20.);
     assert_eq!(cx.window_moves(), 1);

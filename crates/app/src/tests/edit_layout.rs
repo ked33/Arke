@@ -21,7 +21,7 @@ use super::kit::{
 };
 use super::*;
 use crate::layout::{EditLayout, Item};
-use crate::settings::{NavPlace, SidebarSection, TabLayout, TabStripPlace};
+use crate::settings::{EditLayoutSwap, LogoPlace, NavPlace, SidebarSection, TabLayout, TabStripPlace};
 
 const HERE: &str = r"C:\w";
 
@@ -49,7 +49,7 @@ fn focused(cx: &mut VisualTestContext) -> Option<String> {
 
 /// Tab until a screen reader reads `label` as focused.
 fn tab_to(cx: &mut VisualTestContext, label: &str) {
-    for _ in 0..60 {
+    for _ in 0..80 {
         if focused(cx).as_deref() == Some(label) {
             return;
         }
@@ -433,6 +433,82 @@ fn the_tab_strip_goes_to_the_title_bar_and_back(cx: &mut TestAppContext) {
     assert!(!drawn(cx, "tab-strip"), "the tabs are in the sidebar");
 }
 
+/// The dock previews the controls even with no jobs. Leaving it restores the normal empty
+/// state. Reset and Cancel cover the same controls, independently of the tab direction.
+#[gpui::test]
+fn header_choices_preview_save_and_cancel(cx: &mut TestAppContext) {
+    let (_ws, _view, cx) = open(cx);
+    cx.simulate_resize(size(px(2600.), px(1000.)));
+    change(cx, |st| st.sidebar_width = 340.);
+    assert!(!drawn(cx, "op-center"));
+    edit(cx);
+    click(cx, "layout-strip-title");
+    assert!(drawn(cx, "op-center"));
+    for (choice, button) in [
+        ("layout-show-new-tab", "strip-new-tab"),
+        ("layout-show-close-tab", "tab-close-0"),
+        ("layout-show-tabs-to-side", "toggle-tab-layout"),
+    ] {
+        assert!(!drawn(cx, button));
+        click(cx, choice);
+        assert!(drawn(cx, button), "{button} is previewed");
+    }
+    let pen = bounds(cx, "edit-layout");
+    click(cx, "layout-swap-operations");
+    assert_eq!(bounds(cx, "op-center").center(), pen.center());
+    assert!(bounds(cx, "title-row").contains(&bounds(cx, "edit-layout").center()));
+    click(cx, "layout-show-operations");
+    assert!(!drawn(cx, "op-center"));
+    assert_eq!(current(cx).edit_layout_swap, EditLayoutSwap::FileOperations);
+    click(cx, "layout-show-operations");
+    click(cx, "layout-logo-after");
+    assert!(bounds(cx, "arke-logo").left() >= bounds(cx, "op-center").right());
+    click(cx, "layout-show-logo");
+    assert!(!drawn(cx, "arke-logo"));
+    click(cx, "layout-logo-right");
+    assert!(!drawn(cx, "arke-logo"), "placing a hidden mark keeps it hidden");
+    click(cx, "layout-show-logo");
+    assert!(bounds(cx, "title-row").contains(&bounds(cx, "arke-logo").center()));
+    click(cx, "layout-done");
+    assert!(!drawn(cx, "op-center"), "no job outside the editor");
+    let saved = crate::layout::Snapshot::of(&current(cx));
+    assert_eq!(current(cx).arke_logo_place, LogoPlace::TitleBarRight);
+
+    edit(cx);
+    click(cx, "layout-reset");
+    assert!(crate::layout::is_all_builtin(&current(cx)));
+    assert_eq!(current(cx).tab_layout, TabLayout::Horizontal);
+    click(cx, "layout-tabs-side");
+    click(cx, "layout-cancel");
+    assert_eq!(current(cx).tab_layout, TabLayout::Horizontal);
+    assert_eq!(crate::layout::Snapshot::of(&current(cx)), saved);
+}
+
+#[gpui::test]
+fn keyboard_reveals_controls_in_a_short_dock_and_escape_restores(cx: &mut TestAppContext) {
+    let (_ws, _view, cx) = open(cx);
+    edit(cx);
+    click(cx, "layout-strip-title");
+    cx.simulate_resize(size(px(720.), px(480.)));
+    settle(cx);
+    tab_to(cx, &t!("sidebar.new_tab"));
+    cx.simulate_keystrokes("space");
+    settle(cx);
+    assert!(!current(cx).hide_new_tab_button);
+    cx.simulate_keystrokes("delete");
+    settle(cx);
+    assert!(current(cx).hide_new_tab_button);
+    tab_to(cx, &t!("layout.arke_logo"));
+    assert!(bounds(cx, "layout-dock").contains(&bounds(cx, "layout-show-logo").center()));
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    assert!(current(cx).hide_arke_logo);
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert_eq!(current(cx).tab_layout, TabLayout::Vertical);
+    assert!(crate::layout::is_all_builtin(&current(cx)));
+}
+
 /// Dragged to the bin, a button or a section is hidden: the window stops drawing it, but in
 /// the editor it keeps its place, faded; a click there shows it again. The tabs can't be hidden:
 /// let go on the bin, they stay and it says why. Back can (#948). Done keeps what is still
@@ -600,7 +676,7 @@ fn the_keyboard_is_always_on_something_the_editor_shows(cx: &mut TestAppContext)
                 break;
             }
             walked.push(at);
-            assert!(walked.len() < 60, "{place}: never round: {walked:?}");
+            assert!(walked.len() < 80, "{place}: never round: {walked:?}");
         }
         cx.simulate_keystrokes("escape");
         settle(cx);

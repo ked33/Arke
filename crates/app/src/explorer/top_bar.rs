@@ -474,8 +474,7 @@ impl Explorer {
                 .child(Self::title_drag("search-trail", cx).flex_1())
                 .into_any_element(),
         );
-        controls.extend(self.render_op_center(false, window, cx));
-        controls.extend(cx.has_global::<AdminAlone>().then(admin_mark));
+        controls.extend(self.render_title_controls(window, cx));
         // The window buttons and the space after them, which the bands above and below the
         // controls leave alone (maximized, the buttons reach up to the screen edge).
         let caption_w = theme::h_ctl() * 3. + theme::s_2() * 2. + theme::s_8();
@@ -505,24 +504,33 @@ impl Explorer {
         .into_any_element()
     }
 
-    /// The administrator mark stays in the title row even when the sidebar has the operations
-    /// button. With neither, the row reserves no space for them.
-    pub(crate) fn render_title_ops(
+    /// Shared by the folder and page captions and the row with tabs in it. The
+    /// administrator shield stays next to the caption buttons in every arrangement.
+    pub(crate) fn render_title_controls(
         &self,
-        show_ops: bool,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let ops = if show_ops {
-            self.render_op_center(false, window, cx)
-        } else {
-            None
-        };
-        if !cx.has_global::<AdminAlone>() {
-            return ops;
+    ) -> Vec<AnyElement> {
+        use crate::workspace::header::{At, Header};
+        let header = Header::get(cx);
+        let mut controls = Vec::new();
+        if header.ops == Some(At::Title) {
+            controls.extend(self.render_op_center(super::OpButton::Title, window, cx));
         }
-        let both = div().flex().flex_none().items_center().gap(theme::s_2());
-        Some(both.children(ops).child(admin_mark()).into_any_element())
+        if header.edit == Some(At::Title) {
+            controls.push(super::edit_layout_button().into_any_element());
+        }
+        if header.logo == Some(crate::settings::LogoPlace::TitleBarRight) {
+            controls.push(
+                Self::title_drag("title-logo", cx)
+                    .flex()
+                    .items_center()
+                    .child(crate::brand::sidebar_mark())
+                    .into_any_element(),
+            );
+        }
+        controls.extend(cx.has_global::<AdminAlone>().then(admin_mark));
+        controls
     }
 
     /// The search box with the pane's commands (it's drawn in the title row, outside the pane).

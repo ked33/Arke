@@ -25,6 +25,7 @@ use gpui::{
     MouseExitEvent, MouseMoveEvent, Window, canvas, deferred, div, prelude::*, px, svg,
 };
 
+use super::header::{At, Header};
 use super::sidebar::{Shape, Sidebar, SidebarAction, TABS_GIVE_WAY, favorite_label, place_icon};
 use super::{OpenPalette, ToggleSidebar, TooltipBelowExt as _, Workspace};
 use crate::layout::marks::{self, Mark};
@@ -107,7 +108,7 @@ use crate::assets::Icon;
 use crate::explorer::drop_policy::Role;
 use crate::explorer::enter::into_zip;
 use crate::explorer::{DropPlace, Explorer, TakesDrops, file_icon, path_icon};
-use crate::settings::{PeekAt, SettingsStore, SidebarSection};
+use crate::settings::{LogoPlace, PeekAt, SettingsStore, SidebarSection};
 use crate::shell::PlaceKind;
 use crate::theme;
 
@@ -450,17 +451,6 @@ impl Workspace {
         })
     }
 
-    /// Keep operations off the tabs while the full sidebar has its collapse button and room
-    /// for both Back and the ring. The layout editor needs every navigation control visible.
-    pub(super) fn ops_in_sidebar(cx: &App) -> bool {
-        Self::tabs_in_title(cx)
-            && !theme::sidebar_gone()
-            && !theme::sidebar_collapsed()
-            && !Self::sidebar_toggle_hidden(cx)
-            && !marks::on()
-            && Sidebar::brand_nav_room() >= (theme::h_ctl() + theme::s_2()) * 2.
-    }
-
     /// The pointer moved over the column, to `x` in the window, or left it (`None`): open the full
     /// sidebar over the content once it has rested there, still, for a moment, where the settings
     /// say it does. Moving again, clicking or leaving before then cancels it.
@@ -593,7 +583,11 @@ impl Sidebar {
     /// with whether it is hidden: the hidden ones only while the layout editor is open (`editing`),
     /// drawn faded. Whatever is in the panes' bars leaves the row the mark, the drag area and the
     /// sidebar's button.
-    fn brand_row_items(editing: bool, cx: &App) -> Vec<(crate::layout::Item, bool)> {
+    fn brand_row_items(
+        editing: bool,
+        replacing: bool,
+        cx: &App,
+    ) -> Vec<(crate::layout::Item, bool)> {
         SettingsStore::try_global(cx).map_or_else(
             || {
                 crate::layout::Region::Nav
@@ -606,7 +600,10 @@ impl Sidebar {
                 let s = &s.read(cx).settings;
                 crate::layout::nav_order(crate::settings::NavPlace::SidebarTop, s)
                     .into_iter()
-                    .map(|i| (i, crate::layout::is_hidden(i, s)))
+                    .map(|i| {
+                        let replaced = replacing && i == crate::layout::Item::EditLayout;
+                        (i, !replaced && crate::layout::is_hidden(i, s))
+                    })
                     .filter(|(_, hidden)| editing || !hidden)
                     .collect()
             },
@@ -615,8 +612,14 @@ impl Sidebar {
 
     /// The mark and navigation sit on the left, operations and the sidebar toggle on the right.
     /// The space between them drags the window.
-    pub(super) fn render_brand_row(&self, ops: Option<AnyElement>, cx: &App) -> Option<gpui::Div> {
+    pub(super) fn render_brand_row(
+        &self,
+        header: Header,
+        mut ops: Option<AnyElement>,
+        cx: &App,
+    ) -> Option<gpui::Div> {
         use crate::explorer::{GoForward, Refresh, ghost_button, ghost_button_signal};
+        use crate::layout::Item;
         let view = self.props.view.clone()?;
         let (can_back, can_forward, can_refresh) = view.read(cx).nav_state();
         // With animations off, a refresh that just landed tints the button instead (#612).
@@ -630,15 +633,28 @@ impl Sidebar {
         let props = &self.props;
         let (back_tip, forward_tip) = props.nav_tips.clone();
         let editing = marks::on();
-        let mut here = Self::brand_row_items(editing, cx);
+        // Swaps use the pen's saved rank, even if the pen itself was hidden. A pen moved
+        // to the pane bar leaves the replacement at the end of the window's navigation.
+        let mut replacement = if header.ops == Some(At::Navigation) {
+            ops.take()
+        } else {
+            (header.to_side == Some(At::Navigation)).then(|| super::header::tabs_to_side(cx))
+        };
+        let mut here = Self::brand_row_items(editing, replacement.is_some(), cx);
+        if header.swapped {
+            if replacement.is_none() {
+                here.retain(|(item, _)| *item != Item::EditLayout);
+            } else if !here.iter().any(|(i, _)| *i == Item::EditLayout) {
+                here.push((Item::EditLayout, false));
+            }
+        }
         if !editing {
-            Self::fit_navigation(&mut here, ops.is_some());
+            Self::fit_navigation(&mut here, header.room, ops.is_some(), replacement.is_some());
         }
         // Where the layout editor finds the group's buttons and the row (`layout/marks.rs`).
         let mark = |item| marks::mark(div(), Mark::Item(item));
         let mut buttons: Vec<AnyElement> = Vec::new();
         for (item, hidden) in here {
-            use crate::layout::Item;
             let el = match item {
                 Item::Back => self.brand_back(can_back, back_tip.clone(), cx),
                 Item::Forward => mark(Item::Forward)
@@ -662,10 +678,12 @@ impl Sidebar {
                         nav(|e, w, cx| e.refresh(&Refresh, w, cx)),
                     ))
                     .into_any_element(),
-                _ => mark(Item::EditLayout)
+                Item::EditLayout if header.swapped => replacement.take()?,
+                Item::EditLayout => mark(Item::EditLayout)
                     .on_mouse_down(MouseButton::Right, self.nav_item_menu(Item::EditLayout))
                     .child(crate::explorer::edit_layout_button())
                     .into_any_element(),
+                _ => continue,
             };
             buttons.push(if hidden {
                 div().opacity(0.35).child(el).into_any_element()
@@ -686,32 +704,40 @@ impl Sidebar {
         // Nothing left in the row but the mark (every button hidden or in the panes' bars): it
         // isn't drawn, so no empty strip stays above the sections (#937). The window is still
         // moved by the panes' bars.
-        if buttons.is_empty() && toggle.is_none() {
+        if buttons.is_empty() && toggle.is_none() && ops.is_none() {
             return None;
         }
-        Some(
-            marks::mark(div(), Mark::SidebarTop)
-                .w(theme::sidebar_full_width())
+        // The editor shows even the hidden navigation handles. Let them wrap within
+        // the sidebar instead of covering the first tab on a narrow sidebar.
+        let slots = buttons.len() + usize::from(ops.is_some());
+        let wrap = editing && (theme::h_ctl() + theme::s_2()) * slots as f32 > header.room;
+        let logo = || {
+            super::drag_area_of("brand-mark", self.workspace.clone())
                 .h(theme::h_bar())
                 .flex_none()
                 .flex()
+                .items_center()
+                .child(crate::brand::sidebar_mark())
+        };
+        Some(
+            marks::mark(div(), Mark::SidebarTop)
+                .w(theme::sidebar_full_width())
+                .min_h(theme::h_bar())
+                .flex_none()
+                .flex()
+                .when(wrap, |d| d.flex_wrap())
                 .items_center()
                 .gap(theme::s_2())
                 // The mark and the space around it drag the window too, as File Explorer's top
                 // left does: a window pushed mostly off the right edge shows only this part
                 // (#1116). Same left edge as the sidebar items below.
-                .child(
-                    super::drag_area_of("brand-mark", self.workspace.clone())
-                        .h_full()
-                        .flex()
-                        .items_center()
-                        .pl(theme::s_12())
-                        .child(crate::brand::sidebar_mark()),
-                )
+                .pl(theme::s_12())
+                .when(header.logo == Some(LogoPlace::BeforeNavigation), |d| d.child(logo()))
                 .children(buttons)
+                .when(header.logo == Some(LogoPlace::AfterNavigation), |d| d.child(logo()))
                 .child(
                     super::drag_area_of("brand", self.workspace.clone())
-                        .h_full()
+                        .h(theme::h_bar())
                         .flex_1()
                         .min_w_0(),
                 )
@@ -720,21 +746,21 @@ impl Sidebar {
         )
     }
 
-    /// Room for controls after reserving the mark, the collapse button and their gaps.
-    fn brand_nav_room() -> gpui::Pixels {
-        let mark = theme::s_4() + theme::icon() + theme::s_8() + theme::s_2();
-        let toggle = theme::s_2() + theme::h_ctl() + theme::s_8();
-        theme::sidebar_full_width() - theme::s_12() - mark - toggle
-    }
-
     /// The buttons of the sidebar's top row a narrow sidebar has room for, beside the mark and the
     /// sidebar's own button, which they pushed out over the tabs (#985). The layout editor's goes
     /// first (it is in the menus too), then Refresh (F5), then Forward.
-    fn fit_navigation(here: &mut Vec<(crate::layout::Item, bool)>, has_ops: bool) {
+    fn fit_navigation(
+        here: &mut Vec<(crate::layout::Item, bool)>,
+        room: gpui::Pixels,
+        has_ops: bool,
+        swapped: bool,
+    ) {
         use crate::layout::Item;
         let button = theme::h_ctl() + theme::s_2();
-        let room = Self::brand_nav_room();
         for item in [Item::EditLayout, Item::Refresh, Item::Forward] {
+            if item == Item::EditLayout && swapped {
+                continue;
+            }
             if button * (here.len() + usize::from(has_ops)) as f32 <= room {
                 break;
             }
@@ -1647,7 +1673,7 @@ impl Sidebar {
             .border_r_1()
             .border_color(theme::line())
             .shadow(theme::elev_float())
-            .children(self.render_brand_row(None, cx))
+            .children(self.render_brand_row(Header::get(cx), None, cx))
             .children(
                 Self::home_sticky(cx)
                     .then(|| self.render_home_button(false, cx))

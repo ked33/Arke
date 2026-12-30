@@ -95,6 +95,42 @@ fn the_button_is_on_the_pages_too(cx: &mut TestAppContext) {
     }
 }
 
+/// Only the workspace can host the panel independently of the hidden title or sidebar button.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_progress_toast_opens_the_panel_with_the_button_hidden(cx: &mut TestAppContext) {
+    use super::kit::{change_and_settle, click_and_settle, settle};
+    use crate::op_center::TOAST_DELAY;
+
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\q", vec![file("a.txt", 1)]);
+    fs.insert_dir(r"C:\q2", vec![]);
+    let shell = Arc::new(FakeShell::default());
+    let release = super::quiet_toasts::hold_operations(&shell);
+    let (ws, cx) = setup_workspace_with(cx, fs, Arc::clone(&shell), r"C:\q");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\q"));
+    cx.simulate_resize(gpui::size(px(1200.), px(800.)));
+    change_and_settle(cx, |s| s.hide_file_operations_button = true);
+    cx.simulate_keystrokes("down ctrl-c");
+    wait_shell("on clipboard", || shell.clipboard().is_some());
+    view.update(cx, |v, cx| v.navigate(PathBuf::from(r"C:\q2"), NavKind::New, cx));
+    wait_until(cx, &view, "destination", loaded(r"C:\q2"));
+    cx.simulate_keystrokes("ctrl-v");
+    wait_until(cx, &view, "paste running", |v| v.running.count() == 1);
+    wait_shell("copy started", || !shell.ops().is_empty());
+    cx.executor().advance_clock(TOAST_DELAY + Duration::from_millis(50));
+    settle(cx);
+    assert!(!drawn(cx, "op-center") && !drawn(cx, "op-center-panel"));
+    click_and_settle(cx, "toast-ops-text");
+    assert!(drawn(cx, "op-center-panel") && !drawn(cx, "op-center"));
+    assert!(bounds(cx, "op-center-panel").right() <= px(1200.));
+    click_and_settle(cx, "back");
+    assert!(!view.update(cx, |v, _| v.ops_list.is_open()));
+    release.send(()).unwrap();
+    wait_until(cx, &view, "copy done", |v| v.running.count() == 0);
+}
+
 /// A copy that took a while is said to be done in a status line, which a screen reader reads
 /// without the keyboard going there; a short one isn't.
 #[gpui::test]

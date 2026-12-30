@@ -437,6 +437,22 @@ impl Render for Workspace {
                 crate::explorer::keys_changed_mid_drag(window, cx);
             })
             .child(body)
+            // A progress notification can open the operations panel without a visible
+            // button. Anchor it below the title row without taking any tab or sidebar space.
+            .when(SettingsStore::global(cx).read(cx).settings.hide_file_operations_button, |d| {
+                let panel = self.active_view().update(cx, |e, cx| {
+                    e.render_op_center(crate::explorer::OpButton::Hidden, window, cx)
+                });
+                d.when_some(panel, |d, panel| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .top((theme::h_bar() - theme::h_ctl()) / 2.)
+                            .right(theme::s_8())
+                            .child(panel),
+                    )
+                })
+            })
             .child(Self::watch_pointer_exit(cx))
             .children(self.render_split_drop_zone(rows_h, cx))
             // Horizontal tabs: the pin zone floats under the start of the strip, where the pinned
@@ -936,6 +952,9 @@ impl Workspace {
                         .min_w(theme::s_32())
                         .h_full(),
                 )
+                .when(part.ends_row(), |d| {
+                    d.children(super::header::Header::get(cx).strip_buttons(cx))
+                })
             })
             // After the tabs, so it reads their layout of this frame.
             .child(self.strip_watch(side, edges, place, wrap))

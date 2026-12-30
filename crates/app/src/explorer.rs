@@ -78,6 +78,7 @@ mod marquee;
 mod navigation;
 pub(crate) use navigation::{PlacesTarget, reload_places_of};
 mod op_view;
+pub(crate) use op_view::OpButton;
 pub(crate) mod ops;
 mod packed;
 mod paste_data;

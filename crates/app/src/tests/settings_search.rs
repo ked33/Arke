@@ -47,6 +47,24 @@ fn typed(cx: &mut VisualTestContext) -> String {
     search_box(cx).1
 }
 
+#[gpui::test]
+fn opening_settings_focuses_search_even_when_already_open(cx: &mut TestAppContext) {
+    let (_ws, cx) = settings_window(cx);
+    assert!(in_box(cx));
+    cx.simulate_input("theme");
+    settle(cx);
+    assert_eq!(typed(cx), "theme");
+    cx.simulate_keystrokes("escape escape");
+    settle(cx);
+    assert!(!in_box(cx));
+    cx.dispatch_action(crate::workspace::OpenSettings);
+    settle(cx);
+    assert!(in_box(cx));
+    cx.simulate_input("sort");
+    settle(cx);
+    assert_eq!(typed(cx), "sort");
+}
+
 /// Ctrl+F, then `query` typed into the box.
 fn search(cx: &mut VisualTestContext, query: &str) -> Vec<(usize, String)> {
     cx.simulate_keystrokes("ctrl-f");
@@ -143,6 +161,19 @@ fn chinese_and_english_find_the_same_setting(cx: &mut TestAppContext) {
         chinese.first(),
         "both put the same setting first"
     );
+    let layout = (1, t!("settings.layout").into_owned());
+    for key in [
+        "sidebar.new_tab",
+        "sidebar.close_tab",
+        "sidebar.tabs_to_side",
+        "ops.center_title",
+        "layout.logo_place",
+    ] {
+        for query in [t!(key), t!(key, locale = "en")] {
+            let found = search(cx, &query);
+            assert!(found.contains(&layout), "{query} finds Layout: {found:?}");
+        }
+    }
     rust_i18n::set_locale("en");
 }
 
