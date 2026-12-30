@@ -1341,7 +1341,9 @@ mod tests {
         // A row the layout doesn't mention goes by the row before it, not by the button.
         let path = (tokens.iter()).position(|t| *t == Token::Entry("relative_path"));
         let above = (tokens.iter()).position(|t| *t == Token::Entry("cloud"));
-        assert_eq!(path, above.map(|at| at + 1));
+        assert_eq!(path, above.map(|at| at + 3));
+        let first = above.unwrap() + 1;
+        assert_eq!(written(&tokens[first..first + 2]), "copy_file_name copy_file_name_without_extension");
         assert!(tokens.contains(&Token::Entry("new")), "a submenu is a row");
         let of = |pin: &str| tokens.iter().filter(|t| t.pin() == Some(pin)).count();
         assert_eq!((of("A"), of("B"), of("Gone")), (1, 1, 0));
@@ -1474,7 +1476,7 @@ mod tests {
              - extract - set_background - import_settings - archive move_new_folder - panes \
              - new_window open_split paste_into target open_with pin move_place move_group \
              rename_place hide_place disconnect eject format cleanup search_network forget secure terminal tags shelf cloud \
-             copy_path relative_path reveal properties - pin:A more_options - remove_recent"
+             copy_path copy_file_name copy_file_name_without_extension relative_path reveal properties - pin:A more_options - remove_recent"
         );
         let built: Vec<&str> = BACKGROUND.iter().map(|(label, _)| *label).collect();
         assert_eq!(arranged(&BACKGROUND, &Plan::of(&layout)), built);

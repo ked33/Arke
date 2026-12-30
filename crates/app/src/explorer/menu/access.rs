@@ -39,6 +39,15 @@ pub(super) fn derive_access(letter: char, label: &str, skip: Option<&str>, after
 /// The access key of row `name` with `label`, under `locale`'s `access.*` letter; `None` where it
 /// has none.
 fn access_in(locale: &str, name: &str, label: &str, skip: Option<&str>) -> Option<Access> {
+    // The same two digits work in every locale, including menus with no letters left.
+    let digit = match name {
+        "copy_file_name" => Some('1'),
+        "copy_file_name_without_extension" => Some('2'),
+        _ => None,
+    };
+    if let Some(key) = digit {
+        return Some(Access { key, at: None });
+    }
     let key = access_key(name);
     let letter = t!(key.as_str(), locale = locale).chars().next()?;
     letter

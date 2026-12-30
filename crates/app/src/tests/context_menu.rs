@@ -838,7 +838,7 @@ fn the_lists_menus_show_a_key_only_on_the_rows_that_always_had_one(cx: &mut Test
         keys(cx),
         [
             row(&paste, None),
-            row(&copy_path, None),
+            row(&copy_path, Some("Ctrl+Shift+C")),
             row(&new_tab, Some("Ctrl+Enter")),
             row(&to_shelf, Some("Ctrl+Shift+A")),
         ]
@@ -847,7 +847,7 @@ fn the_lists_menus_show_a_key_only_on_the_rows_that_always_had_one(cx: &mut Test
     right_click(&view, cx, Some(1));
     assert_eq!(
         keys(cx),
-        [row(&copy_path, None), row(&to_shelf, Some("Ctrl+Shift+A"))]
+        [row(&copy_path, Some("Ctrl+Shift+C")), row(&to_shelf, Some("Ctrl+Shift+A"))]
     );
     // Several items.
     cx.simulate_keystrokes("ctrl-a");
@@ -857,7 +857,7 @@ fn the_lists_menus_show_a_key_only_on_the_rows_that_always_had_one(cx: &mut Test
         several.contains(&row(&to_shelf, Some("Ctrl+Shift+A"))),
         "{several:?}"
     );
-    assert!(several.contains(&row(&copy_path, None)), "{several:?}");
+    assert!(several.contains(&row(&copy_path, Some("Ctrl+Shift+C"))), "{several:?}");
     // The blank space.
     cx.simulate_keystrokes("escape");
     right_click(&view, cx, None);
@@ -865,7 +865,7 @@ fn the_lists_menus_show_a_key_only_on_the_rows_that_always_had_one(cx: &mut Test
         keys(cx),
         [
             row(&paste, Some("Ctrl+V")),
-            row(&copy_path, None),
+            row(&copy_path, Some("Ctrl+Shift+C")),
             row(&refresh, Some("F5")),
         ]
     );

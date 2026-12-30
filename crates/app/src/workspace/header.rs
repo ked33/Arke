@@ -148,7 +148,7 @@ impl Workspace {
                 }
             } else if part.ends_row() {
                 buttons.extend(self.active_view().update(cx, |e, cx| {
-                    e.header_button(item, OpButton::Title, window, cx)
+                    e.render_header_item(item, OpButton::Title, window, cx)
                 }));
             }
         }
@@ -175,7 +175,7 @@ pub(crate) fn marked(item: Item, button: AnyElement, cx: &App) -> AnyElement {
 }
 
 impl Explorer {
-    pub(crate) fn header_button(
+    pub(crate) fn render_header_item(
         &self,
         item: Item,
         at: OpButton,
@@ -190,30 +190,29 @@ impl Explorer {
                 .h(theme::h_ctl())
                 .child(crate::brand::sidebar_mark())
                 .into_any_element(),
-            Item::TabsToSide => tabs_to_side(cx),
-            Item::NewTab => shared_new_tab(cx),
+            Item::TabsToSide | Item::NewTab => tab_button(item, cx),
             _ => return self.navigation_button(item, cx),
         };
         Some(marked(item, button, cx))
     }
 }
 
-pub(super) fn shared_new_tab(cx: &App) -> AnyElement {
-    let (name, command) = super::palette_overlay::new_tab_button_hint(cx);
-    let tip = crate::commands::with_key(&name, command, cx);
-    crate::components::IconButton::new("strip-new-tab", Icon::Plus, name)
-        .into_div()
-        .when_some(crate::commands::key_now(command, cx), |d, key| {
-            d.aria_keyshortcuts(key)
-        })
-        .tooltip_below(tip)
-        .on_click(|_: &ClickEvent, window: &mut Window, cx: &mut App| {
-            window.dispatch_action(Box::new(OpenPalette), cx);
-        })
-        .into_any_element()
-}
-
-pub(super) fn tabs_to_side(cx: &App) -> AnyElement {
+/// The title bar and rail use the same tab controls and command hints.
+pub(super) fn tab_button(item: Item, cx: &App) -> AnyElement {
+    if item == Item::NewTab {
+        let (name, command) = super::palette_overlay::new_tab_button_hint(cx);
+        let tip = crate::commands::with_key(&name, command, cx);
+        return crate::components::IconButton::new("strip-new-tab", Icon::Plus, name)
+            .into_div()
+            .when_some(crate::commands::key_now(command, cx), |d, key| {
+                d.aria_keyshortcuts(key)
+            })
+            .tooltip_below(tip)
+            .on_click(|_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                window.dispatch_action(Box::new(OpenPalette), cx);
+            })
+            .into_any_element();
+    }
     let tip = t!("sidebar.tabs_to_side").into_owned();
     crate::components::IconButton::new("toggle-tab-layout", Icon::TabsSide, tip.clone())
         .into_div()

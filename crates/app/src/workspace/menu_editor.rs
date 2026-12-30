@@ -1195,7 +1195,7 @@ fn edit(
 }
 
 /// Ctrl+Z: the menu settings as they were before the last change.
-fn undo(weak: &WeakEntity<SettingsPanel>, cx: &mut App) {
+fn undo(weak: &WeakEntity<SettingsPanel>, window: &mut Window, cx: &mut App) {
     let Some(panel) = weak.upgrade() else {
         return;
     };
@@ -1204,6 +1204,10 @@ fn undo(weak: &WeakEntity<SettingsPanel>, cx: &mut App) {
         editor.recording = None;
         editor.warning = None;
         let last = editor.undo.pop();
+        // A pin and the hidden Shell command it replaced have different focus handles.
+        if last.is_some() {
+            window.focus(&editor.page, cx);
+        }
         let said = if last.is_some() {
             t!("menu.undo")
         } else {
@@ -1299,7 +1303,7 @@ pub(super) fn draw(
             .border_color(theme::line())
             .child(kind_bar(editor, ui, &weak))
             .child(access::draw(editor, s, &weak, cx))
-            .on_action(move |_: &UndoMenuChange, _, cx| undo(&weak, cx))
+            .on_action(move |_: &UndoMenuChange, window, cx| undo(&weak, window, cx))
             .into_any_element();
         return vec![title, page];
     }
@@ -1401,7 +1405,7 @@ pub(super) fn draw(
             d.aria_description(key_text(grouped, pins))
         })
         .a11y_announce_each(editor.turn, move || said)
-        .on_action(move |_: &UndoMenuChange, _, cx| undo(&weak, cx))
+        .on_action(move |_: &UndoMenuChange, window, cx| undo(&weak, window, cx))
         .child(card)
         .into_any_element();
     vec![title, page]
@@ -3170,7 +3174,7 @@ mod tests {
                 K::Folder,
                 "open new_tab - new_folder new search_folder - archive move_new_folder - panes \
                  - new_window open_split paste_into target pin search_network terminal tags shelf cloud \
-                 copy_path relative_path reveal properties - more_options",
+                 copy_path copy_file_name copy_file_name_without_extension relative_path reveal properties - more_options",
             ),
             (
                 K::Background,
@@ -3193,7 +3197,7 @@ mod tests {
                 K::File,
                 "open open_as_folder - extract - set_background - import_settings - pin \
                  - archive move_new_folder - panes - target open_with tags shelf cloud \
-                 copy_path relative_path reveal properties - more_options",
+                 copy_path copy_file_name copy_file_name_without_extension relative_path reveal properties - more_options",
             ),
             (
                 K::Background,
@@ -3203,18 +3207,18 @@ mod tests {
             (
                 K::Archive,
                 "open open_as_folder - pin - archive move_new_folder - panes - open_with tags shelf \
-                 copy_path relative_path properties",
+                 copy_path copy_file_name copy_file_name_without_extension relative_path properties",
             ),
             (
                 K::Remote,
                 "open open_as_folder - pin - move_new_folder - panes - target tags shelf \
-                 copy_path relative_path",
+                 copy_path copy_file_name copy_file_name_without_extension relative_path",
             ),
             (
                 K::Search,
                 "open open_as_folder - extract - set_background - import_settings - pin - panes \
                  - target open_with tags shelf cloud \
-                 copy_path relative_path reveal properties - more_options",
+                 copy_path copy_file_name copy_file_name_without_extension relative_path reveal properties - more_options",
             ),
             (
                 K::Side,
@@ -3233,34 +3237,34 @@ mod tests {
                 K::File,
                 "open open_as_folder - extract - set_background - import_settings \
                  - archive move_new_folder - panes - target open_with tags shelf cloud \
-                 copy_path relative_path reveal - pin properties - more_options",
+                 copy_path copy_file_name copy_file_name_without_extension relative_path reveal - pin properties - more_options",
             ),
             (
                 K::Folder,
                 "open new_tab - new_folder new search_folder - archive move_new_folder - panes \
-                 - new_window open_split paste_into target tags shelf cloud copy_path \
+                 - new_window open_split paste_into target tags shelf cloud copy_path copy_file_name copy_file_name_without_extension \
                  relative_path reveal terminal - pin search_network properties - more_options",
             ),
             (
                 K::Several,
                 "open new_tab - extract - archive move_new_folder - panes \
-                 - new_window tags shelf cloud copy_path relative_path reveal - properties \
+                 - new_window tags shelf cloud copy_path copy_file_name copy_file_name_without_extension relative_path reveal - properties \
                  - more_options",
             ),
             (
                 K::Archive,
                 "open open_as_folder - archive move_new_folder - panes - open_with tags shelf \
-                 copy_path relative_path - pin properties",
+                 copy_path copy_file_name copy_file_name_without_extension relative_path - pin properties",
             ),
             (
                 K::Remote,
                 "open open_as_folder - move_new_folder - panes - target tags shelf \
-                 copy_path relative_path - pin",
+                 copy_path copy_file_name copy_file_name_without_extension relative_path - pin",
             ),
             (
                 K::Search,
                 "open open_as_folder - extract - set_background - import_settings - panes \
-                 - target open_with tags shelf cloud copy_path relative_path reveal \
+                 - target open_with tags shelf cloud copy_path copy_file_name copy_file_name_without_extension relative_path reveal \
                  - pin properties - more_options",
             ),
             (
@@ -3281,13 +3285,13 @@ mod tests {
                 K::File,
                 "open open_as_folder - extract - set_background - import_settings \
                  - archive move_new_folder - panes - pin - reveal target open_with tags shelf cloud \
-                 copy_path relative_path properties more_options",
+                 copy_path copy_file_name copy_file_name_without_extension relative_path properties more_options",
             ),
             (
                 K::Folder,
                 "open new_tab new_window open_split - new_folder new search_folder - archive \
                  move_new_folder - panes - pin - search_network - terminal reveal paste_into \
-                 target tags shelf cloud copy_path relative_path properties more_options",
+                 target tags shelf cloud copy_path copy_file_name copy_file_name_without_extension relative_path properties more_options",
             ),
             (
                 K::Background,
@@ -3297,23 +3301,23 @@ mod tests {
             (
                 K::Several,
                 "open new_tab new_window - extract - archive move_new_folder - panes \
-                 - reveal tags shelf cloud copy_path relative_path properties more_options",
+                 - reveal tags shelf cloud copy_path copy_file_name copy_file_name_without_extension relative_path properties more_options",
             ),
             (
                 K::Archive,
                 "open open_as_folder - archive move_new_folder - panes - pin - open_with tags shelf \
-                 copy_path relative_path properties",
+                 copy_path copy_file_name copy_file_name_without_extension relative_path properties",
             ),
             (
                 K::Remote,
                 "open open_as_folder - move_new_folder - panes - pin - target tags shelf \
-                 copy_path relative_path",
+                 copy_path copy_file_name copy_file_name_without_extension relative_path",
             ),
             (
                 K::Search,
                 "open open_as_folder - extract - set_background - import_settings - panes - pin \
                  - reveal target open_with tags shelf cloud \
-                 copy_path relative_path properties more_options",
+                 copy_path copy_file_name copy_file_name_without_extension relative_path properties more_options",
             ),
         ]
     };

@@ -530,7 +530,7 @@ impl Explorer {
             controls.push(empty_slot(NavPlace::TitleEnd));
         }
         for item in header.title {
-            controls.extend(self.header_button(item, super::OpButton::Title, window, cx));
+            controls.extend(self.render_header_item(item, super::OpButton::Title, window, cx));
         }
         controls.extend(cx.has_global::<AdminAlone>().then(admin_mark));
         controls

@@ -614,8 +614,9 @@ impl Sidebar {
                         .child(crate::brand::sidebar_mark()))
                     .into_any_element(),
                 Item::FileOperations => mark(item).child(ops.take()?).into_any_element(),
-                Item::TabsToSide => mark(item).child(super::header::tabs_to_side(cx)).into_any_element(),
-                Item::NewTab => mark(item).child(super::header::shared_new_tab(cx)).into_any_element(),
+                Item::TabsToSide | Item::NewTab => mark(item)
+                    .child(super::header::tab_button(item, cx))
+                    .into_any_element(),
                 Item::Back => self.brand_back(can_back, back_tip.clone(), cx),
                 Item::Forward => mark(Item::Forward)
                     .on_mouse_down(MouseButton::Right, self.history_menu(false))

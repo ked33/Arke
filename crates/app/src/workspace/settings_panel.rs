@@ -780,6 +780,25 @@ impl SettingsPanel {
         crate::components::Switch::settle();
         let settings = SettingsStore::global(cx).read(cx).settings.clone();
         let mut subscriptions = Vec::new();
+        // A dropdown keeps focus on its opener. Accept the highlighted option before
+        // Enter can activate that control (or a text input) a second time.
+        let owner = window.window_handle();
+        let panel = cx.weak_entity();
+        subscriptions.push(cx.intercept_keystrokes(move |event, window, cx| {
+            if window.window_handle() != owner
+                || event.keystroke.key != "enter"
+                || event.keystroke.modifiers.modified()
+                || event.keystroke.modifiers.shift
+            {
+                return;
+            }
+            let _ = panel.update(cx, |this, cx| {
+                if this.dropdown.is_some() && this.focus.contains_focused(window, cx) {
+                    cx.stop_propagation();
+                    this.dropdown_accept(&DropdownAccept, window, cx);
+                }
+            });
+        }));
         let accent_input = cx.new(|cx| {
             let mut input = TextInput::new("#RRGGBB", cx).key_stop();
             input.set_text(Accent::hex(appearance::accent_color(settings.accent)), cx);

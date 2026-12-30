@@ -1166,9 +1166,13 @@ impl Explorer {
             KEYED,
             C::CopyPath,
         ));
-        entries.push(item(t!("cmd.copy_file_name"), KEYED, C::CopyFileName));
         entries.push(item(
-            t!("cmd.copy_file_name_without_extension"),
+            lab("copy_file_name", t!("cmd.copy_file_name")),
+            KEYED,
+            C::CopyFileName,
+        ));
+        entries.push(item(
+            lab("copy_file_name_without_extension", t!("cmd.copy_file_name_without_extension")),
             KEYED,
             C::CopyFileNameWithoutExtension,
         ));

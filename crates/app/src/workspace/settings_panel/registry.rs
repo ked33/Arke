@@ -785,7 +785,7 @@ pub(super) static ROWS: &[Row] = &[
         "sidebar.tabs_to_side",
         "move tabs to sidebar",
         "ops.center_title",
-        "省略号",
+        "settings.ellipsis_words",
     ]),
     // Browsing.
     Row::new(

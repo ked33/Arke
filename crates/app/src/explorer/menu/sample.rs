@@ -614,6 +614,11 @@ fn pin_button(key: &str, row: ShownRow, named: bool) -> ShownButton {
 fn label_of(command: MenuCommand) -> Label {
     let def = command_def(command);
     let text = t!(def.label).into_owned();
+    match command {
+        MenuCommand::CopyFileName => return lab("copy_file_name", text),
+        MenuCommand::CopyFileNameWithoutExtension => return lab("copy_file_name_without_extension", text),
+        _ => {}
+    }
     match def.access {
         Some(name) => lab(name, text),
         None => text.into(),

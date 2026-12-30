@@ -68,6 +68,8 @@ actions!(
 /// Key context of the search panel.
 const PANEL_CONTEXT: &str = "SearchPanel";
 
+const OPTIONS_KEY: &str = "alt-down";
+
 pub(crate) fn bind_keys(cx: &mut App) {
     let filter = Some("FilterBar");
     let panel = Some(PANEL_CONTEXT);
@@ -78,7 +80,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
         // so does Enter in the empty box, `on_filter_event`). Shift+Tab goes to the previous
         // stop (`workspace.rs`).
         KeyBinding::new("tab", BoxNext, filter),
-        KeyBinding::new("alt-down", PanelEnter, filter),
+        KeyBinding::new(OPTIONS_KEY, PanelEnter, filter),
         KeyBinding::new("up", PanelUp, panel),
         KeyBinding::new("down", PanelDown, panel),
         KeyBinding::new("left", PanelLeft, panel),
@@ -1277,7 +1279,7 @@ impl Explorer {
         Some(
             div()
                 .id("scope-chip")
-                .a11y_button(t!("scope.chip_tip"))
+                .a11y_button(t!("scope.chip_tip", key = crate::commands::display(OPTIONS_KEY, cx)))
                 .aria_description(scope.label().to_string())
                 .h(theme::s_20())
                 .px(theme::s_6())
@@ -1331,7 +1333,7 @@ impl Explorer {
                 // No tooltip while the strip it opens is showing: it would cover the strip.
                 .when(
                     !(focused && (self.query.is_empty() || self.panel.strip_open)),
-                    |d| d.tooltip_below(t!("scope.chip_tip")),
+                    |d| d.tooltip_below(t!("scope.chip_tip", key = crate::commands::display(OPTIONS_KEY, cx))),
                 )
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                     // Don't let the box's click select all text again.
@@ -1498,7 +1500,7 @@ impl Explorer {
                 if keyboard {
                     t!("scope.keys_hint").into_owned()
                 } else {
-                    t!("scope.open_hint").into_owned()
+                    t!("scope.open_hint", key = crate::commands::display(OPTIONS_KEY, cx)).into_owned()
                 },
             ));
         let panel = div()
