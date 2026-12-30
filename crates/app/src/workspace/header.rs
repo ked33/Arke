@@ -20,7 +20,7 @@ pub(crate) struct Header {
     pub(super) strip: Vec<Item>,
     pub(crate) title: Vec<Item>,
     pub(super) room: Pixels,
-    pub(super) editing: bool,
+    pub(crate) editing: bool,
 }
 
 impl Header {
