@@ -562,7 +562,9 @@ fn the_wheel_scrolls_the_tabs_to_both_ends(cx: &mut TestAppContext) {
                             delta: gpui::ScrollDelta::Lines(gpui::point(0., way)),
                             ..gpui::ScrollEvent::default()
                         });
-                        settle(cx);
+                        // Draw the new hit areas before the next notch. Settle fully at
+                        // each end instead of forcing four layouts of 30 tabs per event.
+                        super::kit::draw(cx);
                         notches += 1;
                         let now = offset(&ws, cx);
                         if (now - before).abs() < px(0.5) || notches > 400 {
@@ -571,6 +573,13 @@ fn the_wheel_scrolls_the_tabs_to_both_ends(cx: &mut TestAppContext) {
                             ));
                             break;
                         }
+                    }
+                    settle(cx);
+                    let final_offset = offset(&ws, cx);
+                    if (final_offset - end).abs() > px(0.5) {
+                        stuck.push(format!(
+                            "{place:?} active {active} at {at:?} way {way}: settled at {final_offset:?}, expected {end:?}"
+                        ));
                     }
                 }
             }
