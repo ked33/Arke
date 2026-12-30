@@ -600,6 +600,11 @@ impl Change {
             taken: BTreeMap::new(),
             swap: None,
         };
+        // Reset removes just this override. Native ties are legal, and Level already
+        // gives any explicit override on a neighbouring row priority over a default.
+        if change.value.is_none() {
+            return change;
+        }
         let Some(key) = change.key() else {
             return change;
         };
@@ -698,6 +703,21 @@ mod tests {
         assert_eq!(keys["copy"], "8");
         change.save(&mut keys, false);
         assert_eq!(keys["copy"], "");
+    }
+
+    #[test]
+    fn resetting_an_access_key_never_displaces_another_override() {
+        let mut settings = Settings::default();
+        settings.menu_access_keys = Overrides::from([
+            ("cut".into(), "8".into()),
+            ("copy".into(), "9".into()),
+        ]);
+        let mut copy = Row::named("copy", "Copy");
+        copy.default = Some('8');
+        let reset = Change::new(&settings, copy, None);
+        assert!(reset.taken.is_empty());
+        reset.save(&mut settings.menu_access_keys, false);
+        assert_eq!(settings.menu_access_keys, Overrides::from([("cut".into(), "8".into())]));
     }
 
     #[test]
