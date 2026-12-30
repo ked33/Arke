@@ -93,6 +93,16 @@ pub(super) fn hide_tab_close_button(p: &Page<'_>, _: &mut Context<SettingsPanel>
     )
 }
 
+pub(super) fn hide_new_tab_button(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    sub_row_with(
+        t!("settings.hide_new_tab_button"),
+        Some(t!("settings.hide_new_tab_button_desc")),
+        switch("hide-new-tab-button", p.s.hide_new_tab_button, |st| {
+            st.hide_new_tab_button = !st.hide_new_tab_button;
+        }),
+    )
+}
+
 /// Under the Tabs card: a double click on a tab closes it, but for a pinned one (#471). Off at
 /// first, so a double click only shows the tab, as before.
 pub(super) fn tab_double_click(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {

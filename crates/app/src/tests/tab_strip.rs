@@ -295,6 +295,7 @@ fn wrapping_moves_the_paper_and_hits_the_tab_on_the_clicked_row(cx: &mut TestApp
     super::kit::change_and_settle(cx, |s| {
         s.tab_max_width = 160;
         s.wrap_tabs = true;
+        s.hide_new_tab_button = false;
     });
     let strip = bounds(cx, "tab-strip");
     let last = bounds(cx, "tab-9");
@@ -436,6 +437,7 @@ fn edges(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> (bool, bool) {
 #[gpui::test]
 fn scroll_buttons_show_when_the_tabs_overflow(cx: &mut TestAppContext) {
     let (ws, cx) = strip_with_tabs(cx, 14, 3, 1200.);
+    super::kit::change_and_settle(cx, |s| s.hide_new_tab_button = false);
     assert!(
         cx.debug_bounds("strip-scroll-left").is_none()
             && cx.debug_bounds("strip-scroll-right").is_none(),

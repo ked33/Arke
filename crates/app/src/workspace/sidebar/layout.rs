@@ -17,7 +17,7 @@ use gpui::{
 
 use super::Sidebar;
 use super::sections::{section_id, section_label, section_rule};
-use super::tabs::tab_layout_button;
+use super::tabs::tabs_to_top_button;
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::explorer::drop_policy::Target as DropTarget;
@@ -554,7 +554,7 @@ impl Sidebar {
                             })),
                     )
                     .child(self.new_tab_button(cx))
-                    .child(tab_layout_button(false, cx)),
+                    .child(tabs_to_top_button(cx)),
             });
         self.nav_row(
             header,

@@ -194,14 +194,15 @@ impl Explorer {
         true
     }
 
-    /// Top bar button plus its open list, with the line a screen reader is told of the jobs
-    /// ([`crate::op_news`]); takes no space when there are no jobs.
-    pub(super) fn render_op_center(
+    /// The operations button, list and screen reader announcements ([`crate::op_news`]).
+    /// The compact sidebar button shows speed in its tooltip. An empty list takes no space.
+    pub(crate) fn render_op_center(
         &self,
+        compact: bool,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let button = self.op_center_and_list(window, cx)?;
+        let button = self.op_center_and_list(compact, window, cx)?;
         let (turn, line) = OpCenter::news(cx).unzip();
         Some(
             div()
@@ -215,7 +216,12 @@ impl Explorer {
         )
     }
 
-    fn op_center_and_list(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn op_center_and_list(
+        &self,
+        compact: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let jobs = OpCenter::jobs(cx);
         if jobs.is_empty() {
             return None;
@@ -266,15 +272,18 @@ impl Explorer {
             t!("ops.center_running", count = running.len()).into_owned()
         };
         let busy = !running.is_empty();
-        // Speed next to the ring (first running job with a known speed)
+        // The first running job with a known speed.
         let speed = jobs
             .iter()
             .rev()
             .filter(|job| job.running())
             .find_map(crate::op_center::Job::speed_text);
         let ring = busy.then(|| self.header_ring(&running, overall, cx));
-        let button = button(ring, unseen, open, tip, speed, cx);
+        let button = button(ring, unseen, open, tip, speed, compact, cx);
         let viewport = window.viewport_size();
+        // The sidebar's button is close to the left edge. Leave room for the margins when
+        // the list snaps into the window, even with large text.
+        let width = panel_w().min((viewport.width - theme::s_8() * 2.).max(px(0.)));
         // A short window: the list ends above the window's edge (and scrolls) rather than being
         // pushed up over its own button. It opens under the button, which is centered in the
         // title row.
@@ -287,7 +296,7 @@ impl Explorer {
                 return Some(button.into_any_element());
             };
             let panel = crate::motion::leave(
-                panel(rows, max_h, cx),
+                panel(rows, width, max_h, cx),
                 ghost.id("op-center-leave"),
                 0.,
                 -crate::motion::NUDGE,
@@ -299,7 +308,7 @@ impl Explorer {
         });
         let scrim = click_away("op-center-scrim", viewport, close).with_priority(1);
         let panel = crate::motion::appear(
-            panel(rows, max_h, cx),
+            panel(rows, width, max_h, cx),
             "op-center-appear",
             0.,
             -crate::motion::NUDGE,
@@ -344,21 +353,27 @@ fn button(
     ring: Option<(f32, f32, bool)>,
     unseen: Option<bool>,
     open: bool,
-    tip: String,
+    label: String,
     speed: Option<String>,
+    compact: bool,
     cx: &mut Context<Explorer>,
 ) -> gpui::Stateful<gpui::Div> {
     let busy = ring.is_some();
+    let (tip, speed) = match (compact, speed) {
+        (true, Some(rate)) => (format!("{label}{}{rate}", t!("ops.separator")), None),
+        (_, speed) => (label.clone(), speed),
+    };
     div()
         .id("op-center")
         .debug_selector(|| "op-center".to_owned())
-        .a11y_button(tip.clone())
+        .a11y_button(label)
         .a11y_open_close(open, cx.entity().downgrade(), |this, _, cx| {
             this.toggle_ops(cx);
         })
         .relative()
         .h(theme::h_ctl())
         .min_w(theme::h_ctl())
+        .when(compact, |d| d.w(theme::h_ctl()))
         .px(if speed.is_some() { theme::s_8() } else { px(0.) })
         .gap(theme::s_6())
         .flex()
@@ -410,6 +425,7 @@ fn button(
 /// so their left and right edges line up.
 fn panel(
     rows: Vec<Row>,
+    width: gpui::Pixels,
     max_h: gpui::Pixels,
     cx: &mut Context<Explorer>,
 ) -> gpui::Stateful<gpui::Div> {
@@ -428,7 +444,7 @@ fn panel(
         .debug_selector(|| "op-center-panel".to_owned())
         .a11y(gpui::Role::List, t!("ops.center_title"))
         .occlude()
-        .w(panel_w())
+        .w(width)
         .max_h(max_h)
         .overflow_y_scroll()
         .p(theme::s_8())

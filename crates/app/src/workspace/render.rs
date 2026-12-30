@@ -21,7 +21,6 @@ use super::{
 use crate::a11y::A11yExt as _;
 use crate::settings::SettingsStore;
 use crate::theme::{self, UiFont as _};
-use crate::workspace::TooltipBelowExt as _;
 
 /// The space above the Ctrl+T palette, which it takes back in a window too short for both.
 fn above_palette() -> gpui::Div {
@@ -926,61 +925,21 @@ impl Workspace {
             .when(list, |d| {
                 d.child(Self::all_tabs_list(part, tabstrip::TitleFold::KEPT, cx))
             })
-            .when(!in_title, |d| d.children(self.strip_row_end(part, cx)))
+            .when(!in_title, |d| {
+                d.when(Self::show_new_tab_button(cx), |d| {
+                    d.child(Self::strip_new_tab(part, cx))
+                })
+                .child(
+                    strip_drag_area(cx)
+                        .debug_selector(|| part.selector("strip-drag"))
+                        .flex_1()
+                        .min_w(theme::s_32())
+                        .h_full(),
+                )
+            })
             // After the tabs, so it reads their layout of this frame.
             .child(self.strip_watch(side, edges, place, wrap))
             .into_any_element()
-    }
-
-    /// What the strip's own row has after the tabs: "+", the drag area, the saved workspace's
-    /// name with the Workspaces button, and the tab layout button; the last three once, at the
-    /// end of the row.
-    fn strip_row_end(
-        &self,
-        part: &tabstrip::StripPart,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
-        let side = part.two.then_some(part.is_right());
-        let (name, command) = super::palette_overlay::new_tab_button_hint(cx);
-        let tip = crate::commands::with_key(&name, command, cx);
-        let mut end = vec![
-            div()
-                .id("strip-new-tab")
-                .debug_selector(|| part.selector("strip-new-tab"))
-                .a11y_button(name)
-                .when_some(crate::commands::key_now(command, cx), |d, key| {
-                    d.aria_keyshortcuts(key)
-                })
-                .tooltip_below(tip)
-                .size(theme::h_ctl())
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .rounded(theme::r_8())
-                .cursor_pointer()
-                .hover(|s| s.bg(theme::wash_strong()))
-                .child(
-                    gpui::svg()
-                        .path(crate::assets::Icon::Plus.path())
-                        .size(theme::icon())
-                        .text_color(theme::text_muted()),
-                )
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    this.new_tab_on(side, window, cx);
-                }))
-                .into_any_element(),
-            strip_drag_area(cx)
-                .debug_selector(|| part.selector("strip-drag"))
-                .flex_1()
-                .min_w(theme::s_32())
-                .h_full()
-                .into_any_element(),
-        ];
-        if part.ends_row() {
-            end.push(sidebar::tab_layout_button(true, cx).into_any_element());
-        }
-        end
     }
 
     /// "+" of a strip: a new tab on its side (`None`: the only strip), as Ctrl+T there.

@@ -1162,6 +1162,15 @@ pub(super) static ROWS: &[Row] = &[
     .sub()
     .words(&["close", "x", "ellipsis"])
     .holds(on_off!(hide_tab_close_button)),
+    Row::new(
+        (P::TabsWindows, G::Tabs, 14),
+        "hide-new-tab-button",
+        "settings.hide_new_tab_button",
+        tabs_sidebar::hide_new_tab_button,
+    )
+    .sub()
+    .words(&["+", "new tab", "ctrl+t"])
+    .holds(on_off!(hide_new_tab_button)),
     // On the Tabs card (#471).
     Row::new(
         (P::TabsWindows, G::Tabs, 15),
@@ -1911,6 +1920,7 @@ mod tests {
             tab_max_width: 120,
             wrap_tabs: false,
             hide_tab_close_button: false,
+            hide_new_tab_button: false,
             external_copy: "copy.exe".to_owned(),
             ..Settings::default()
         };
@@ -1926,6 +1936,7 @@ mod tests {
                 "tab-max-width",
                 "wrap-tabs",
                 "hide-tab-close-button",
+                "hide-new-tab-button",
                 "external-copy"
             ]
         );

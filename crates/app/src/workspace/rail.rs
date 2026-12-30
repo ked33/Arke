@@ -450,6 +450,17 @@ impl Workspace {
         })
     }
 
+    /// Keep operations off the tabs while the full sidebar has its collapse button and room
+    /// for both Back and the ring. The layout editor needs every navigation control visible.
+    pub(super) fn ops_in_sidebar(cx: &App) -> bool {
+        Self::tabs_in_title(cx)
+            && !theme::sidebar_gone()
+            && !theme::sidebar_collapsed()
+            && !Self::sidebar_toggle_hidden(cx)
+            && !marks::on()
+            && Sidebar::brand_nav_room() >= (theme::h_ctl() + theme::s_2()) * 2.
+    }
+
     /// The pointer moved over the column, to `x` in the window, or left it (`None`): open the full
     /// sidebar over the content once it has rested there, still, for a moment, where the settings
     /// say it does. Moving again, clicking or leaving before then cancels it.
@@ -583,7 +594,7 @@ impl Sidebar {
     /// drawn faded. Whatever is in the panes' bars leaves the row the mark, the drag area and the
     /// sidebar's button.
     fn brand_row_items(editing: bool, cx: &App) -> Vec<(crate::layout::Item, bool)> {
-        let here: Vec<(crate::layout::Item, bool)> = SettingsStore::try_global(cx).map_or_else(
+        SettingsStore::try_global(cx).map_or_else(
             || {
                 crate::layout::Region::Nav
                     .items()
@@ -599,14 +610,12 @@ impl Sidebar {
                     .filter(|(_, hidden)| editing || !hidden)
                     .collect()
             },
-        );
-        if editing { here } else { Self::fitting(here) }
+        )
     }
 
-    /// Vertical tabs: the sidebar top row has the Arke mark, then back, forward and refresh for the
-    /// active pane (like Arc); the rest is window drag area. The mark sits on the sidebar's icon
-    /// column; no name, since the taskbar and Alt+Tab already show it.
-    pub(super) fn render_brand_row(&self, cx: &App) -> Option<gpui::Div> {
+    /// The mark and navigation sit on the left, operations and the sidebar toggle on the right.
+    /// The space between them drags the window.
+    pub(super) fn render_brand_row(&self, ops: Option<AnyElement>, cx: &App) -> Option<gpui::Div> {
         use crate::explorer::{GoForward, Refresh, ghost_button, ghost_button_signal};
         let view = self.props.view.clone()?;
         let (can_back, can_forward, can_refresh) = view.read(cx).nav_state();
@@ -621,7 +630,10 @@ impl Sidebar {
         let props = &self.props;
         let (back_tip, forward_tip) = props.nav_tips.clone();
         let editing = marks::on();
-        let here = Self::brand_row_items(editing, cx);
+        let mut here = Self::brand_row_items(editing, cx);
+        if !editing {
+            Self::fit_navigation(&mut here, ops.is_some());
+        }
         // Where the layout editor finds the group's buttons and the row (`layout/marks.rs`).
         let mark = |item| marks::mark(div(), Mark::Item(item));
         let mut buttons: Vec<AnyElement> = Vec::new();
@@ -703,26 +715,31 @@ impl Sidebar {
                         .flex_1()
                         .min_w_0(),
                 )
+                .children(ops)
                 .children(toggle),
         )
+    }
+
+    /// Room for controls after reserving the mark, the collapse button and their gaps.
+    fn brand_nav_room() -> gpui::Pixels {
+        let mark = theme::s_4() + theme::icon() + theme::s_8() + theme::s_2();
+        let toggle = theme::s_2() + theme::h_ctl() + theme::s_8();
+        theme::sidebar_full_width() - theme::s_12() - mark - toggle
     }
 
     /// The buttons of the sidebar's top row a narrow sidebar has room for, beside the mark and the
     /// sidebar's own button, which they pushed out over the tabs (#985). The layout editor's goes
     /// first (it is in the menus too), then Refresh (F5), then Forward.
-    fn fitting(mut here: Vec<(crate::layout::Item, bool)>) -> Vec<(crate::layout::Item, bool)> {
+    fn fit_navigation(here: &mut Vec<(crate::layout::Item, bool)>, has_ops: bool) {
         use crate::layout::Item;
-        let mark = theme::s_4() + theme::icon() + theme::s_8() + theme::s_2();
-        let toggle = theme::s_2() + theme::h_ctl() + theme::s_8();
-        let room = theme::sidebar_full_width() - theme::s_12() - mark - toggle;
         let button = theme::h_ctl() + theme::s_2();
+        let room = Self::brand_nav_room();
         for item in [Item::EditLayout, Item::Refresh, Item::Forward] {
-            if button * here.len() as f32 <= room {
+            if button * (here.len() + usize::from(has_ops)) as f32 <= room {
                 break;
             }
             here.retain(|(i, _)| *i != item);
         }
-        here
     }
 
     /// Back in the sidebar's top row: with Settings or a page with nothing before it open, it
@@ -1630,7 +1647,7 @@ impl Sidebar {
             .border_r_1()
             .border_color(theme::line())
             .shadow(theme::elev_float())
-            .children(self.render_brand_row(cx))
+            .children(self.render_brand_row(None, cx))
             .children(
                 Self::home_sticky(cx)
                     .then(|| self.render_home_button(false, cx))

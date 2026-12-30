@@ -260,6 +260,11 @@ pub(super) fn wrapped_overflow(scroll: &ScrollHandle, window: &Window) -> bool {
 }
 
 impl Workspace {
+    /// Both top strip placements share this setting. The sidebar keeps its own button.
+    pub(super) fn show_new_tab_button(cx: &App) -> bool {
+        SettingsStore::try_global(cx).is_some_and(|s| !s.read(cx).settings.hide_new_tab_button)
+    }
+
     pub(super) fn wrap_tabs(cx: &App) -> bool {
         Self::horizontal_tabs(cx)
             && SettingsStore::try_global(cx).is_some_and(|s| s.read(cx).settings.wrap_tabs)

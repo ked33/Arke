@@ -474,10 +474,7 @@ impl Explorer {
                 .child(Self::title_drag("search-trail", cx).flex_1())
                 .into_any_element(),
         );
-        controls.extend(
-            self.render_op_center(window, cx)
-                .map(IntoElement::into_any_element),
-        );
+        controls.extend(self.render_op_center(false, window, cx));
         controls.extend(cx.has_global::<AdminAlone>().then(admin_mark));
         // The window buttons and the space after them, which the bands above and below the
         // controls leave alone (maximized, the buttons reach up to the screen edge).
@@ -508,15 +505,19 @@ impl Explorer {
         .into_any_element()
     }
 
-    /// The operations button (the progress ring and its list) for the window's own title row,
-    /// with the tab strip in the title bar (`workspace/title_bar.rs`), and [`admin_mark`]; none
-    /// without jobs or the mark.
+    /// The administrator mark stays in the title row even when the sidebar has the operations
+    /// button. With neither, the row reserves no space for them.
     pub(crate) fn render_title_ops(
         &self,
+        show_ops: bool,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let ops = self.render_op_center(window, cx);
+        let ops = if show_ops {
+            self.render_op_center(false, window, cx)
+        } else {
+            None
+        };
         if !cx.has_global::<AdminAlone>() {
             return ops;
         }
