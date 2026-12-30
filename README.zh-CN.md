@@ -1,7 +1,7 @@
 > [!NOTE]
 > **[ked33/Arke](https://github.com/ked33/Arke) · 非官方 Windows x64 便携版**
 >
-> 登录 GitHub，打开 [Windows x64 Portable](https://github.com/ked33/Arke/actions/workflows/windows-x64-portable.yml)，选择成功的构建，在 **Artifacts** 下载 **Arke-Windows-x64-Portable**。解压一次即可运行 `arke.exe`。每份构建保留 14 天，程序不自动更新。
+> 登录 GitHub，打开 [main 分支的 Windows x64 便携版构建](https://github.com/ked33/Arke/actions/workflows/windows-x64-portable.yml?query=branch%3Amain)，选择最近一次成功的构建，在 **Artifacts** 下载 **Arke-Windows-x64-Portable**。解压一次即可运行 `arke.exe`。每份构建保留 14 天，程序不自动更新。
 >
 > 2026-12-30，ked33 调整了本仓库的云端构建和打包流程。下方说明和发布链接来自[上游 Arke](https://github.com/Koimsurai/Arke)。本仓库禁止在本机编译，详见 [AGENTS.md](AGENTS.md)。
 

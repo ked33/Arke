@@ -1,7 +1,7 @@
 > [!NOTE]
 > **[ked33/Arke](https://github.com/ked33/Arke) · Unofficial Windows x64 portable builds** · [简体中文](README.zh-CN.md)
 >
-> Open [Windows x64 Portable](https://github.com/ked33/Arke/actions/workflows/windows-x64-portable.yml), choose a successful run and download **Arke-Windows-x64-Portable** under **Artifacts** while signed in. Extract once and run `arke.exe`. Each build is kept for 14 days and has automatic updates disabled.
+> Sign in to GitHub, open [Windows x64 Portable builds from main](https://github.com/ked33/Arke/actions/workflows/windows-x64-portable.yml?query=branch%3Amain) and choose the latest successful run. Download **Arke-Windows-x64-Portable** under **Artifacts**, extract once and run `arke.exe`. Each build is kept for 14 days and has automatic updates disabled.
 >
 > On 2026-12-30, ked33 changed the CI and packaging for this repository. The documentation and release links below refer to [upstream Arke](https://github.com/Koimsurai/Arke). See [AGENTS.md](AGENTS.md) for this repository's cloud-only build rules.
 
