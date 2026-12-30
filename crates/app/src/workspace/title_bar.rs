@@ -66,12 +66,14 @@ impl Workspace {
             return Vec::new();
         }
         let fallback = self.title_owns_pane_buttons();
-        let controls = self
+        let mut controls = self
             .active_view()
             .clone()
             .update(cx, |e, cx| e.render_title_controls(fallback, window, cx));
-        let buttons = crate::explorer::caption_buttons(window).into_any_element();
-        controls.into_iter().chain([buttons]).collect()
+        if let (Some(buttons), _) = crate::explorer::caption_group(window, cx) {
+            controls.push(buttons.pl(theme::s_8()).into_any_element());
+        }
+        controls
     }
 
     /// The start of a page's own title row (tabs on top in a row of their own): the mark and
@@ -197,9 +199,14 @@ impl Workspace {
             .active_view()
             .clone()
             .update(cx, |e, cx| e.render_title_controls(fallback, window, cx));
-        // The window buttons and the space after them, which the bands above and below the
-        // controls leave alone (maximized, the buttons reach up to the screen edge).
-        let caption_w = theme::h_ctl() * 3. + theme::s_2() * 2. + theme::s_8();
+        let (caption, caption_w) = crate::explorer::caption_group(window, cx);
+        // Without a trailing control the strip's own drag area reaches the right edge.
+        let has_tail = caption.is_some() || !strip.is_empty() || !controls.is_empty();
+        let end = if has_tail {
+            theme::s_8()
+        } else {
+            gpui::Pixels::ZERO
+        };
         div()
             .id("title-row")
             .debug_selector(|| "title-row".to_owned())
@@ -209,7 +216,7 @@ impl Workspace {
             .items_start()
             .h(self.strip_height(window, cx))
             .child(tabstrip::measure_width(&cells.row))
-            .children(Self::title_bands(caption_w, cx))
+            .children(Self::title_bands(caption_w + end, cx))
             .child(self.render_title_part(&left, &header, window, cx))
             .children(right.map(|right| self.render_title_part(&right, &header, window, cx)))
             .child(
@@ -222,13 +229,15 @@ impl Workspace {
                     .child(tabstrip::measure_width(&cells.tail))
                     .children(strip)
                     .children(controls)
-                    .child(crate::explorer::caption_group(window))
-                    .child(
-                        drag_area("title-end", cx)
-                            .debug_selector(|| "title-end".to_owned())
-                            .w(theme::s_8())
-                            .h_full(),
-                    ),
+                    .children(caption)
+                    .when(has_tail, |d| {
+                        d.child(
+                            drag_area("title-end", cx)
+                                .debug_selector(|| "title-end".to_owned())
+                                .w(end)
+                                .h_full(),
+                        )
+                    }),
             )
             .into_any_element()
     }

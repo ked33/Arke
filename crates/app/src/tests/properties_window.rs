@@ -204,6 +204,10 @@ fn a_long_name_leaves_the_caption_buttons_in_the_window(cx: &mut TestAppContext)
     let path = format!(r"C:\p\{name}");
     let (view, cx) = props(cx, &fs, &shell, &[(path.as_str(), false)]);
     ready(cx, &view);
+    // Hiding all three buttons on the main window leaves Properties unchanged.
+    super::kit::change_and_settle(cx, |s| {
+        s.nav_hidden = vec!["win_min".into(), "win_max".into(), "win_close".into()];
+    });
     cx.simulate_resize(gpui::size(gpui::px(420.), gpui::px(700.)));
     cx.run_until_parked();
 

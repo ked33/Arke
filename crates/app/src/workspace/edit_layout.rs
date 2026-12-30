@@ -84,6 +84,9 @@ pub(in crate::workspace) const fn item_icon(item: Item) -> Icon {
         Item::NewTab => Icon::Plus,
         Item::TabsToSide => Icon::TabsSide,
         Item::CloseTab => Icon::Close,
+        Item::WindowMinimize => Icon::WinMin,
+        Item::WindowMaximize => Icon::WinMax,
+        Item::WindowClose => Icon::WinClose,
         Item::SidebarToggle => Icon::Sidebar,
         Item::Paste => Icon::Paste,
         Item::NewFolder => Icon::FolderPlus,
@@ -469,10 +472,7 @@ impl Arrangement {
         let mut stops: Vec<Stop> = self.nav_top.iter().map(|i| Stop::Piece(*i)).collect();
         stops.extend(places::with_places(&self.sections, &self.places));
         stops.extend(self.foot.iter().map(|i| Stop::Piece(*i)));
-        // The sidebar's button (#948), which only hides: after the sections, so they keep
-        // their places after the navigation group's.
-        stops.push(Stop::Piece(Item::SidebarToggle));
-        stops.push(Stop::Piece(Item::CloseTab));
+        stops.extend(Item::FIXED_NAV.map(Stop::Piece));
         stops.extend(self.header.iter().copied().map(Stop::Piece));
         stops.extend(self.nav_pane.iter().map(|i| Stop::Piece(*i)));
         stops.extend(
@@ -514,7 +514,7 @@ impl Arrangement {
             .chain(&self.sections)
             .chain(&self.foot)
             .copied()
-            .chain([Item::SidebarToggle, Item::CloseTab])
+            .chain(Item::FIXED_NAV)
     }
 }
 
@@ -1482,7 +1482,7 @@ impl Paint {
                     this.point_layout_cursor(stop, cx);
                 }),
             )
-            .when(hidden || item == Item::CloseTab, |d| {
+            .when(hidden || item.click_toggles(), |d| {
                 d.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     this.activate_layout_item(item, cx);
                 }))
@@ -2400,12 +2400,12 @@ impl Workspace {
         self.layout_said(said, cx);
     }
 
-    /// Click or Enter restores a hidden slot. The per-tab close button has no
-    /// drag gesture, so the same action also hides it when visible.
+    /// Click, Enter or Space restores a hidden slot. For the fixed tab and window
+    /// buttons the same action also hides a visible one.
     fn activate_layout_item(&mut self, item: Item, cx: &mut Context<Self>) {
         let said = change(cx, |s| {
             let hidden = layout::is_hidden(item, s);
-            (hidden || item == Item::CloseTab).then(|| {
+            (hidden || item.click_toggles()).then(|| {
                 layout::set_hidden(s, item, !hidden);
                 layout::hidden_text(item, !hidden)
             })

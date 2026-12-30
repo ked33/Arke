@@ -88,13 +88,17 @@ fn reset_layout_resets_everything_and_undo_restores(cx: &mut TestAppContext) {
     assert!(!drawn(cx, "settings-layout-undo"), "nothing to reset");
 
     change_everywhere(cx);
+    change(cx, |s| layout::set_hidden(s, layout::Item::WindowClose, true));
+    assert!(!drawn(cx, "win-close"));
     let before = Snapshot::of(&current(cx));
     assert!(!layout::is_all_builtin(&current(cx)));
     click(cx, "settings-layout-reset");
+    assert!(drawn(cx, "win-close"));
     assert!(layout::is_all_builtin(&current(cx)), "all of it is reset");
     assert!(drawn(cx, "settings-layout-undo"), "Undo is offered");
 
     click(cx, "settings-layout-undo");
+    assert!(!drawn(cx, "win-close"));
     assert_eq!(Snapshot::of(&current(cx)), before, "Undo brings it back");
     assert!(!drawn(cx, "settings-layout-undo"));
     assert_eq!(
@@ -124,6 +128,12 @@ fn a_hidden_item_listed_in_settings_shows_again(cx: &mut TestAppContext) {
         );
     }
     assert!(!drawn(cx, "settings-layout-show-Copy"));
+
+    change(cx, |s| layout::set_hidden(s, layout::Item::WindowMaximize, true));
+    assert!(!drawn(cx, "win-max"));
+    click(cx, "settings-layout-show-WindowMaximize");
+    assert!(drawn(cx, "win-max"));
+    assert!(!drawn(cx, "settings-layout-show-WindowMaximize"));
 
     click(cx, "settings-layout-show-Cut");
     assert!(current(cx).pane_bar_hidden.is_empty(), "Cut is shown again");

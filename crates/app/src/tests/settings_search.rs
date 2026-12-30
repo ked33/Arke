@@ -164,6 +164,10 @@ fn chinese_and_english_find_the_same_setting(cx: &mut TestAppContext) {
         "sidebar.tabs_to_side",
         "ops.center_title",
         "layout.arke_logo",
+        "window.minimize",
+        "window.maximize",
+        "window.restore",
+        "window.close",
     ] {
         for query in [t!(key), t!(key, locale = "en")] {
             let found = search(cx, &query);
