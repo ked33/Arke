@@ -239,19 +239,43 @@ impl Workspace {
             return;
         };
         cx.notify();
+        let target = self.arke_window_at(screen, window, cx);
+        self.transfer_tab(from, target, Some(screen), window, cx);
+    }
+
+    /// The keyboard always asks for a fresh window. Don't move a page without its content
+    /// or let the position of the mouse choose an existing window.
+    pub(super) fn move_tab_to_new_window(&self, window: &Window, cx: &mut Context<Self>) {
+        let tab = &self.tabs[self.active];
+        if self.tab_has_home(self.active) || tab.panes.iter().any(|p| {
+            self.page_icon(p.view.entity_id()).is_some() || p.view.read(cx).kept_path().is_none()
+        }) {
+            return;
+        }
+        self.transfer_tab(self.active, None, None, window, cx);
+    }
+
+    fn transfer_tab(
+        &self,
+        from: usize,
+        target: Option<(WindowHandle<Self>, Point<Pixels>)>,
+        screen: Option<Point<Pixels>>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(id) = self.tabs.get(from).map(|t| t.id) else {
             return;
         };
-        let target = self.arke_window_at(screen, window, cx);
         if target.is_none() && self.tabs.len() == 1 {
             return;
         }
         let Some(moved) = self.moved_tab(from, cx) else {
             return;
         };
-        let bounds = target
-            .is_none()
-            .then(|| self.torn_window_bounds(screen, window, cx));
+        let bounds = target.is_none().then(|| match screen {
+            Some(point) => self.torn_window_bounds(point, window, cx),
+            None => window.window_bounds().get_bounds(),
+        });
         let services = self.services.clone();
         let source = window.window_handle().downcast::<Self>();
         // Windows open and close outside this window's event handling.
@@ -265,6 +289,13 @@ impl Workspace {
                     })
                     .is_ok(),
                 (None, Some(bounds)) => {
+                    let bounds = if screen.is_none() {
+                        crate::window_place::clear_of_open_windows(
+                            gpui::WindowBounds::Windowed(bounds), cx,
+                        ).get_bounds()
+                    } else {
+                        bounds
+                    };
                     crate::app_windows::open_moved_tab_window(cx, &services, moved, bounds)
                         .is_some()
                 }

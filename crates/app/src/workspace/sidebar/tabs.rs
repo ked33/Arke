@@ -505,14 +505,19 @@ impl Sidebar {
         }))
     }
 
-    fn tab_close_button(&self, ix: usize) -> IconButton {
+    fn tab_close_button(&self, ix: usize, cx: &App) -> IconButton {
+        let label = t!("sidebar.close_tab");
+        let tip = if ix == self.props.tabs.active {
+            let split = self.props.tabs.rows[ix].is_split();
+            crate::commands::with_key(&label, super::menu::tab_close_key(split, cx), cx)
+        } else {
+            label.into_owned()
+        };
         IconButton::new(("tab-close", ix), Icon::Close, t!("sidebar.close_tab").into_owned())
             .size(IconButtonSize::Small)
             .icon_color(theme::text_subtle())
             // Every icon-only button says what it does, as the pin beside it does.
-            .tooltip(crate::workspace::tooltip(
-                t!("sidebar.close_tab").to_string(),
-            ))
+            .tooltip(crate::workspace::tooltip(tip))
             .on_click(self.on_window(move |this, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 // The next tab comes under the pointer: a second click there isn't a double
@@ -595,7 +600,7 @@ impl Sidebar {
         let beside = tabs.beside == Some(ix);
         let split = tab.is_split();
         let group = SharedString::from(format!("tab-{ix}"));
-        let close_button = self.tab_close_button(ix);
+        let close_button = self.tab_close_button(ix, cx);
         let horizontal = Workspace::horizontal_tabs(cx);
         // Tabs on top: the close button sits over the end of the tab and takes its room from the
         // title only where it shows (the active tab, the one under the pointer), so the other

@@ -188,6 +188,8 @@ pub(crate) enum MenuCommand {
     Delete,
     /// Delete's key with Shift: no Recycle Bin, after asking (Shift+Delete).
     DeleteForever,
+    CopyFileName,
+    CopyFileNameWithoutExtension,
     CopyPath,
     /// Details tree: the item's path below the folder shown (`src\ui\view.rs`).
     CopyRelativePath,
@@ -408,8 +410,36 @@ fn drop_shadowed_button_keys(entries: &mut [MenuEntry], which: impl Fn(&MenuItem
 /// user can change. The shortcut column shows that key as it is now, or none. A row not here keeps
 /// the key it is built with: one that can't change (Enter opens).
 pub(crate) const fn command_id(command: MenuCommand) -> Option<&'static str> {
+    use arke_core::SortColumn;
+    use crate::settings::FolderOrder;
     match command {
         MenuCommand::Custom(key) => Some(key),
+        MenuCommand::SortDirection(true) => Some("sort_ascending"),
+        MenuCommand::SortDirection(false) => Some("sort_descending"),
+        MenuCommand::GroupBy(None) => Some("group_by_sort"),
+        MenuCommand::FolderOrder(FolderOrder::First) => Some("folders_first"),
+        MenuCommand::FolderOrder(FolderOrder::AlwaysFirst) => Some("folders_always_first"),
+        MenuCommand::FolderOrder(FolderOrder::Mixed) => Some("folders_mixed"),
+        MenuCommand::SortBy(SortColumn::Name) => Some("sort_by_name"),
+        MenuCommand::GroupBy(Some(SortColumn::Name)) => Some("group_by_name"),
+        MenuCommand::SortBy(SortColumn::Modified) => Some("sort_by_modified"),
+        MenuCommand::GroupBy(Some(SortColumn::Modified)) => Some("group_by_modified"),
+        MenuCommand::SortBy(SortColumn::Created) => Some("sort_by_created"),
+        MenuCommand::GroupBy(Some(SortColumn::Created)) => Some("group_by_created"),
+        MenuCommand::SortBy(SortColumn::Type) => Some("sort_by_type"),
+        MenuCommand::GroupBy(Some(SortColumn::Type)) => Some("group_by_type"),
+        MenuCommand::SortBy(SortColumn::Size) => Some("sort_by_size"),
+        MenuCommand::GroupBy(Some(SortColumn::Size)) => Some("group_by_size"),
+        MenuCommand::SortBy(SortColumn::Extension) => Some("sort_by_extension"),
+        MenuCommand::GroupBy(Some(SortColumn::Extension)) => Some("group_by_extension"),
+        MenuCommand::SortBy(SortColumn::Attributes) => Some("sort_by_attributes"),
+        MenuCommand::GroupBy(Some(SortColumn::Attributes)) => Some("group_by_attributes"),
+        MenuCommand::SortBy(SortColumn::Dimensions) => Some("sort_by_dimensions"),
+        MenuCommand::GroupBy(Some(SortColumn::Dimensions)) => Some("group_by_dimensions"),
+        MenuCommand::SortBy(SortColumn::Length) => Some("sort_by_length"),
+        MenuCommand::GroupBy(Some(SortColumn::Length)) => Some("group_by_length"),
+        MenuCommand::SortBy(SortColumn::Bitrate) => Some("sort_by_bitrate"),
+        MenuCommand::GroupBy(Some(SortColumn::Bitrate)) => Some("group_by_bitrate"),
         _ => command_def(command).id,
     }
 }
@@ -743,7 +773,7 @@ fn checked_item_if(
     checked: bool,
     enabled: bool,
 ) -> MenuEntry {
-    match checked_item(label, None, command, checked) {
+    match checked_item(label, KEYED, command, checked) {
         MenuEntry::Item(item) => MenuEntry::Item(MenuItem { enabled, ..item }),
         other => other,
     }

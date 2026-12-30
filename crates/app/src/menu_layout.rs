@@ -115,7 +115,7 @@ pub(crate) fn item_of(hidden: &str) -> Option<&str> {
 /// they fit, in groups as there. It draws none of the others just as built; what a layout lacks is
 /// added by it. Only lines every menu with the rows around them has are in it: the one below the
 /// cloud's rows comes with them (`part_cloud_items`).
-pub(crate) const DEFAULT: [&str; 58] = [
+pub(crate) const DEFAULT: [&str; 60] = [
     "icon:cut",
     "icon:copy",
     "icon:rename",
@@ -167,6 +167,8 @@ pub(crate) const DEFAULT: [&str; 58] = [
     "shelf",
     "cloud",
     "copy_path",
+    "copy_file_name",
+    "copy_file_name_without_extension",
     "relative_path",
     "reveal",
     "properties",

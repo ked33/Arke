@@ -13,13 +13,15 @@
 
 use std::collections::BTreeMap;
 
+use arke_core::SortColumn;
 use gpui::{
     Action, App, Entity, Global, KeyBinding, KeyBindingContextPredicate, KeybindingKeystroke,
     Keystroke, OperatingSystem,
 };
 
 use crate::custom_commands::CustomCommand;
-use crate::settings::SettingsStore;
+use crate::explorer::{MenuCommand as Menu, MenuShortcut};
+use crate::settings::{FolderOrder, SettingsStore};
 
 /// Where each kind of command is bound.
 const WORKSPACE: &[&str] = &["Workspace"];
@@ -286,12 +288,18 @@ pub(crate) static COMMANDS: &[Command] = &[
     command!("toggle_pin_tab", WORKSPACE, [], crate::workspace::TogglePinTab),
     command!("rename_tab", WORKSPACE, [], crate::workspace::RenameTab),
     command!("toggle_folder_favorite", WORKSPACE, [], crate::workspace::ToggleFolderFavorite),
+    command!("close_whole_tab", WORKSPACE, [], crate::workspace::CloseWholeTab),
     command!("close_other_tabs", WORKSPACE, [], crate::workspace::CloseOtherTabs),
+    command!("close_tabs_before", WORKSPACE, [], crate::workspace::CloseTabsBefore),
     command!("close_tabs_after", WORKSPACE, [], crate::workspace::CloseTabsAfter),
     command!("close_duplicate_tabs", WORKSPACE, [], crate::workspace::CloseDuplicateTabs),
+    command!("close_tabs_on_side", WORKSPACE, [], crate::workspace::CloseTabsOnSide),
     command!("close_all_tabs", WORKSPACE, [], crate::workspace::CloseAllTabs),
     command!("move_tab_backward", WORKSPACE, [], crate::workspace::MoveTabBackward),
     command!("move_tab_forward", WORKSPACE, [], crate::workspace::MoveTabForward),
+    command!("move_tab_to_start", WORKSPACE, [], crate::workspace::MoveTabToStart),
+    command!("move_tab_to_end", WORKSPACE, [], crate::workspace::MoveTabToEnd),
+    command!(files "move_tab_to_new_window", WORKSPACE, [], crate::workspace::MoveTabToNewWindow),
     command!("move_tab_to_other_side", WORKSPACE, [], crate::workspace::MoveTabToOtherSide),
     command!("copy_tab_to_other_side", WORKSPACE, [], crate::workspace::CopyTabToOtherSide),
     command!("unsplit", WORKSPACE, [], crate::workspace::Unsplit),
@@ -324,6 +332,11 @@ pub(crate) static COMMANDS: &[Command] = &[
         crate::workspace::CompareFolders
     ),
     command!("select_differences", WORKSPACE, [], crate::workspace::SelectDifferences),
+    command!("back_history", WORKSPACE, [], crate::workspace::BackHistory),
+    command!("forward_history", WORKSPACE, [], crate::workspace::ForwardHistory),
+    command!(files "toggle_sidebar_follow", WORKSPACE, [], crate::workspace::ToggleSidebarFollow),
+    command!(files "toggle_sidebar_peek", WORKSPACE, [], crate::workspace::ToggleSidebarPeek),
+    command!(files "toggle_favorites_list", WORKSPACE, [], crate::workspace::ToggleFavoritesList),
     command!(
         "toggle_sidebar",
         WORKSPACE,
@@ -493,6 +506,38 @@ pub(crate) static COMMANDS: &[Command] = &[
         [],
         crate::explorer::ToggleExtensions
     ),
+    command!("sort_options", VIEW_DEFAULTS, [], crate::explorer::SortOptions),
+    command!("view_options", EXPLORER, [], crate::explorer::ViewOptions),
+    command!("toggle_grouping", EXPLORER, [], crate::explorer::ToggleGrouping),
+    command!("sort_ascending", EXPLORER, [], MenuShortcut(Menu::SortDirection(true))),
+    command!("sort_descending", EXPLORER, [], MenuShortcut(Menu::SortDirection(false))),
+    command!("group_off", EXPLORER, [], MenuShortcut(Menu::GroupOff)),
+    command!("group_by_sort", EXPLORER, [], MenuShortcut(Menu::GroupBy(None))),
+    command!("folders_own_group", EXPLORER, [], MenuShortcut(Menu::FoldersOwnGroup)),
+    command!("folders_first", EXPLORER, [], MenuShortcut(Menu::FolderOrder(FolderOrder::First))),
+    command!("folders_always_first", EXPLORER, [], MenuShortcut(Menu::FolderOrder(FolderOrder::AlwaysFirst))),
+    command!("folders_mixed", EXPLORER, [], MenuShortcut(Menu::FolderOrder(FolderOrder::Mixed))),
+    command!(files "reset_column_order", EXPLORER, [], MenuShortcut(Menu::ResetColumnOrder)),
+    command!("sort_by_name", EXPLORER, [], MenuShortcut(Menu::SortBy(SortColumn::Name))),
+    command!("group_by_name", EXPLORER, [], MenuShortcut(Menu::GroupBy(Some(SortColumn::Name)))),
+    command!("sort_by_modified", EXPLORER, [], MenuShortcut(Menu::SortBy(SortColumn::Modified))),
+    command!("group_by_modified", EXPLORER, [], MenuShortcut(Menu::GroupBy(Some(SortColumn::Modified)))),
+    command!("sort_by_created", EXPLORER, [], MenuShortcut(Menu::SortBy(SortColumn::Created))),
+    command!("group_by_created", EXPLORER, [], MenuShortcut(Menu::GroupBy(Some(SortColumn::Created)))),
+    command!("sort_by_type", EXPLORER, [], MenuShortcut(Menu::SortBy(SortColumn::Type))),
+    command!("group_by_type", EXPLORER, [], MenuShortcut(Menu::GroupBy(Some(SortColumn::Type)))),
+    command!("sort_by_size", EXPLORER, [], MenuShortcut(Menu::SortBy(SortColumn::Size))),
+    command!("group_by_size", EXPLORER, [], MenuShortcut(Menu::GroupBy(Some(SortColumn::Size)))),
+    command!("sort_by_extension", EXPLORER, [], MenuShortcut(Menu::SortBy(SortColumn::Extension))),
+    command!("group_by_extension", EXPLORER, [], MenuShortcut(Menu::GroupBy(Some(SortColumn::Extension)))),
+    command!("sort_by_attributes", EXPLORER, [], MenuShortcut(Menu::SortBy(SortColumn::Attributes))),
+    command!("group_by_attributes", EXPLORER, [], MenuShortcut(Menu::GroupBy(Some(SortColumn::Attributes)))),
+    command!("sort_by_dimensions", EXPLORER, [], MenuShortcut(Menu::SortBy(SortColumn::Dimensions))),
+    command!("group_by_dimensions", EXPLORER, [], MenuShortcut(Menu::GroupBy(Some(SortColumn::Dimensions)))),
+    command!("sort_by_length", EXPLORER, [], MenuShortcut(Menu::SortBy(SortColumn::Length))),
+    command!("group_by_length", EXPLORER, [], MenuShortcut(Menu::GroupBy(Some(SortColumn::Length)))),
+    command!("sort_by_bitrate", EXPLORER, [], MenuShortcut(Menu::SortBy(SortColumn::Bitrate))),
+    command!("group_by_bitrate", EXPLORER, [], MenuShortcut(Menu::GroupBy(Some(SortColumn::Bitrate)))),
     command!("toggle_preview_pane", EXPLORER, [], crate::explorer::TogglePreviewPane),
     // No key by default (#180): the button over the preview pane's details does the same.
     command!(
@@ -527,6 +572,30 @@ pub(crate) static COMMANDS: &[Command] = &[
         [],
         crate::explorer::CopyRelativePath
     ),
+    // Use the selection as it stands when the key is pressed, just like a fresh list menu.
+    command!(files "copy_file_name", LISTS, [], MenuShortcut(Menu::CopyFileName)),
+    command!(files "copy_file_name_without_extension", LISTS, [], MenuShortcut(Menu::CopyFileNameWithoutExtension)),
+    command!(files "restore_recycled", &["RecycleItems"], [], crate::recycle_bin::RestoreRecycled),
+    command!("open_original_location", &["RecycleItems"], [], crate::recycle_bin::OpenOriginalLocation),
+    command!(files "open_as_folder", LIST, [], MenuShortcut(Menu::OpenAsFolder)),
+    command!(files "open_in_new_window", LIST, [], MenuShortcut(Menu::OpenInNewWindow)),
+    command!(files "open_selected_terminal", LIST, [], MenuShortcut(Menu::OpenTerminal)),
+    command!(files "choose_app", LIST, [], MenuShortcut(Menu::ChooseApp)),
+    command!(files "go_to_link_target", LIST, [], MenuShortcut(Menu::GoToLinkTarget)),
+    command!(files "open_shortcut_location", LIST, [], MenuShortcut(Menu::OpenFileLocation)),
+    command!(files "open_location_in_new_tab", LIST, [], MenuShortcut(Menu::OpenHitLocationInNewTab)),
+    command!(files "reveal_in_explorer", LIST, [], MenuShortcut(Menu::RevealInExplorer)),
+    command!(files "toggle_selected_favorite", LIST, [], MenuShortcut(Menu::TogglePin)),
+    command!(files "new_folder_in", LIST, [], MenuShortcut(Menu::NewFolderIn)),
+    command!(files "new_file_in", LIST, [], MenuShortcut(Menu::NewFileIn)),
+    command!(files "paste_into", LIST, [], MenuShortcut(Menu::PasteInto)),
+    command!(files "move_to_new_folder", LIST, [], MenuShortcut(Menu::MoveToNewFolder)),
+    command!(files "compress", LIST, [], MenuShortcut(Menu::Compress)),
+    command!(files "extract_here", LIST, [], MenuShortcut(Menu::ExtractHere)),
+    command!(files "extract_to_folder", LIST, [], MenuShortcut(Menu::ExtractToFolder)),
+    command!(files "extract_all", LIST, [], MenuShortcut(Menu::ExtractAll)),
+    command!(files "compress_to_peer", LIST, [], MenuShortcut(Menu::CompressToPeer)),
+    command!(files "extract_to_peer", LIST, [], MenuShortcut(Menu::ExtractToPeer)),
     command!(
         "add_to_shelf",
         EXPLORER,
@@ -553,6 +622,12 @@ pub(crate) static COMMANDS: &[Command] = &[
         EXPLORER,
         [],
         crate::explorer::ops::PasteShortcut
+    ),
+    command!(
+        files "replace_all_and_continue",
+        &["MoveConflict"],
+        ["alt-r"],
+        crate::explorer::ReplaceAllAndContinue
     ),
     command!(
         files "delete",
@@ -769,6 +844,10 @@ const MOVES_FOCUS: &[&str] = &[
     "rename_tab",
     "open_tab_menu",
     "show_all_tabs",
+    "back_history",
+    "forward_history",
+    "sort_options",
+    "view_options",
     "recent_locations",
     "open_context_menu",
     "open_extended_context_menu",
@@ -1102,6 +1181,9 @@ pub(crate) fn palette_order(recent: &[String]) -> Vec<&'static Command> {
             out.push(command);
         }
     }
+    // Only the focused move conflict dialog can accept this answer. Keep the binding
+    // editable in Settings without offering it as a standalone command.
+    out.retain(|command| command.id != "replace_all_and_continue");
     out
 }
 

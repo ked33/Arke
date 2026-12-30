@@ -620,7 +620,7 @@ fn extract_rows() -> [MenuEntry; 2] {
     [
         item(
             lab_with("extract_to", t!("menu.extract_to", name = NAME), NAME),
-            None,
+            KEYED,
             C::ExtractToFolder,
         ),
         row(C::ExtractHere),
@@ -633,7 +633,7 @@ fn moving_rows() -> [MenuEntry; 7] {
     [
         item(
             lab_with("compress", t!("menu.compress", name = ZIP), ZIP),
-            None,
+            KEYED,
             C::Compress,
         ),
         row(C::MoveToNewFolder),
@@ -653,6 +653,8 @@ fn closing_rows(rows: &mut Vec<MenuEntry>, rename: bool) {
         tags_submenu(Vec::new(), true),
         row(C::AddToShelf),
         row(C::CopyPath),
+        row(C::CopyFileName),
+        row(C::CopyFileNameWithoutExtension),
         row(C::CopyRelativePath),
         row(C::RevealInExplorer),
         row(C::Properties),
@@ -694,7 +696,7 @@ fn file(search: bool) -> Vec<MenuEntry> {
         ]);
     }
     rows.push(open_with_submenu(&[]));
-    rows.push(item(file_pin_label(false), None, C::TogglePin));
+    rows.push(item(file_pin_label(false), KEYED, C::TogglePin));
     closing_rows(&mut rows, !search);
     rows
 }
@@ -710,7 +712,7 @@ fn folder() -> Vec<MenuEntry> {
         submenu("new", t!("menu.new"), Some(Icon::Plus), "new"),
         row(C::SearchInFolder),
         MenuEntry::Separator,
-        item(pin_label(false), None, C::TogglePin),
+        item(pin_label(false), KEYED, C::TogglePin),
         row(C::ToggleSearchNetwork),
         row(C::OpenTerminal),
         MenuEntry::Separator,
@@ -736,7 +738,7 @@ fn several() -> Vec<MenuEntry> {
         MenuEntry::Separator,
         item(
             lab("extract_each", t!("menu.extract_each")),
-            None,
+            KEYED,
             C::ExtractToFolder,
         ),
         row(C::ExtractHere),
@@ -764,10 +766,10 @@ fn background() -> Vec<MenuEntry> {
         row(C::CopyPath),
         item(
             lab("open_explorer", super::open_in_file_manager_label()),
-            None,
+            KEYED,
             C::RevealInExplorer,
         ),
-        row(C::OpenTerminal),
+        item(label_of(C::OpenTerminal), None, C::OpenTerminal),
         MenuEntry::Separator,
         item(pin_label(false), None, C::TogglePin),
         row(C::Properties),
@@ -783,8 +785,8 @@ fn side() -> Vec<MenuEntry> {
     vec![
         // A place's menu shows no key for it: that opens what is selected in the list.
         item(label_of(C::OpenInNewTab), None, C::OpenInNewTab),
-        row(C::OpenInNewWindow),
-        row(C::OpenInSplit),
+        item(label_of(C::OpenInNewWindow), None, C::OpenInNewWindow),
+        item(label_of(C::OpenInSplit), None, C::OpenInSplit),
         MenuEntry::Separator,
         item(pin_label(false), None, C::TogglePin),
         // The window's own rows, each an entry of its own (`sidebar/menu.rs`, `place_entry`), in the
@@ -808,14 +810,14 @@ fn side() -> Vec<MenuEntry> {
         side_row("forget"),
         side_row("secure"),
         MenuEntry::Separator,
-        row(C::OpenTerminal),
+        item(label_of(C::OpenTerminal), None, C::OpenTerminal),
         item(
             lab("open_explorer", super::open_in_file_manager_label()),
             None,
             C::RevealInExplorer,
         ),
-        row(C::PasteInto),
-        row(C::CopyPath),
+        item(label_of(C::PasteInto), None, C::PasteInto),
+        item(label_of(C::CopyPath), None, C::CopyPath),
         row(C::Properties),
         more_options(),
         MenuEntry::Separator,

@@ -742,25 +742,38 @@ impl Workspace {
         self.close_unpinned_except(kept, window, cx);
     }
 
-    /// Tab context menu "Close tabs to the right" ("below" in the vertical list, #457): closes
-    /// the tabs after `from` that aren't pinned. Closed tabs can be restored with Ctrl+Shift+T.
-    pub(crate) fn close_tabs_after(
+    /// Close in one direction on the tab's own side. The active tab can be different from the
+    /// one whose menu was opened, so remember the latter as the fallback by id.
+    pub(super) fn close_tabs_relative(
         &mut self,
         from: usize,
+        before: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(keep) = self.tabs.get(from).map(|t| t.id) else {
             return;
         };
-        // On its side of the window: those after it on the same strip.
-        let end = self.side_range(self.is_right(from)).end;
-        let doomed: Vec<u64> = self.tabs[from + 1..end]
-            .iter()
-            .filter(|t| !t.pinned)
-            .map(|t| t.id)
-            .collect();
+        let side = self.side_range(self.is_right(from));
+        let range = if before { side.start..from } else { from + 1..side.end };
+        let doomed: Vec<_> = self.tabs[range].iter().map(|t| t.id).collect();
         self.close_tabs_by_id(&doomed, Some(keep), window, cx);
+    }
+
+    /// Keep the other side's visible tab when this side closes. With just one side use the
+    /// usual "Close all" rule, which always leaves a tab in the window.
+    pub(super) fn close_tabs_on_side(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let side = self.side_range(self.is_right(self.active));
+        if side.len() == self.tabs.len() {
+            if self.tabs.len() > 1 {
+                self.close_all_tabs(window, cx);
+            }
+            return;
+        }
+        let fallback = self.tabs[side.clone()].iter().find(|t| t.pinned).map(|t| t.id)
+            .or_else(|| self.beside_tab().map(|ix| self.tabs[ix].id));
+        let doomed: Vec<_> = self.tabs[side].iter().map(|t| t.id).collect();
+        self.close_tabs_by_id(&doomed, fallback, window, cx);
     }
 
     /// The tabs "Close duplicate tabs" closes (#440): those showing a folder another tab before

@@ -6,8 +6,8 @@
 //! Like the confirmation dialog (`confirm.rs`) it covers the whole window and owns the keyboard
 //! while open: Enter goes on with the choices shown, Esc cancels (nothing runs), Up and Down move
 //! between items, Left and Right (or 1, 2, 3) change the item's choice, and Ctrl+1, 2, 3 set every
-//! item's. A click outside does nothing: the choices made so far stay. The list draws only the
-//! rows in view, so thousands of conflicts stay smooth.
+//! item's. On a move, Alt+R replaces every eligible file and continues in one press. A click
+//! outside leaves the choices alone. The list draws only the rows in view.
 //!
 //! Every button is a Tab stop, each row's choices too, and Enter and Space press the one with the
 //! keyboard as a click does: Enter on the press, Space on the release, as in the confirmation
@@ -57,11 +57,13 @@ actions!(
         ConflictSkip,
         ConflictKeepBothAll,
         ConflictReplaceAll,
+        ReplaceAllAndContinue,
         ConflictSkipAll,
     ]
 );
 
 const CONTEXT: &str = "ConflictDialog";
+const MOVE_CONTEXTS: &str = "ConflictDialog MoveConflict";
 
 /// Rows shown at most before the list scrolls.
 const ROWS_SHOWN: usize = 7;
@@ -107,6 +109,8 @@ enum Press {
 /// The open dialog.
 struct Dialog {
     ask: Box<Ask>,
+    /// This job moves files and at least one of the conflicts allows replacement.
+    can_replace_and_continue: bool,
     /// One per conflict, in the list's order.
     choices: Vec<Choice>,
     /// The row the keys act on.
@@ -127,6 +131,18 @@ struct Dialog {
 }
 
 impl Dialog {
+    /// Keep the existing choice for any row that cannot take this one.
+    fn set_all(&mut self, choice: Choice) -> usize {
+        let mut set = 0;
+        for (slot, conflict) in self.choices.iter_mut().zip(&self.ask.scan.conflicts) {
+            if conflict.allows(choice) {
+                *slot = choice;
+                set += 1;
+            }
+        }
+        set
+    }
+
     /// Reads `text` out.
     fn say(&mut self, text: String) {
         self.said = (self.said.0 + 1, Some(text));
@@ -255,6 +271,8 @@ impl Explorer {
             }
             let (title, body) = question(&ask);
             let open = Dialog {
+                can_replace_and_continue: matches!(&ask.scan.op, FileOp::Move { .. })
+                    && ask.scan.conflicts.iter().any(|c| c.allows(Choice::Replace)),
                 choices: vec![Choice::KeepBoth; ask.scan.conflicts.len()],
                 ask,
                 cursor: 0,
@@ -312,6 +330,27 @@ impl Explorer {
         if let Some(choices) = choices {
             self.answer_conflicts(Some(choices), window, cx);
         }
+    }
+
+    /// Submit only this move. Holding the key must never answer a queued job's question.
+    fn replace_all_and_continue(
+        &mut self,
+        _: &ReplaceAllAndContinue,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(open) = self.confirm_dialog.conflicts.open.as_mut() else {
+            return;
+        };
+        if !open.can_replace_and_continue
+            || window.key_event_is_held()
+            || !open.focus.contains_focused(window, cx)
+            || open.ask.progress.cancel.load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return;
+        }
+        open.set_all(Choice::Replace);
+        self.conflict_go(&ConflictGo, window, cx);
     }
 
     fn conflict_cancel(&mut self, _: &ConflictCancel, window: &mut Window, cx: &mut Context<Self>) {
@@ -498,13 +537,7 @@ impl Explorer {
         let Some(open) = self.confirm_dialog.conflicts.open.as_mut() else {
             return;
         };
-        let mut set = 0;
-        for (slot, conflict) in open.choices.iter_mut().zip(&open.ask.scan.conflicts) {
-            if conflict.allows(choice) {
-                *slot = choice;
-                set += 1;
-            }
-        }
+        let set = open.set_all(choice);
         let total = open.choices.len();
         let count = if set == total {
             format_count(set)
@@ -579,14 +612,27 @@ impl Explorer {
                     this.choose_all(choice, window, cx);
                 }))
         };
+        // The Replace all button only selects. Describe the immediate action separately.
+        let mut message = open.body.clone();
+        if open.can_replace_and_continue
+            && let Some(key) = crate::commands::key_now("replace_all_and_continue", cx)
+        {
+            let hint = t!("key.with", label = t!("cmd.replace_all_and_continue"), shortcut = key);
+            message = format!("{}{}{}", open.body, t!("confirm.gap"), hint).into();
+        }
         let dialog = crate::components::Dialog::new("conflict-dialog", open.title.clone())
-            .message(open.body.clone())
+            .message(message)
             .viewport(viewport)
-            .key_context(CONTEXT)
+            .key_context(if open.can_replace_and_continue {
+                MOVE_CONTEXTS
+            } else {
+                CONTEXT
+            })
             .focus_scope(&open.focus)
             .capture_key_down(cx.listener(Self::conflict_key_down))
             .capture_key_up(cx.listener(Self::conflict_key_up))
             .on_action(cx.listener(Self::conflict_go))
+            .on_action(cx.listener(Self::replace_all_and_continue))
             .on_action(cx.listener(Self::conflict_cancel))
             .on_action(cx.listener(Self::conflict_up))
             .on_action(cx.listener(Self::conflict_down))

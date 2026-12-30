@@ -201,6 +201,7 @@ pub(super) const fn menu_glyph(action: &SidebarAction) -> Option<Icon> {
         | A::FavoritesAsList(false)
         | A::CloseOtherTabs(_)
         | A::CloseAllTabs
+        | A::CloseTabsBefore(_)
         | A::CloseTabsAfter(_)
         | A::CloseDuplicateTabs
         | A::OpenWorkspace { .. }
@@ -274,6 +275,7 @@ fn access_name(label: &str, action: &SidebarAction) -> Option<&'static str> {
         A::CloseTab(_) => "close_tab",
         A::CloseOtherTabs(_) => "close_others",
         A::CloseAllTabs => "close_all",
+        A::CloseTabsBefore(_) => "close_left",
         A::CloseTabsAfter(_) => "close_right",
         A::CloseDuplicateTabs => "close_dups",
         A::RenameTab(_) => "rename_tab",
@@ -414,6 +416,7 @@ const fn menu_group(action: &SidebarAction) -> u8 {
         A::TogglePinTab(_) | A::RenameTab(_) | A::DuplicateTab(_) => 4,
         A::CloseTab(_)
         | A::CloseOtherTabs(_)
+        | A::CloseTabsBefore(_)
         | A::CloseTabsAfter(_)
         | A::CloseDuplicateTabs
         | A::CloseAllTabs
@@ -447,6 +450,16 @@ const fn menu_group(action: &SidebarAction) -> u8 {
         | A::DeleteWorkspace(_)
         | A::DeleteUnsavedTabs => 32,
         A::Layout(action) => 20 + action.group(),
+    }
+}
+
+/// Ctrl+W only closes a pane on a split tab. Otherwise keep showing it until the user
+/// assigns a dedicated key for closing the whole tab.
+pub(super) fn tab_close_key(split: bool, cx: &App) -> &'static str {
+    if split || crate::commands::key_now("close_whole_tab", cx).is_some() {
+        "close_whole_tab"
+    } else {
+        "close_tab"
     }
 }
 
@@ -1417,12 +1430,8 @@ impl Workspace {
             A::OpenInNewTab(_) | A::OpenRecycleInNewTab => {
                 Some(t!("menu.ctrl_click").into_owned().into())
             }
-            // The key works on the active tab: the whole tab unless it is split, else its active
-            // side.
-            A::CloseTab(ix)
-                if *ix == self.active && !self.tabs.get(*ix).is_some_and(Tab::is_split) =>
-            {
-                key("close_tab")
+            A::CloseTab(ix) if *ix == self.active => {
+                key(tab_close_key(self.tabs[*ix].is_split(), cx))
             }
             A::CloseSide(ix) if *ix == self.active => key("close_tab"),
             A::TogglePinTab(ix) if *ix == self.active => key("toggle_pin_tab"),
@@ -1432,6 +1441,7 @@ impl Workspace {
                 key("toggle_folder_favorite")
             }
             A::CloseOtherTabs(ix) if *ix == self.active => key("close_other_tabs"),
+            A::CloseTabsBefore(ix) if *ix == self.active => key("close_tabs_before"),
             A::CloseTabsAfter(ix) if *ix == self.active => key("close_tabs_after"),
             A::CloseDuplicateTabs => key("close_duplicate_tabs"),
             A::CloseAllTabs => key("close_all_tabs"),
@@ -1456,6 +1466,9 @@ impl Workspace {
             A::SaveWorkspace => key("save_workspace"),
             A::MoreWorkspaces => key("open_workspaces"),
             A::TabsToSide => key("toggle_tab_layout"),
+            A::SetSidebarPeek(_) => key("toggle_sidebar_peek"),
+            A::ToggleFollow(_) => key("toggle_sidebar_follow"),
+            A::FavoritesAsList(_) => key("toggle_favorites_list"),
             A::ShelfOpenTab => key("open_shelf_tab"),
             A::ReopenClosedTab => key("reopen_closed_tab"),
             A::OpenSettings => key("open_settings"),
@@ -1901,9 +1914,8 @@ impl Workspace {
             SidebarAction::DuplicateTab(ix),
         ));
         items.extend(folder);
-        // Its key (Ctrl+W) is on the right of the row (`menu_shortcut`).
         items.push(row(t!("sidebar.close_tab"), SidebarAction::CloseTab(ix)));
-        // Pinned tabs are spared by both, so offer them only when they would close something.
+        // Offer bulk actions only when they would close an unpinned tab.
         // With two sides they are about the tab's own one.
         let side = self.side_range(self.is_right(ix));
         let closes = |mut range: std::ops::Range<usize>| {
@@ -1914,6 +1926,14 @@ impl Workspace {
                 t!("sidebar.close_other_tabs").to_string().into(),
                 SidebarAction::CloseOtherTabs(ix),
             ));
+        }
+        if closes(side.start..ix) {
+            let label = if Self::horizontal_tabs(cx) {
+                t!("sidebar.close_tabs_left")
+            } else {
+                t!("sidebar.close_tabs_above")
+            };
+            items.push(row(label, SidebarAction::CloseTabsBefore(ix)));
         }
         if closes(ix + 1..side.end) {
             // The vertical list has them below the tab, the strip to its right.

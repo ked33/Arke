@@ -346,6 +346,14 @@ impl Workspace {
         });
     }
 
+    pub(super) fn history_by_key(&mut self, back: bool, window: &Window, cx: &mut Context<Self>) {
+        let size = window.viewport_size();
+        let position = gpui::point(size.width / 2., size.height / 3.);
+        let view = self.active_view().clone();
+        self.open_history_menu(&view, back, position, cx);
+        self.show_menu_cues();
+    }
+
     /// The menu of a back or forward button: the folders of `view`'s history, nearest first.
     /// With back and forward across tabs, when the button would first go to another tab, that
     /// comes first, so the top row is always what the button does. The rows that move the

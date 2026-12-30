@@ -91,6 +91,20 @@ Changing files:
 You can assign shortcuts for New text document, Copy address, Copy relative path and Search in
 this folder. Copy address uses the current folder. Search in this folder uses the selected folder.
 
+Two commands copy the names of selected items, one per line, without paths or quotation marks.
+**Copy file name with extension** keeps the full name even when extensions are hidden.
+**Copy file name without extension** removes only the last extension, so `archive.tar.gz`
+becomes `archive.tar`. Both keep `.gitignore` and folder names such as `Photos.2026` intact.
+They work in the file list, search results and the Recycle Bin. With no selection the clipboard
+stays unchanged. Assign each a key in Settings or use the selection's menu.
+
+Other commands without default keys include opening selected folders in new windows, opening
+a terminal in a selected folder, creating a file or folder in it, pasting into it, moving items
+into a new folder, changing a favorite and choosing an app. You can go to a link or shortcut
+target, open search result locations in new tabs or show an item in File Explorer. Archive
+commands open an archive as a folder, compress to ZIP, extract here, extract to separate
+folders, extract the entire open archive, or compress or extract to the other pane.
+
 In confirmation dialogs (before deleting, on an extension change, and the Recycle Bin's), the
 keyboard starts on the confirm button:
 
@@ -113,9 +127,14 @@ keyboard starts on Continue:
 | Left · Right | The item's previous · next choice (Keep both, Replace, Skip) |
 | 1 · 2 · 3 | Keep both · Replace · Skip for the item |
 | Ctrl+1 · Ctrl+2 · Ctrl+3 | Keep both · Replace · Skip for every item (Replace only where it is offered) |
+| Alt+R | In a move conflict dialog, replace all eligible files and continue immediately. Other items keep their current choices. |
 | Tab · Shift+Tab | Move between the buttons, each item's choices included |
 | Enter · Space | Press the button the keyboard is on (Enter elsewhere: go on with the choices shown) |
 | Esc | Cancel: nothing is copied or moved |
+
+Alt+R works only while the move dialog has focus and at least one file can be replaced.
+Change it in **Settings › Keyboard shortcuts** under **Replace all and continue moving files**.
+For a copy, or to review the choices before continuing a move, use Ctrl+2 and then Enter.
 
 ## Views
 
@@ -141,7 +160,15 @@ selection brings the current column back into view. Shift+mouse wheel scrolls to
 Columns view, "Show or hide preview pane", "Expand folders in the list", "Collapse all groups" and "Expand all groups" have no
 key by default; use the command palette or assign a key in Settings.
 
+Sort options and View options can each be assigned a key. You can also bind each sort and
+grouping column, either sort direction, the three folder orders, grouping on or off, grouping
+by the sort column, folders as a separate group, and resetting the Details column order.
+Search results keep their own sort order. Sort options also works in the Recycle Bin.
+
 ## Sidebar
+
+The commands for following the current folder, opening the sidebar on hover and displaying
+Favorites as a list have no default keys. Back and Forward each have a history menu command.
 
 Press F6 to move into the sidebar. A cursor starts on the row for the folder you are in, and a
 screen reader announces the row under it.
@@ -275,9 +302,14 @@ With only one tab on the strip, Alt+X leaves it in place.
 The command palette also offers these tab commands without default keys.
 
 - Pin or unpin the current tab, rename a pinned tab, or add or remove its folder from Favorites.
-- Close other tabs, tabs to the right (below in the sidebar), duplicate tabs or all tabs.
-  These commands keep pinned tabs. Closing others or those to the right stays on the current side.
-- Move the current tab one place, move it or open its folder on the other side, or return to one pane.
+- Close the entire tab, including both panes. Ctrl+W still closes only the active pane of a split tab.
+- Close tabs to the left (above in the sidebar) or to the right (below). Each direction has one
+  binding for both layouts. Both keep the chosen tab and stay on its side of the window.
+- Close other tabs on this side, all tabs on this side, duplicates or all tabs in the window.
+  All bulk close commands spare pinned tabs. Ctrl+Shift+T reopens closed tabs.
+- Move the current tab one place or to the start or end of its side, within its pinned or unpinned
+  group. A folder tab can also move to a new window when another tab remains in this one.
+- Move the current tab or open its folder on the other side, or return to one pane.
 - Switch the tab layout, open the current tab's menu, list all tabs or save the tabs as a workspace.
 - Open the Recycle Bin in a new tab or open the shelf in a tab.
 - While comparing folders, select the items that differ in both panes.
@@ -394,7 +426,8 @@ Sections that expand and dropdowns open with Enter, or with the screen reader's 
 | Tab · Shift+Tab | Move between the controls of the Properties window: the name, the actions, the links, the check boxes and the buttons |
 | Space | Press the button or toggle the check box the keyboard is on (Properties) |
 | Delete, Ctrl+D, Shift+Delete | Delete the selected items permanently, after the confirmation (Recycle Bin; a folder's keys, also as changed in Settings) |
-| Enter, Shift+F10 or the Menu key | The menu of the item the keyboard is on (Recycle Bin): Restore, Open original location, Cut, Delete permanently, with access keys as in a folder's menu |
+| Enter, Shift+F10 or the Menu key | Open the Recycle Bin selection's menu to restore, open the original location of a single item, cut, copy names with or without extensions, or permanently delete |
+| Unassigned | Restore selected items or open the original location of one selected item (Recycle Bin) |
 | F5 | Reload (Recycle Bin) |
 | Esc | Close the dialog, clear the selection, then the Recycle Bin's filter, then close the page (also the Properties window and the network connection dialog) |
 

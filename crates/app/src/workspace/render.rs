@@ -164,6 +164,27 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(Self::new_window))
             .on_action(cx.listener(Self::toggle_sidebar))
+            .on_action(cx.listener(|this, _: &super::ToggleSidebarFollow, window, cx| {
+                let on = SettingsStore::global(cx).read(cx).settings.sidebar_follow;
+                this.run_sidebar_action(SidebarAction::ToggleFollow(on), window, cx);
+            }))
+            .on_action(cx.listener(|_, _: &super::ToggleSidebarPeek, _, cx| {
+                let on = SettingsStore::global(cx).read(cx).settings.sidebar_peek;
+                Self::set_sidebar_peek(!on, cx);
+            }))
+            .on_action(cx.listener(|this, _: &super::ToggleFavoritesList, window, cx| {
+                let settings = &SettingsStore::global(cx).read(cx).settings;
+                let on = settings.favorites_in_list();
+                if !on || settings.has_row_for_tiles() {
+                    this.run_sidebar_action(SidebarAction::FavoritesAsList(on), window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &super::BackHistory, window, cx| {
+                this.history_by_key(true, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &super::ForwardHistory, window, cx| {
+                this.history_by_key(false, window, cx);
+            }))
             .on_action(cx.listener(Self::edit_layout))
             .on_action(cx.listener(Self::read_status_line))
             .on_action(cx.listener(Self::show_shelf))
@@ -192,6 +213,9 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::open_command_palette))
             .on_action(cx.listener(Self::open_settings))
             .on_action(cx.listener(Self::close_active))
+            .on_action(cx.listener(|this, _: &super::CloseWholeTab, window, cx| {
+                this.close_tab(this.active, window, cx);
+            }))
             .on_action(cx.listener(Self::reopen_closed_tab))
             .on_action(cx.listener(Self::next_tab))
             .on_action(cx.listener(Self::prev_tab))
@@ -211,8 +235,14 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &super::CloseOtherTabs, window, cx| {
                 this.close_other_tabs(this.active, window, cx);
             }))
+            .on_action(cx.listener(|this, _: &super::CloseTabsBefore, window, cx| {
+                this.close_tabs_relative(this.active, true, window, cx);
+            }))
             .on_action(cx.listener(|this, _: &super::CloseTabsAfter, window, cx| {
-                this.close_tabs_after(this.active, window, cx);
+                this.close_tabs_relative(this.active, false, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &super::CloseTabsOnSide, window, cx| {
+                this.close_tabs_on_side(window, cx);
             }))
             .on_action(cx.listener(|this, _: &super::CloseDuplicateTabs, window, cx| {
                 this.close_duplicate_tabs(window, cx);
@@ -227,6 +257,15 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &super::MoveTabForward, _, cx| {
                 this.move_tab(this.active, this.active + 1, cx);
+            }))
+            .on_action(cx.listener(|this, _: &super::MoveTabToStart, _, cx| {
+                this.move_tab(this.active, 0, cx);
+            }))
+            .on_action(cx.listener(|this, _: &super::MoveTabToEnd, _, cx| {
+                this.move_tab(this.active, this.tabs.len(), cx);
+            }))
+            .on_action(cx.listener(|this, _: &super::MoveTabToNewWindow, window, cx| {
+                this.move_tab_to_new_window(window, cx);
             }))
             .on_action(cx.listener(|this, _: &super::MoveTabToOtherSide, window, cx| {
                 this.run_tab_side_command(SidebarAction::TabToOtherSide(this.active), window, cx);

@@ -123,6 +123,38 @@ impl Explorer {
         }
     }
 
+    /// The toolbar has no Sort button to anchor a flyout to when it folds into More or
+    /// is hidden. In that case open the folder menu's Sort choices directly.
+    pub(in crate::explorer) fn sort_by_key(
+        &mut self,
+        _: &crate::explorer::SortOptions,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.search.mode || self.context_menu.open.is_some() {
+            return;
+        }
+        if self.display.bar.shows(crate::layout::Item::Sort)
+            && self.row_fold.row.is_some_and(|row| !row.sort_folded())
+        {
+            self.toggle_sort_options_by_key(window, cx);
+            return;
+        }
+        let MenuEntry::Submenu { children, .. } = self.sort_submenu() else {
+            return;
+        };
+        self.close_view_options(cx);
+        self.close_sort_options(cx);
+        let size = window.viewport_size();
+        let at = point(size.width / 2., size.height / 3.);
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        self.release_shell_menu();
+        let mut menu = ContextMenu::new(at, children, focus, Vec::new(), Some(&**cx));
+        menu.cues.pressed();
+        self.show_menu(menu, window, cx);
+    }
+
     /// For targets in cloud folders like OneDrive: whether all are "Always keep on this device".
     /// `None` if any isn't in a cloud folder, for search results, or on a Windows without the
     /// Cloud Files API (`cldapi.dll`).
@@ -159,6 +191,78 @@ impl Explorer {
             .filter(|e| self.selection.contains(&e.name))
             .map(|e| (model.path.join(&*e.name), e.is_dir_like()))
             .collect()
+    }
+
+    /// Apply the list menu's restrictions without opening a menu or reading shell extensions.
+    /// Search results and the shelf can mix locations, so check every selected item.
+    pub(super) fn shortcut_available(&self, command: MenuCommand, targets: &[(PathBuf, bool)]) -> bool {
+        use MenuCommand as C;
+        match command {
+            C::ResetColumnOrder => {
+                return self.view_mode == ViewMode::Details && self.col_order() != crate::prefs::Col::MOVABLE;
+            }
+            C::SortBy(column) | C::GroupBy(Some(column)) => {
+                return !self.search.mode && self.sort_offered(column);
+            }
+            C::SortDirection(_) | C::FolderOrder(_) | C::GroupOff | C::GroupBy(None) => {
+                return !self.search.mode;
+            }
+            C::FoldersOwnGroup => {
+                return !self.search.mode && self.group_choice().folders_own_counts(&self.sort);
+            }
+            C::ExtractAll => return self.archive_to_extract().is_some(),
+            C::CopyFileName | C::CopyFileNameWithoutExtension => return !targets.is_empty(),
+            C::OpenHitLocationInNewTab => return self.search.mode && !targets.is_empty(),
+            _ => {}
+        }
+        let Some((path, is_dir)) = targets.first() else {
+            return command == C::RevealInExplorer
+                && !cfg!(target_family = "wasm")
+                && self.current_path().is_some_and(|p| !arke_core::site::off_disk(p));
+        };
+        let single = targets.len() == 1;
+        let offered = match command {
+            C::OpenAsFolder => targets.iter().all(|(p, dir)| !dir && as_folder(p).is_some()),
+            C::OpenInNewWindow => targets.iter().all(|(_, dir)| *dir),
+            C::OpenTerminal => single && *is_dir,
+            C::ChooseApp => single && !is_dir,
+            C::GoToLinkTarget => single && self.target_is_link(path),
+            C::OpenFileLocation => single && !is_dir && !self.search.mode && is_shortcut_file(path),
+            C::RevealInExplorer => true,
+            C::TogglePin => single,
+            C::NewFolderIn | C::NewFileIn | C::PasteInto => {
+                single && *is_dir && arke_core::net::bare_server(path).is_none()
+                    && (command != C::PasteInto || self.can_paste_here())
+            }
+            C::MoveToNewFolder | C::Compress => !self.search.mode,
+            C::CompressToPeer => !self.search.mode && self.peer_on_disk().is_some(),
+            C::ExtractToFolder | C::ExtractHere | C::ExtractToPeer => {
+                (command != C::ExtractToPeer || self.peer_on_disk().is_some())
+                    && targets.iter().all(|(p, dir)| !dir && is_archive(p))
+            }
+            _ => false,
+        };
+        if cfg!(target_family = "wasm") && matches!(command,
+            C::OpenInNewWindow | C::OpenTerminal | C::ChooseApp | C::RevealInExplorer
+        ) {
+            return false;
+        }
+        offered && targets.iter().all(|(p, _)| {
+            if arke_core::archive_path::in_archive(p) {
+                return if self.fixed_archive(p).is_some() {
+                    !not_in_fixed_archive(&command)
+                } else {
+                    !not_in_archive(&command)
+                };
+            }
+            if !arke_core::site::off_disk(p) {
+                return true;
+            }
+            !local_only(&command)
+                && crate::remote_shell::device_allows(&self.services.remotes, p).is_none_or(|access| {
+                    (access.create || !puts_in(&command)) && (access.delete || !takes_away(&command))
+                })
+        })
     }
 
     /// Opens the menu at `position`; with Shift held, the extended one (Windows' Shift-only
@@ -542,7 +646,7 @@ impl Explorer {
                 ),
                 checked_item(
                     lab("view_columns", t!("settings.view_columns")),
-                    None,
+                    KEYED,
                     C::ViewColumns,
                     mode == ViewMode::Columns,
                 ),
@@ -614,7 +718,7 @@ impl Explorer {
             .map(|column| {
                 checked_item(
                     crate::explorer::sortopts::column_label(column),
-                    None,
+                    KEYED,
                     C::SortBy(column),
                     sort.column == column,
                 )
@@ -624,13 +728,13 @@ impl Explorer {
             MenuEntry::Separator,
             checked_item(
                 lab("asc", t!("settings.ascending")),
-                None,
+                KEYED,
                 C::SortDirection(true),
                 sort.ascending,
             ),
             checked_item(
                 lab("desc", t!("settings.descending")),
-                None,
+                KEYED,
                 C::SortDirection(false),
                 !sort.ascending,
             ),
@@ -639,7 +743,7 @@ impl Explorer {
         // Where folders go, for this folder (#309).
         let order = self.folder_order();
         children.extend(crate::explorer::sortopts::folder_orders().into_iter().map(
-            |(value, label)| checked_item(label, None, C::FolderOrder(value), order == value),
+            |(value, label)| checked_item(label, KEYED, C::FolderOrder(value), order == value),
         ));
         children.extend([MenuEntry::Separator, self.group_submenu()]);
         let label = t!("settings.sort_by");
@@ -666,10 +770,10 @@ impl Explorer {
         use MenuCommand as C;
         let grouping = self.group_choice();
         let mut children = vec![
-            checked_item(t!("menu.group_none"), None, C::GroupOff, !grouping.on),
+            checked_item(t!("menu.group_none"), KEYED, C::GroupOff, !grouping.on),
             checked_item(
                 t!("menu.group_same_as_sort"),
-                None,
+                KEYED,
                 C::GroupBy(None),
                 grouping.on && grouping.by.is_none(),
             ),
@@ -678,7 +782,7 @@ impl Explorer {
         children.extend(self.sort_columns().into_iter().map(|column| {
             checked_item(
                 crate::explorer::sortopts::column_label(column),
-                None,
+                KEYED,
                 C::GroupBy(Some(column)),
                 grouping.on && grouping.by == Some(column),
             )
@@ -772,14 +876,14 @@ impl Explorer {
             if let Some(archive) = self.archive_to_extract() {
                 let folder = menu_name(&folder_name_for(&shown_name(&archive)));
                 let label = t!("menu.extract_to", name = folder);
-                entries.push(item(label, None, C::ExtractAll));
+                entries.push(item(label, KEYED, C::ExtractAll));
                 entries.push(MenuEntry::Separator);
             }
             entries.extend([
-                item(lab("copy_path", t!("menu.copy_path")), None, C::CopyPath),
+                item(lab("copy_path", t!("menu.copy_path")), KEYED, C::CopyPath),
                 item(
                     lab("open_explorer", super::open_in_file_manager_label()),
-                    None,
+                    KEYED,
                     C::RevealInExplorer,
                 ),
                 item(
@@ -819,7 +923,7 @@ impl Explorer {
             .iter()
             .all(|(path, dir)| !dir && as_folder(path).is_some())
         {
-            entries.push(item(t!("menu.open_as_folder"), None, C::OpenAsFolder));
+            entries.push(item(t!("menu.open_as_folder"), KEYED, C::OpenAsFolder));
         }
         // A shortcut may lead to a folder; whether it does is read when it is picked, not while
         // the menu opens (#875).
@@ -837,18 +941,18 @@ impl Explorer {
                 // One click away here too (#190), above "New", which the keyboard has it in.
                 entries.push(item(
                     lab("new_folder", t!("menu.new_folder")),
-                    None,
+                    KEYED,
                     C::NewFolderIn,
                 ));
                 entries.push(Self::new_submenu(vec![
                     item(
                         lab("new_file_in", t!("menu.new_file_in")),
-                        None,
+                        KEYED,
                         C::NewFileIn,
                     ),
                     item(
                         lab("new_folder_in", t!("menu.new_folder_in")),
-                        None,
+                        KEYED,
                         C::NewFolderIn,
                     ),
                 ]));
@@ -859,7 +963,7 @@ impl Explorer {
                 C::SearchInFolder,
             ));
             entries.push(MenuEntry::Separator);
-            entries.push(item(pin_label(pinned), None, C::TogglePin));
+            entries.push(item(pin_label(pinned), KEYED, C::TogglePin));
             // Network folders can be added to whole-PC search on their own, so large shares needn't
             // be indexed whole.
             if let Some(searched) = net_search {
@@ -875,7 +979,7 @@ impl Explorer {
             }
             entries.push(item(
                 lab("terminal", t!("menu.open_terminal")),
-                None,
+                KEYED,
                 C::OpenTerminal,
             ));
         }
@@ -887,12 +991,12 @@ impl Explorer {
             let folder = menu_name(&folder_name_for(&name));
             entries.push(item(
                 lab_with("extract_to", t!("menu.extract_to", name = folder), &folder),
-                None,
+                KEYED,
                 C::ExtractToFolder,
             ));
             entries.push(item(
                 lab("extract_here", t!("menu.extract_here")),
-                None,
+                KEYED,
                 C::ExtractHere,
             ));
         } else if !single && targets.iter().all(|(path, dir)| !dir && is_archive(path)) {
@@ -900,12 +1004,12 @@ impl Explorer {
             entries.push(MenuEntry::Separator);
             entries.push(item(
                 lab("extract_each", t!("menu.extract_each")),
-                None,
+                KEYED,
                 C::ExtractToFolder,
             ));
             entries.push(item(
                 lab("extract_here", t!("menu.extract_here")),
-                None,
+                KEYED,
                 C::ExtractHere,
             ));
         }
@@ -936,12 +1040,12 @@ impl Explorer {
             ));
             entries.push(item(
                 lab_with("compress", t!("menu.compress", name = zip), &zip),
-                None,
+                KEYED,
                 C::Compress,
             ));
             entries.push(item(
                 lab("move_new", t!("menu.move_to_new_folder")),
-                None,
+                KEYED,
                 C::MoveToNewFolder,
             ));
         }
@@ -956,14 +1060,14 @@ impl Explorer {
             if targets.iter().all(|(path, dir)| !dir && is_archive(path)) {
                 entries.push(item(
                     t!("menu.extract_to_other_pane"),
-                    None,
+                    KEYED,
                     C::ExtractToPeer,
                 ));
             }
             if !self.search.mode {
                 entries.push(item(
                     t!("menu.compress_to_other_pane"),
-                    None,
+                    KEYED,
                     C::CompressToPeer,
                 ));
             }
@@ -972,17 +1076,16 @@ impl Explorer {
         if all_folders {
             entries.push(item(
                 lab("new_window", t!("menu.open_new_window")),
-                None,
+                KEYED,
                 C::OpenInNewWindow,
             ));
         }
         if single && *is_dir {
-            entries.push(item(t!("menu.open_in_split"), None, C::OpenInSplit));
+            entries.push(item(t!("menu.open_in_split"), KEYED, C::OpenInSplit));
         }
-        // Into this folder, when the clipboard has something to paste (a format check only). It
-        // has no key of its own on the right: Ctrl+V pastes into the folder shown (#1087).
+        // Only show the dedicated key here. Ctrl+V pastes into the folder shown (#1087).
         if new_in && self.can_paste_here() {
-            entries.push(item(t!("menu.paste"), None, C::PasteInto));
+            entries.push(item(t!("menu.paste"), KEYED, C::PasteInto));
         }
         // Apps the user added, single selection only: a folder's as rows of their own, a file's
         // in its "Open with" submenu (#821).
@@ -999,7 +1102,7 @@ impl Explorer {
         if single && self.target_is_link(path) {
             entries.push(item(
                 lab("link", t!("menu.go_to_link_target")),
-                None,
+                KEYED,
                 C::GoToLinkTarget,
             ));
         }
@@ -1010,13 +1113,13 @@ impl Explorer {
             if single && !self.shows_shelf() {
                 entries.push(item(
                     t!("menu.open_file_location"),
-                    None,
+                    KEYED,
                     C::OpenHitLocation,
                 ));
             }
             entries.push(item(
                 t!("menu.open_file_location_new_tab"),
-                None,
+                KEYED,
                 C::OpenHitLocationInNewTab,
             ));
         }
@@ -1026,13 +1129,13 @@ impl Explorer {
             if !self.search.mode && name.to_lowercase().ends_with(".lnk") {
                 entries.push(item(
                     lab("file_location", t!("menu.open_file_location")),
-                    None,
+                    KEYED,
                     C::OpenFileLocation,
                 ));
             }
             entries.push(super::open_with::open_with_submenu(apps));
             // A file can be a favorite too (#348), a row of the sidebar's list that opens it.
-            entries.push(item(file_pin_label(pinned), None, C::TogglePin));
+            entries.push(item(file_pin_label(pinned), KEYED, C::TogglePin));
         }
         let on_shelf = self.shows_shelf();
         entries.push(if on_shelf {
@@ -1042,8 +1145,14 @@ impl Explorer {
         });
         entries.push(item(
             lab("copy_path", t!("menu.copy_path")),
-            None,
+            KEYED,
             C::CopyPath,
+        ));
+        entries.push(item(t!("cmd.copy_file_name"), KEYED, C::CopyFileName));
+        entries.push(item(
+            t!("cmd.copy_file_name_without_extension"),
+            KEYED,
+            C::CopyFileNameWithoutExtension,
         ));
         // The tree names nested rows by their path below the folder shown.
         if self.tree_active() {
@@ -1056,7 +1165,7 @@ impl Explorer {
         entries.extend([
             item(
                 lab("reveal", super::reveal_in_file_manager_label()),
-                None,
+                KEYED,
                 C::RevealInExplorer,
             ),
             item(lab("props", t!("menu.properties")), KEYED, C::Properties),
@@ -1195,7 +1304,7 @@ impl Explorer {
             ),
             item(
                 lab("fit_cols", t!("menu.fit_columns")),
-                None,
+                KEYED,
                 MenuCommand::FitColumns,
             ),
             MenuEntry::Separator,
@@ -1210,7 +1319,7 @@ impl Explorer {
         entries.push(item_if(
             self.col_order() != Col::MOVABLE,
             lab("reset_cols", t!("menu.reset_column_order")),
-            None,
+            KEYED,
             MenuCommand::ResetColumnOrder,
         ));
         let focus = cx.focus_handle();
@@ -1233,13 +1342,13 @@ impl Explorer {
             item_if(
                 self.any_group_expanded(),
                 t!("menu.collapse_all_groups"),
-                None,
+                KEYED,
                 C::CollapseAllGroups,
             ),
             item_if(
                 self.any_group_collapsed(),
                 t!("menu.expand_all_groups"),
-                None,
+                KEYED,
                 C::ExpandAllGroups,
             ),
             MenuEntry::Separator,
@@ -1720,7 +1829,10 @@ fn part_cloud_items(mut entries: Vec<MenuEntry>) -> Vec<MenuEntry> {
         has(&pair[0], &["cloud"])
             && has(
                 &pair[1],
-                &["copy_path", "relative_path", "reveal", "properties"],
+                &[
+                    "copy_path", "copy_file_name", "copy_file_name_without_extension",
+                    "relative_path", "reveal", "properties",
+                ],
             )
     });
     if let Some(at) = at {

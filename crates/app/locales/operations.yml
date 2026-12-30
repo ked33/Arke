@@ -2042,6 +2042,24 @@ error.command_failed:
   uk: "Не вдалося виконати «%{name}»: %{error}"
   sk: "Nepodarilo sa spustiť „%{name}“: %{error}"
   cs: "Nelze spustit „%{name}“: %{error}"
+notice.names_copied:
+  en: "Names copied"
+  zh-TW: "已複製名稱"
+  zh-CN: "已复制名称"
+  de: "Namen kopiert"
+  es: "Nombres copiados"
+  pt-BR: "Nomes copiados"
+  ja: "名前をコピーしました"
+  ru: "Имена скопированы"
+  fr: "Noms copiés"
+  ko: "이름을 복사했습니다"
+  th: "คัดลอกชื่อแล้ว"
+  vi: "Đã sao chép tên"
+  it: "Nomi copiati"
+  pl: "Skopiowano nazwy"
+  uk: "Назви скопійовано"
+  sk: "Názvy sa skopírovali"
+  cs: "Názvy zkopírovány"
 notice.address_copied:
   en: Copied the address
   zh-TW: 已複製位址

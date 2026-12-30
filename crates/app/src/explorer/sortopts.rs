@@ -358,7 +358,7 @@ impl Explorer {
 
     /// Opens or closes the flyout from the keyboard or a screen reader: open, it takes the focus
     /// on the column sorted by.
-    fn toggle_sort_options_by_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn toggle_sort_options_by_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.toggle_sort_options(cx);
         let choice = Choice::SortBy(self.sort.column);
         let at = self.sort_choice_ix(choice);
