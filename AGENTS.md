@@ -6,6 +6,12 @@
 - 禁止运行会直接或间接编译项目的命令，包括 `cargo build`、`cargo check`、`cargo clippy`、`cargo test`、`cargo nextest`、`cargo run`、`cargo xtask`、`rustc` 和 IDE 自动构建。上游文档中的本机构建示例不适用于本仓库。
 - 本机可以阅读和修改源码、检查 Git 差异、解析配置、运行无需编译的静态检查，以及检查已下载的云端产物。云端构建失败时，先查对应提交的 Actions 日志，禁止回退到本机编译。
 
+## GitHub 账号与远端
+
+- 本项目目录始终使用 GitHub 账号 `ked33`。提交和推送前核对 Git 作者、`gh api user --jq .login` 和远端，发现账号不一致时停止写入，禁止改用其他账号。
+- 默认推送目标 `origin` 和 GitHub CLI 默认仓库均为 `ked33/Arke`。`upstream` 指向 `Koimsurai/Arke`，仅用于读取上游变更。
+- 身份与推送偏好只写入仓库本地配置，不修改全局账号，不将凭证写入仓库。
+
 ## 构建与交付
 
 - 合并上游时检查 `.github/workflows/`，仅启用 `windows-x64-portable.yml`。上游工作流存放于 `.github/upstream-workflows/`，避免重新启用多平台构建、安装包和发布任务。
