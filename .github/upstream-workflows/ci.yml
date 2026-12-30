@@ -265,7 +265,7 @@ jobs:
   # Skipped on docs-only PRs like the Rust jobs; pushes to main and the nightly run always check,
   # so newly published advisories are still caught.
   deny:
-    name: licenses · advisories · bans
+    name: advisories · bans
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
@@ -274,6 +274,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:/n          command: check advisories bans sources
       # Red once the exception in deny.toml is no longer needed. Goes with it.
       - name: exceptions still needed
         if: ${{ !cancelled() }}

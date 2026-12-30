@@ -709,7 +709,7 @@ impl SwapSteps for DiskSteps {
 /// to it first, so what's left between the two renames is a moment, not the copy: this also runs
 /// while Windows shuts down, which may end Arke at any point. A release tarball gives its program
 /// ([`TARBALL_PROGRAM`]) and the video host beside it ([`TARBALL_VIDEO_HOST`]); the rest of it
-/// (icons, menu entry, license texts) is install.sh's.
+/// (icons, menu entry) is install.sh's.
 ///
 /// Every way of updating the program file goes through here and [`roll_back`]: whatever step
 /// fails, `exe` is there afterwards, the new version or the one from before ([`keep_program`]).
@@ -2630,7 +2630,7 @@ mod tests {
             let gz = flate2::write::GzEncoder::new(file, flate2::Compression::fast());
             let mut builder = tar::Builder::new(gz);
             for (path, data) in [
-                ("./arke.app/share/doc/arke/LICENSE", &b"license"[..]),
+                ("./arke.app/share/doc/arke/README", &b"docs"[..]),
                 ("./arke.app/bin/arke", &b"new program"[..]),
                 ("./arke.app/bin/arke-video-host", &b"new host"[..]),
             ] {

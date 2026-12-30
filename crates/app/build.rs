@@ -78,7 +78,7 @@ fn pack(name: &str, text: &str) {
     }
 }
 
-/// The changelogs and license texts, each compressed as its file name with `.z`.
+/// The changelogs, each compressed as its file name with `.z`.
 fn pack_documents(root: &Path) {
     for name in [
         "CHANGELOG.md",

@@ -6,7 +6,7 @@ pub(crate) const VERSION: &str = env!("ARKE_VERSION");
 pub(crate) const COMMIT: &str = env!("ARKE_COMMIT");
 /// GitHub repo with releases (`owner/name`); empty disables update checks
 pub(crate) const RELEASES_REPO: &str = env!("ARKE_RELEASES_REPO");
-/// Where Arke's source code is published (Settings › About › Source code).
+/// Where Arke's source code is published.
 pub(crate) const SOURCE_URL: &str = "https://github.com/Koimsurai/Arke";
 
 /// Release channel, ordered from most stable to newest.

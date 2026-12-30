@@ -49,7 +49,7 @@ it). To end the preview, set `LINUX_STABLE` to `true` before tagging the stable 
 
 ## Files here
 
-- `bundle.sh`: lays out `arke.app/` (program, video host, menu entry, icons, license texts), makes the tarball
+- `bundle.sh`: lays out `arke.app/` (program, video host, menu entry, icons), makes the tarball
   and, with [nFPM](https://nfpm.goreleaser.com), the three packages from `nfpm.yaml`.
   `cargo xtask build <channel>` on Linux runs it after compiling and writes the `.sha256` files.
 - `install.sh`: the per-user installer (modelled on Zed's).
@@ -131,7 +131,8 @@ Arke has an AUR account it also publishes each stable release there as `arke-bin
 
 Arke is only published, by its maintainer, through: the GitHub releases and their `install.sh`;
 the package repositories and the flake from Koimsurai/arke-packages; Scoop's
-Koimsurai bucket and winget (`Koimsurai.Arke`). Anyone may package Arke elsewhere ; such packages are their packagers'. A report about one is checked against an official
+Koimsurai bucket and winget (`Koimsurai.Arke`). Anyone may package Arke elsewhere; such packages
+are their packagers'. A report about one is checked against an official
 build first: Settings › About › Report a problem says where Arke was installed from.
 
 ## Still to do (maintainer)

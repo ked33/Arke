@@ -185,6 +185,7 @@ fn about_header() -> AnyElement {
                             .into_owned(),
                         )),
                 )
+                .child(about_source())
                 .child(about_star()),
         )
         .into_any_element()
@@ -202,6 +203,25 @@ fn about_star() -> AnyElement {
             t!("settings.star_on_github"),
             |_, _, cx| super::super::update_page::open_url(crate::build_info::SOURCE_URL, cx),
         ))
+        .into_any_element()
+}
+
+/// The link to Arke's source code under the version.
+fn about_source() -> AnyElement {
+    div()
+        .pt(theme::s_4())
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_x(theme::s_12())
+        .text_size(theme::fs_12())
+        .child(
+            crate::components::Link::new("about-source", t!("settings.source_code").into_owned())
+                .key_stop()
+                .on_click(|_, _, cx| {
+                    super::super::update_page::open_url(crate::build_info::SOURCE_URL, cx);
+                }),
+        )
         .into_any_element()
 }
 

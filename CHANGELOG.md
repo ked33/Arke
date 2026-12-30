@@ -385,11 +385,10 @@ Open a part below, or press Ctrl+F and search for a word.
 
 </details>
 
-<details><summary><b>Settings, updates and more</b> 3 new, 10 fixed</summary>
+<details><summary><b>Settings, updates and more</b> 2 new, 10 fixed</summary>
 
 - `New` The integration interface can rename and search one folder (for launchers) <!-- issues: 1879, 953 -->
 - `New` Arke speaks Slovak and Czech <!-- issues: 2326 -->
-- `New` The license says what a modified version of Arke must do
 - `Fixed` An update that needs administrator approval says so and can be run right there <!-- issues: 2165, 1765 -->
 - `Fixed` Settings pages scroll along while you drag an item
 - `Fixed` A broken value in the settings file resets only that setting
@@ -1348,7 +1347,6 @@ Open a part below, or press Ctrl+F and search for a word.
 - The taskbar jump list's category for favorites is now named Favorites, so it no longer shares the name with Windows' own Pinned category (#551)
 - Pasting thousands of files where many of the names are taken asks once and runs to the end; a question from a copy in a tab in the background brings that tab forward instead of waiting unseen (#642)
 - New windows after the first now open at the remembered window size, centered, instead of the default size (#583)
-- Settings › About › Licenses also lists the third-party material that isn't code, such as the Unicode CLDR data pinyin search reads
 - Long paths: a name of up to 255 characters can be typed or pasted (a longer paste is cut to fit, as in File Explorer), and items past 260 characters, on a drive or a network share, are renamed, put back by Undo, copied and opened with their real names and extensions, and a folder that deep updates by itself when its contents change (#645)
 - Right-clicking at the edge of an open menu no longer closes it (#600)
 - A context menu that opens with the pointer over "More options" no longer opens it by itself; it opens once the pointer moves (#601)

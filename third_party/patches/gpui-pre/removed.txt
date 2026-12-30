@@ -3,3 +3,4 @@
 benches/
 examples/
 tests/
+LICENSE-APACHE

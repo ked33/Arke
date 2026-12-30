@@ -2,6 +2,7 @@
 
 Copies of crates.io packages with Arke's fixes on top. `[patch.crates-io]` in the workspace
 `Cargo.toml` uses them instead of the published version.
+
 The lists below describe each change. The changes themselves are also kept as patches against
 the pristine package, so an upgrade re-applies them and a check catches an edit nobody recorded.
 
@@ -62,7 +63,7 @@ When gpui-pre is upgraded:
 
 ## gpui-pre-linux 0.3.14
 
-Zed's Linux platform crate (Apache-2.0), X11 and Wayland, used through `gpui_platform`'s `x11`
+Zed's Linux platform crate, X11 and Wayland, used through `gpui_platform`'s `x11`
 and `wayland` features, unchanged except for:
 
 - `WindowKind::AnchoredPopup` on X11 (`src/linux/x11/window.rs` `popup_bounds`,
@@ -166,7 +167,7 @@ and `wayland` features, unchanged except for:
 
 ## gpui-pre-wgpu 0.3.14
 
-Zed's wgpu renderer crate (Apache-2.0), which draws GPUI's windows on Linux, unchanged except
+Zed's wgpu renderer crate, which draws GPUI's windows on Linux, unchanged except
 for:
 
 - Atlas pages for images apart from glyphs (`src/wgpu_atlas.rs` `is_dedicated_size`,
@@ -202,7 +203,7 @@ for:
 
 ## gpui-pre-windows 0.3.14
 
-Zed's Windows platform crate (Apache-2.0), unchanged except for:
+Zed's Windows platform crate, unchanged except for:
 
 - `Cargo.toml` `image` features: only `bmp`, `gif`, `jpeg`, `png`, `rayon`, `tiff` and `webp`,
   as in gpui-pre below.
@@ -960,7 +961,7 @@ Zed's Windows platform crate (Apache-2.0), unchanged except for:
 
 ## accesskit_windows 0.34.0
 
-AccessKit's Windows adapter (MIT OR Apache-2.0), which gpui-pre-windows uses, unchanged except
+AccessKit's Windows adapter, which gpui-pre-windows uses, unchanged except
 for (its `CHANGELOG.md` is left out):
 
 - `src/node.rs` `NodeWrapper::accelerator_key` and `access_key`, in the `properties!` list: a
@@ -1003,7 +1004,7 @@ except for:
 
 ## nucleo-matcher 0.3.1
 
-The matcher of nucleo (MPL-2.0), unchanged except for:
+The matcher of nucleo, unchanged except for:
 
 - `src/exact.rs` `Matcher::substring_match_non_ascii`: the search for a substring in a haystack
   with a non-ASCII char stopped one place short, so a substring that ends the haystack was never
@@ -1021,7 +1022,7 @@ package by hand.
 
 ## gpui-pre 0.3.14
 
-Zed's GPUI (Apache-2.0), unchanged except for:
+Zed's GPUI, unchanged except for:
 
 - One copy of the picture decoders (`src/platform.rs` `decode_image`), called by gpui-pre-windows
   `src/clipboard.rs` `convert_to_png`. That called `image::load_from_memory_with_format`, which is

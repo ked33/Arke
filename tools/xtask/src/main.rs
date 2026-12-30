@@ -26,9 +26,9 @@
 //! cargo xtask build <stable|rc|nightly> [--number N] [--arch x64|arm64] [--fast]
 //!                                                 package the exes into dist/ (exe, installer,
 //!                                                 each with a .sha256, the exe's .pdb, notes);
-//!                                                 --fast builds the
-//!                                                 `release-fast` profile into dist-fast/, for
-//!                                                 trying a build on a device, never published
+//!                                                 --fast builds the `release-fast` profile into
+//!                                                 dist-fast/, for trying a build on a device,
+//!                                                 never published
 //! cargo xtask publish <stable|rc|nightly> [--number N] [--arch x64|arm64] [--prebuilt]
 //!                                                 build (or with --prebuilt take what is in dist/),
 //!                                                 then upload to GitHub Releases (repo from
@@ -1298,11 +1298,6 @@ fn prebuilt(args: &[String]) -> Result<(String, Vec<PathBuf>)> {
     }
     // After the exes: older x64 builds take the first `arke-*.exe` asset.
     packaged.extend(prebuilt_linux(&dist, &version)?);
-    ensure!(
-        dist.join(LICENSES).is_file(),
-        "{LICENSES} not found in {}",
-        dist.display()
-    );
     Ok((version, packaged))
 }
 

@@ -24,7 +24,7 @@ flume.workspace = true
 
 # A page in a browser can't open connections of its own (`sftp_web.rs`).
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
-# SSH/SFTP in pure Rust (Apache-2.0). `ring` instead of the default aws-lc-rs (no C toolchain
+# SSH/SFTP in pure Rust. `ring` instead of the default aws-lc-rs (no C toolchain
 # needed). `rsa` checks the signature of a server that has only an RSA host key (#2465); it brings
 # the rsa crate, whose timing leak (RUSTSEC-2023-0071) is fixed since 0.10.0, the oldest version
 # russh takes. RSA key files are still signed with through ring (`rsa_key.rs`), which comes with

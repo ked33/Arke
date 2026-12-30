@@ -1059,6 +1059,10 @@ fn uninstall_asks_before_removing(cx: &mut TestAppContext) {
         cx.debug_bounds("uninstall-open").is_some(),
         "the About page shows the remove button"
     );
+    assert!(
+        cx.debug_bounds("about-source").is_some(),
+        "the About page links to the source code"
+    );
     press_as(cx, "Button", &t!("uninstall.button"));
     assert_eq!(uninstall_asked(cx), Some(false));
     assert!(cx.debug_bounds("uninstall-confirm").is_some());

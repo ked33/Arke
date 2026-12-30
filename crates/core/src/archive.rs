@@ -1,7 +1,7 @@
 //! Archives: zip, tar and tar.gz in Rust; 7z in Rust (`sevenz`); RAR and tar.xz/.bz2/.zst through
 //! Windows' own libarchive (`system`). Background threads only (heavy file I/O).
 //!
-//! No RAR decoder is linked: UnRAR's terms don't allow it, and libarchive's own RAR
+//! No RAR decoder is linked: RAR's terms don't allow it, and libarchive's own RAR
 //! reader is only used as the copy Windows ships (archiveint.dll, or tar.exe on older systems).
 //! Split sets (`x.7z.001`, `x.zip.001`, and `x.zip` with `x.z01`...) are read as one file (`split`).
 //! Every format's entries go through the same `safe_relative_path` and `write_new_file` below, so

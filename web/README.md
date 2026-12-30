@@ -49,9 +49,3 @@ bash web/cargo.sh /tmp/arke-web check -p arke-app --lib
 
 The functions in `web/page.rs` are called by the website (`src/home/real/load.ts` there), which is
 updated on its own: add functions, but don't rename or remove them.
-
-## License
-
-The files in `web/std` are from the Rust standard library, under the MIT license
-([LICENSE-MIT](LICENSE-MIT)) or the Apache License 2.0. The rest is Arke's (see [LICENSE](../LICENSE)); the patches are under the license of the
-crate they change.
