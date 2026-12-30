@@ -271,6 +271,40 @@ pub(crate) static COMMANDS: &[Command] = &[
         ["ctrl-shift-tab", "ctrl-pageup"],
         crate::workspace::PrevTab
     ),
+    command!(
+        "switch_to_recent_tab",
+        WORKSPACE,
+        ["alt-x"],
+        crate::workspace::SwitchToRecentTab
+    ),
+    command!("switch_to_tab_1", WORKSPACE, ["ctrl-1"], crate::workspace::SwitchTab(1)),
+    command!("switch_to_tab_2", WORKSPACE, ["ctrl-2"], crate::workspace::SwitchTab(2)),
+    command!("switch_to_tab_3", WORKSPACE, ["ctrl-3"], crate::workspace::SwitchTab(3)),
+    command!("switch_to_tab_4", WORKSPACE, ["ctrl-4"], crate::workspace::SwitchTab(4)),
+    command!("switch_to_tab_5", WORKSPACE, ["ctrl-5"], crate::workspace::SwitchTab(5)),
+    command!("switch_to_tab_6", WORKSPACE, ["ctrl-6"], crate::workspace::SwitchTab(6)),
+    command!("switch_to_tab_7", WORKSPACE, ["ctrl-7"], crate::workspace::SwitchTab(7)),
+    command!("switch_to_tab_8", WORKSPACE, ["ctrl-8"], crate::workspace::SwitchTab(8)),
+    command!("switch_to_last_tab", WORKSPACE, ["ctrl-9"], crate::workspace::SwitchTab(9)),
+    // Tab menu commands act on the current tab. Leave them unbound until the user chooses a key.
+    command!("toggle_pin_tab", WORKSPACE, [], crate::workspace::TogglePinTab),
+    command!("rename_tab", WORKSPACE, [], crate::workspace::RenameTab),
+    command!("toggle_folder_favorite", WORKSPACE, [], crate::workspace::ToggleFolderFavorite),
+    command!("close_other_tabs", WORKSPACE, [], crate::workspace::CloseOtherTabs),
+    command!("close_tabs_after", WORKSPACE, [], crate::workspace::CloseTabsAfter),
+    command!("close_duplicate_tabs", WORKSPACE, [], crate::workspace::CloseDuplicateTabs),
+    command!("close_all_tabs", WORKSPACE, [], crate::workspace::CloseAllTabs),
+    command!("move_tab_backward", WORKSPACE, [], crate::workspace::MoveTabBackward),
+    command!("move_tab_forward", WORKSPACE, [], crate::workspace::MoveTabForward),
+    command!("move_tab_to_other_side", WORKSPACE, [], crate::workspace::MoveTabToOtherSide),
+    command!("copy_tab_to_other_side", WORKSPACE, [], crate::workspace::CopyTabToOtherSide),
+    command!("unsplit", WORKSPACE, [], crate::workspace::Unsplit),
+    command!("toggle_tab_layout", WORKSPACE, [], crate::workspace::ToggleTabLayout),
+    command!("open_tab_menu", WORKSPACE, [], crate::workspace::OpenTabMenu),
+    command!("show_all_tabs", WORKSPACE, [], crate::workspace::ShowAllTabs),
+    command!("save_workspace", WORKSPACE, [], crate::workspace::SaveWorkspace),
+    command!("open_recycle_bin", WORKSPACE, [], crate::workspace::OpenRecycleBin),
+    command!("open_shelf_tab", WORKSPACE, [], crate::workspace::OpenShelfTab),
     // No keys by default: which ones other file managers use for the split differs, and everyone
     // who asked wanted to choose their own (#1960, #2055, #2278).
     command!("toggle_split", WORKSPACE, [], crate::workspace::ToggleSplit),
@@ -293,6 +327,7 @@ pub(crate) static COMMANDS: &[Command] = &[
         ["ctrl-shift-d"],
         crate::workspace::CompareFolders
     ),
+    command!("select_differences", WORKSPACE, [], crate::workspace::SelectDifferences),
     command!(
         "toggle_sidebar",
         WORKSPACE,
@@ -395,6 +430,12 @@ pub(crate) static COMMANDS: &[Command] = &[
         crate::explorer::FocusPathBar
     ),
     command!(
+        "recent_locations",
+        &["PathBar"],
+        ["alt-down", "f4"],
+        crate::explorer::PathRecent
+    ),
+    command!(
         "focus_filter",
         EXPLORER_PAGES,
         ["ctrl-f"],
@@ -405,6 +446,12 @@ pub(crate) static COMMANDS: &[Command] = &[
         EXPLORER_PAGES,
         ["ctrl-shift-f"],
         crate::explorer::FocusSearch
+    ),
+    command!(
+        "search_in_folder",
+        EXPLORER,
+        [],
+        crate::explorer::SearchInFolder
     ),
     command!(
         "focus_computer_search",
@@ -450,6 +497,7 @@ pub(crate) static COMMANDS: &[Command] = &[
         [],
         crate::explorer::ToggleExtensions
     ),
+    command!("toggle_preview_pane", EXPLORER, [], crate::explorer::TogglePreviewPane),
     // No key by default (#180): the button over the preview pane's details does the same.
     command!(
         "toggle_preview_details",
@@ -475,6 +523,13 @@ pub(crate) static COMMANDS: &[Command] = &[
         EXPLORER,
         ["ctrl-shift-c"],
         crate::explorer::CopyAsPath
+    ),
+    command!("copy_address", EXPLORER, [], crate::explorer::CopyAddress),
+    command!(
+        "copy_relative_path",
+        EXPLORER,
+        [],
+        crate::explorer::CopyRelativePath
     ),
     command!(
         "add_to_shelf",
@@ -528,6 +583,12 @@ pub(crate) static COMMANDS: &[Command] = &[
         EXPLORER,
         ["ctrl-shift-n"],
         crate::explorer::ops::NewFolder
+    ),
+    command!(
+        files "new_text_file",
+        EXPLORER,
+        [],
+        crate::explorer::NewTextFile
     ),
     command!(
         files "undo",
@@ -595,6 +656,18 @@ pub(crate) static COMMANDS: &[Command] = &[
     ),
     command!("toggle_tree", EXPLORER, [], crate::explorer::ToggleTree),
     command!("select_all", LISTS, ["ctrl-a"], crate::explorer::SelectAll),
+    command!("cursor_up", LISTS, ["ctrl-up"], crate::explorer::CursorPrev),
+    command!("cursor_down", LISTS, ["ctrl-down"], crate::explorer::CursorNext),
+    command!("cursor_left", LISTS, ["ctrl-left"], crate::explorer::CursorLeft),
+    command!("cursor_right", LISTS, ["ctrl-right"], crate::explorer::CursorRight),
+    command!("cursor_first", LISTS, ["ctrl-home"], crate::explorer::CursorFirst),
+    command!("cursor_last", LISTS, ["ctrl-end"], crate::explorer::CursorLast),
+    command!(
+        "toggle_cursor",
+        LISTS,
+        ["ctrl-space", "ctrl-alt-space"],
+        crate::explorer::ToggleCursor
+    ),
     // Ctrl+numpad plus, as in Explorer: every Details column to fit its content. The numpad key
     // reports "+", and so does Ctrl+Shift+= (the shift is taken up by producing the character).
     command!(
@@ -615,6 +688,22 @@ pub(crate) static COMMANDS: &[Command] = &[
         ["space", "shift-space"],
         crate::explorer::SpacePreview
     ),
+    command!(
+        "open_context_menu",
+        LIST,
+        ["shift-f10", "menu"],
+        crate::explorer::OpenContextMenu
+    ),
+    command!(
+        "open_extended_context_menu",
+        LIST,
+        ["shift-menu"],
+        crate::explorer::OpenExtendedContextMenu
+    ),
+    command!("look_zoom_in", LIST, ["ctrl-="], crate::explorer::LookZoomIn),
+    command!("look_zoom_out", LIST, ["ctrl--"], crate::explorer::LookZoomOut),
+    command!("look_zoom_reset", LIST, ["ctrl-0"], crate::explorer::LookZoomReset),
+    command!("look_open_with", LIST, ["ctrl-shift-enter"], crate::explorer::LookOpenWith),
     command!(
         "open_in_new_tab",
         LIST,
@@ -680,6 +769,13 @@ const MOVES_FOCUS: &[&str] = &[
     "command_palette",
     "go_to_folder",
     "open_workspaces",
+    "save_workspace",
+    "rename_tab",
+    "open_tab_menu",
+    "show_all_tabs",
+    "recent_locations",
+    "open_context_menu",
+    "open_extended_context_menu",
     "open_settings",
     "edit_layout",
     "focus_next_region",
@@ -687,6 +783,7 @@ const MOVES_FOCUS: &[&str] = &[
     "focus_path_bar",
     "focus_filter",
     "focus_search",
+    "search_in_folder",
     "focus_computer_search",
     "global_search",
     "focus_other_pane",
@@ -705,6 +802,35 @@ pub(crate) fn runnable() -> impl Iterator<Item = &'static Command> {
 
 /// Stored shortcut changes: command id to keys.
 pub(crate) type Overrides = BTreeMap<String, Vec<String>>;
+
+/// A saved binding may predate a command that now defaults to that key (e.g. Ctrl+1).
+/// On load, keep the user's choice and represent the missing default just like a key taken
+/// in Settings. This makes recording, resetting, hints and the actual bindings agree.
+pub(crate) fn keep_assigned_keys(overrides: &mut Overrides, own: &[CustomCommand]) {
+    if overrides.is_empty() {
+        return;
+    }
+    let assigned: std::collections::BTreeSet<String> = overrides
+        .iter()
+        .filter(|(id, _)| {
+            if crate::custom_commands::is_key(id) {
+                crate::custom_commands::find(own, id).is_some()
+            } else {
+                find(id).is_some()
+            }
+        })
+        .flat_map(|(_, keys)| keys.iter().filter_map(|k| canonical(k)))
+        .collect();
+    for command in COMMANDS {
+        if !overrides.contains_key(command.id)
+            && command.keys.iter().any(|key| assigned.contains(*key))
+        {
+            let mut keys = keys_of(command, overrides);
+            keys.retain(|key| !assigned.contains(key));
+            set(overrides, command, keys);
+        }
+    }
+}
 
 /// The keys of `command`, as changed in `overrides` or else its defaults.
 pub(crate) fn keys_of(command: &Command, overrides: &Overrides) -> Vec<String> {
@@ -843,7 +969,12 @@ pub(crate) fn assignable(key: &Keystroke) -> bool {
         .strip_prefix('f')
         .is_some_and(|n| n.parse::<u8>().is_ok_and(|n| (1..=24).contains(&n)));
     let deleting = key.key == "delete" || (key.key == "backspace" && !m.shift);
-    m.control || m.alt || m.platform || function_key || deleting || key.key == "tab"
+    m.control
+        || m.alt
+        || m.platform
+        || function_key
+        || deleting
+        || matches!(key.key.as_str(), "tab" | "menu")
 }
 
 /// [`assignable`], and for a command that works in every program also a key the system can

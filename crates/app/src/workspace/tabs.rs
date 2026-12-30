@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use arke_core::{History, NavKind, NavPage};
-use gpui::{App, Context, Entity, Focusable, KeyDownEvent, Window};
+use gpui::{App, Context, Entity, Focusable, Window};
 
 use super::sides::{Pair, Slot};
 use super::{CloseTab, NewTab, NewWindow, NextTab, PrevTab, ReopenClosedTab, Tab, Workspace, home};
@@ -1041,20 +1041,30 @@ impl Workspace {
         self.activate(ix, window, cx);
     }
 
-    /// Ctrl+1..8 switches to tab N of the strip in use, Ctrl+9 to its last tab, as in browsers.
-    pub(super) fn on_key_down(
+    /// The most recently activated or opened other tab on this strip. Activating it
+    /// makes the tab we came from the next destination. Closed tabs drop out naturally.
+    pub(super) fn switch_to_recent_tab(
         &mut self,
-        event: &KeyDownEvent,
+        _: &super::SwitchToRecentTab,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let ks = &event.keystroke;
-        if !ks.modifiers.control || ks.modifiers.alt || ks.modifiers.shift {
-            return;
+        let recent = self
+            .lane()
+            .filter(|&ix| ix != self.active)
+            .max_by_key(|&ix| self.tabs[ix].panes.iter().map(|p| p.last_used).max());
+        if let Some(ix) = recent {
+            self.activate(ix, window, cx);
         }
-        let Ok(n) = ks.key.parse::<usize>() else {
-            return;
-        };
+    }
+
+    /// Resolve the number when invoked, since the active strip may have changed.
+    pub(super) fn switch_tab(
+        &mut self,
+        &super::SwitchTab(n): &super::SwitchTab,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let mut lane = self.lane();
         let ix = match n {
             1..=8 => lane.nth(n - 1),
@@ -1064,7 +1074,6 @@ impl Workspace {
         if let Some(ix) = ix {
             self.activate(ix, window, cx);
         }
-        cx.stop_propagation();
     }
 
     pub(super) fn navigate_active(

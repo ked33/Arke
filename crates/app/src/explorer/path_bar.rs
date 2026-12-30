@@ -55,6 +55,7 @@ use crate::keynav::step_around;
 use crate::shell::Place;
 use crate::text_input::TextInput;
 use crate::theme::{self, UiFont as _};
+use crate::workspace::TooltipBelowExt as _;
 
 actions!(
     explorer,
@@ -101,9 +102,6 @@ pub(super) fn bind_keys(cx: &mut App) {
         KeyBinding::new("up", PathUp, bar),
         KeyBinding::new("down", PathDown, bar),
         KeyBinding::new("tab", PathAccept, bar),
-        // The list of recent locations, as File Explorer's address bar opens it.
-        KeyBinding::new("alt-down", PathRecent, bar),
-        KeyBinding::new("f4", PathRecent, bar),
         KeyBinding::new("up", PathUp, popup),
         KeyBinding::new("down", PathDown, popup),
         KeyBinding::new("enter", PathAccept, popup),
@@ -1422,7 +1420,10 @@ impl Explorer {
             .turn(std::f32::consts::FRAC_PI_2)
             .into_div()
             .debug_selector(|| "path-recent".to_owned())
-            .aria_keyshortcuts("Alt+Down")
+            .tooltip_below(crate::commands::with_key(t!("path.history"), "recent_locations", cx))
+            .when_some(crate::commands::key_now("recent_locations", cx), |d, key| {
+                d.aria_keyshortcuts(key)
+            })
             .a11y_on_expand(crumb_recent(cx.entity().downgrade()))
             .on_click(cx.listener(|this, e: &ClickEvent, window, cx| {
                 // Not a click on the bar, which would start editing the path.

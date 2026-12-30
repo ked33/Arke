@@ -199,6 +199,68 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::reopen_closed_tab))
             .on_action(cx.listener(Self::next_tab))
             .on_action(cx.listener(Self::prev_tab))
+            .on_action(cx.listener(Self::switch_to_recent_tab))
+            .on_action(cx.listener(Self::switch_tab))
+            .on_action(cx.listener(|this, _: &super::TogglePinTab, _, cx| {
+                this.toggle_pin(this.active, cx);
+            }))
+            .on_action(cx.listener(|this, _: &super::RenameTab, window, cx| {
+                this.start_tab_rename(this.active, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &super::ToggleFolderFavorite, window, cx| {
+                if let Some(path) = this.tab_folder(this.active, cx) {
+                    this.run_sidebar_action(SidebarAction::TogglePin(path), window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &super::CloseOtherTabs, window, cx| {
+                this.close_other_tabs(this.active, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &super::CloseTabsAfter, window, cx| {
+                this.close_tabs_after(this.active, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &super::CloseDuplicateTabs, window, cx| {
+                this.close_duplicate_tabs(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &super::CloseAllTabs, window, cx| {
+                if this.tabs.len() > 1 {
+                    this.close_all_tabs(window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &super::MoveTabBackward, _, cx| {
+                this.move_tab(this.active, this.active.saturating_sub(1), cx);
+            }))
+            .on_action(cx.listener(|this, _: &super::MoveTabForward, _, cx| {
+                this.move_tab(this.active, this.active + 1, cx);
+            }))
+            .on_action(cx.listener(|this, _: &super::MoveTabToOtherSide, window, cx| {
+                this.run_tab_side_command(SidebarAction::TabToOtherSide(this.active), window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &super::CopyTabToOtherSide, window, cx| {
+                this.run_tab_side_command(SidebarAction::CopyTabToOtherSide(this.active), window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &super::Unsplit, window, cx| {
+                if this.sides.is_some() || this.tabs[this.active].is_split() {
+                    this.run_sidebar_action(SidebarAction::Unsplit(this.active), window, cx);
+                }
+            }))
+            .on_action(cx.listener(|_, _: &super::ToggleTabLayout, _, cx| {
+                sidebar::toggle_tab_layout(Self::horizontal_tabs(cx), "the tab layout command", cx);
+            }))
+            .on_action(cx.listener(|this, _: &super::OpenTabMenu, window, cx| {
+                this.open_tab_menu_from_keyboard(false, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &super::ShowAllTabs, window, cx| {
+                this.open_tab_menu_from_keyboard(true, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &super::SaveWorkspace, window, cx| {
+                this.run_sidebar_action(SidebarAction::SaveWorkspace, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &super::OpenRecycleBin, window, cx| {
+                this.open_recycle(true, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &super::OpenShelfTab, window, cx| {
+                this.open_shelf_tab(window, cx);
+            }))
             .on_action(cx.listener(|this, _: &ToggleSplit, window, cx| {
                 this.toggle_split_here(window, cx);
             }))
@@ -225,7 +287,6 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &OpenSetupGuide, window, cx| {
                 this.open_welcome(false, None, window, cx);
             }))
-            .on_key_down(cx.listener(Self::on_key_down))
             .on_action(cx.listener(|this, a: &crate::explorer::FocusComputerSearch, window, cx| {
                 this.page_key(window, cx, |e, window, cx| e.focus_computer_search(a, window, cx));
             }))
@@ -878,7 +939,7 @@ impl Workspace {
                 .into_any_element(),
         ];
         if part.ends_row() {
-            end.push(sidebar::tab_layout_button(true).into_any_element());
+            end.push(sidebar::tab_layout_button(true, cx).into_any_element());
         }
         // After the tabs, so it reads their layout of this frame.
         end.push(self.strip_watch(part.side, edges));

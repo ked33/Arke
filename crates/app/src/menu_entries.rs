@@ -276,7 +276,7 @@ menu_entries! {
                 .verbs(&["refresh"]),
         }
         entry("search_folder", Icon::Search, &["menu.search_in_folder"]) => {
-            C::SearchInFolder => row("search_folder"),
+            C::SearchInFolder => row("search_folder").keyed("search_in_folder"),
         }
         // Its letter is one of two, by what the row says (`build::pin_label`).
         entry("pin", Icon::Pin, &["sidebar.add_favorite", "sidebar.remove_favorite"]) => {
@@ -376,7 +376,7 @@ menu_entries! {
             C::CopyPath => row("copy_path").id("copy_as_path").verbs(&["copyaspath"]),
         }
         entry("relative_path", Icon::CopyPath, &["menu.copy_relative_path"]) => {
-            C::CopyRelativePath => row("copy_rel"),
+            C::CopyRelativePath => row("copy_rel").keyed("copy_relative_path"),
         }
         entry("reveal", Icon::Explorer, &[REVEAL]) => {
             C::RevealInExplorer => row("reveal").local(),
@@ -403,12 +403,14 @@ menu_entries! {
     // (`build::command_entry`): what is theirs is in the command.
     others {
         C::DropMove => plain().glyph(Icon::Cut),
-        C::DropCopy | C::CopyAddress | C::CopyText => plain().glyph(Icon::Copy),
+        C::DropCopy | C::CopyText => plain().glyph(Icon::Copy),
+        C::CopyAddress => plain().glyph(Icon::Copy).id("copy_address"),
         C::DropShortcut => plain().glyph(Icon::External),
         C::DropRecycle | C::DropDelete | C::ClearHistory => plain().glyph(Icon::Trash),
         C::DeleteForever => plain().glyph(Icon::Trash).takes_away(),
         C::NewFolder => plain().glyph(Icon::FolderPlus).id("new_folder").puts_in(),
-        C::NewTextFile | C::NewFileIn => plain().glyph(Icon::Plus).puts_in(),
+        C::NewTextFile => plain().glyph(Icon::Plus).id("new_text_file").puts_in(),
+        C::NewFileIn => plain().glyph(Icon::Plus).puts_in(),
         C::NewShortcut => plain().glyph(Icon::External).local(),
         C::NewOfType(_) | C::Shell(_) => plain().local(),
         C::EditAddress => plain().glyph(Icon::Rename).id("focus_path_bar"),

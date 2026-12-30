@@ -426,15 +426,34 @@ impl Explorer {
             .on_action(cx.listener(Self::unless_asking(Self::go_up)))
             .on_action(cx.listener(Self::unless_asking(Self::refresh)))
             .on_action(cx.listener(Self::unless_asking(Self::focus_path_bar)))
+            .on_action(cx.listener(Self::unless_asking(Self::path_recent)))
             .on_action(cx.listener(Self::unless_asking(Self::focus_filter)))
             .on_action(cx.listener(Self::unless_asking(Self::focus_search)))
+            .on_action(cx.listener(Self::unless_asking(
+                |this, _: &super::SearchInFolder, window, cx| {
+                    if let [(path, true)] = this.menu_targets().as_slice() {
+                        this.search_in_folder(path.clone(), window, cx);
+                    }
+                },
+            )))
             .on_action(cx.listener(Self::unless_asking(Self::focus_computer_search)))
             .on_action(cx.listener(Self::unless_asking(Self::toggle_search_mode)))
             .on_action(cx.listener(Self::unless_asking(Self::on_run_custom)))
             .on_action(cx.listener(Self::unless_asking(Self::copy_as_path)))
+            .on_action(cx.listener(Self::unless_asking(
+                |this, _: &super::CopyAddress, _, _| this.copy_address(&[]),
+            )))
+            .on_action(cx.listener(Self::unless_asking(
+                |this, _: &super::CopyRelativePath, _, _| {
+                    this.copy_relative_paths(&this.menu_targets());
+                },
+            )))
             .on_action(cx.listener(Self::unless_asking(Self::add_to_shelf)))
             .on_action(cx.listener(Self::unless_asking(Self::toggle_hidden)))
             .on_action(cx.listener(Self::unless_asking(Self::toggle_extensions)))
+            .on_action(cx.listener(Self::unless_asking(|_, _: &super::TogglePreviewPane, _, cx| {
+                context_bar::toggle_preview_pane(cx);
+            })))
             .on_action(cx.listener(Self::unless_asking(Self::toggle_preview_details)))
             .on_action(cx.listener(Self::unless_asking(Self::collapse_all_groups_action)))
             .on_action(cx.listener(Self::unless_asking(Self::expand_all_groups_action)))
@@ -451,6 +470,9 @@ impl Explorer {
             .on_action(cx.listener(Self::unless_asking(Self::rename_next)))
             .on_action(cx.listener(Self::unless_asking(Self::rename_prev)))
             .on_action(cx.listener(Self::unless_asking(Self::new_folder)))
+            .on_action(cx.listener(Self::unless_asking(
+                |this, _: &super::NewTextFile, _, cx| this.new_text_file(cx),
+            )))
             .map(|d| Self::view_actions(d, cx))
             .on_action(cx.listener(Self::unless_asking(Self::copy_to_peer)))
             .on_action(cx.listener(Self::unless_asking(Self::move_to_peer)))

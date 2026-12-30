@@ -1416,15 +1416,7 @@ impl Workspace {
     /// keys as they are set in Settings.
     pub(super) fn menu_shortcut(&self, action: &SidebarAction, cx: &App) -> Option<SharedString> {
         use SidebarAction as A;
-        let store = SettingsStore::try_global(cx);
-        let key = |id: &str| {
-            let overrides = store
-                .as_ref()
-                .map_or_else(Default::default, |s| s.read(cx).settings.shortcuts.clone());
-            crate::commands::find(id)
-                .and_then(|c| crate::commands::shown_key(c, &overrides, cx))
-                .map(SharedString::from)
-        };
+        let key = |id: &str| crate::commands::key_now(id, cx).map(SharedString::from);
         match action {
             A::OpenInNewTab(_) | A::OpenRecycleInNewTab => {
                 Some(t!("menu.ctrl_click").into_owned().into())
@@ -1437,6 +1429,38 @@ impl Workspace {
                 key("close_tab")
             }
             A::CloseSide(ix) if *ix == self.active => key("close_tab"),
+            A::TogglePinTab(ix) if *ix == self.active => key("toggle_pin_tab"),
+            A::RenameTab(ix) if *ix == self.active => key("rename_tab"),
+            A::DuplicateTab(ix) if *ix == self.active => key("duplicate_tab"),
+            A::TogglePin(path) if self.tab_folder(self.active, cx).as_ref() == Some(path) => {
+                key("toggle_folder_favorite")
+            }
+            A::CloseOtherTabs(ix) if *ix == self.active => key("close_other_tabs"),
+            A::CloseTabsAfter(ix) if *ix == self.active => key("close_tabs_after"),
+            A::CloseDuplicateTabs => key("close_duplicate_tabs"),
+            A::CloseAllTabs => key("close_all_tabs"),
+            A::TabToOtherSide(ix) if *ix == self.active => key("move_tab_to_other_side"),
+            A::CopyTabToOtherSide(ix) if *ix == self.active => key("copy_tab_to_other_side"),
+            A::Unsplit(ix) if *ix == self.active => key("unsplit"),
+            A::SwitchToTab(ix) => {
+                let lane = self.lane();
+                if !lane.contains(ix) {
+                    return None;
+                }
+                let number = ix - lane.start + 1;
+                let numbered = (number <= 8).then(|| key(&format!("switch_to_tab_{number}")));
+                numbered.flatten().or_else(|| {
+                    if ix + 1 == lane.end {
+                        key("switch_to_last_tab")
+                    } else {
+                        None
+                    }
+                })
+            }
+            A::SaveWorkspace => key("save_workspace"),
+            A::MoreWorkspaces => key("open_workspaces"),
+            A::TabsToSide => key("toggle_tab_layout"),
+            A::ShelfOpenTab => key("open_shelf_tab"),
             A::ReopenClosedTab => key("reopen_closed_tab"),
             A::OpenSettings => key("open_settings"),
             A::OpenCommandPalette => key("command_palette"),
@@ -1766,6 +1790,43 @@ impl Workspace {
         items
     }
 
+    /// The same two menus as a right click on the current tab and the strip's "All tabs" button.
+    pub(in crate::workspace) fn open_tab_menu_from_keyboard(
+        &mut self,
+        all: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let items = if all {
+            self.all_tabs_menu(self.lane(), crate::workspace::tabstrip::TitleFold::KEPT, cx)
+        } else {
+            self.tab_menu(self.active, cx)
+        };
+        let size = window.viewport_size();
+        self.open_sidebar_menu(gpui::point(size.width / 2., size.height / 3.), items, cx);
+        self.show_menu_cues();
+    }
+
+    /// Respect the menu's restrictions on whole-window pages, split tabs and empty sides.
+    pub(in crate::workspace) fn run_tab_side_command(
+        &mut self,
+        action: SidebarAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.tab_side_rows(self.active, cx).iter().any(|(_, a)| *a == action) {
+            self.run_sidebar_action(action, window, cx);
+        }
+    }
+
+    pub(in crate::workspace) fn tab_folder(&self, ix: usize, cx: &App) -> Option<PathBuf> {
+        let view = self.tabs.get(ix)?.view();
+        if self.page_title(view.entity_id()).is_some() {
+            return None;
+        }
+        view.read(cx).display_path().map(Path::to_path_buf)
+    }
+
     /// The rows of tab `ix`'s menu that put it, or its folder, on the other side (#2089, #2278).
     fn tab_side_rows(&self, ix: usize, cx: &App) -> Vec<(SharedString, SidebarAction)> {
         let Some(tab) = self.tabs.get(ix).filter(|t| !t.is_split()) else {
@@ -1808,27 +1869,17 @@ impl Workspace {
         let split = self.tabs.get(ix).is_some_and(Tab::is_split);
         // The tab's folder can go in the sidebar's favorites (the same as a folder's own menu:
         // the tiles, then the list below once they are full).
-        let folder = self
-            .tabs
-            .get(ix)
-            .map(Tab::view)
-            .filter(|view| self.page_title(view.entity_id()).is_none())
-            .and_then(|view| view.read(cx).display_path().map(Path::to_path_buf))
-            .map(|path| {
-                let places = &self.active_view().read(cx).places;
-                let favorite = SettingsStore::try_global(cx)
-                    .is_some_and(|s| s.read(cx).settings.is_pinned(&path, places));
-                (
-                    if favorite {
-                        t!("sidebar.remove_favorite")
-                    } else {
-                        t!("sidebar.add_favorite")
-                    }
-                    .to_string()
-                    .into(),
-                    SidebarAction::TogglePin(path),
-                )
-            });
+        let folder = self.tab_folder(ix, cx).map(|path| {
+            let places = &self.active_view().read(cx).places;
+            let favorite = SettingsStore::try_global(cx)
+                .is_some_and(|s| s.read(cx).settings.is_pinned(&path, places));
+            let label = if favorite {
+                t!("sidebar.remove_favorite")
+            } else {
+                t!("sidebar.add_favorite")
+            };
+            row(label, SidebarAction::TogglePin(path))
+        });
         let mut items = vec![(
             if pinned {
                 t!("sidebar.unpin_tab")

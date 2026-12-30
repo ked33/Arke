@@ -215,7 +215,7 @@ impl Sidebar {
                         std::f32::consts::FRAC_PI_2,
                     ))),
             )
-            .tooltip_below(t!("tabs.all").into_owned())
+            .tooltip_below(crate::commands::with_key(t!("tabs.all"), "show_all_tabs", cx))
             .on_click(self.on_window(|this, e: &ClickEvent, _, cx| {
                 let fold = crate::workspace::tabstrip::TitleFold::KEPT;
                 let items = this.all_tabs_menu(0..this.tabs.len(), fold, cx);
@@ -313,8 +313,17 @@ pub(in crate::workspace) fn set_tab_layout(
 }
 
 /// Toggles tabs between the sidebar and the top. `horizontal` is the current layout.
-pub(in crate::workspace) fn tab_layout_button(horizontal: bool) -> Stateful<Div> {
+pub(in crate::workspace) fn toggle_tab_layout(horizontal: bool, from: &str, cx: &mut App) {
     use crate::settings::TabLayout;
+    let layout = if horizontal {
+        TabLayout::Vertical
+    } else {
+        TabLayout::Horizontal
+    };
+    set_tab_layout(layout, from, cx);
+}
+
+pub(in crate::workspace) fn tab_layout_button(horizontal: bool, cx: &App) -> Stateful<Div> {
     let tip = if horizontal {
         t!("sidebar.tabs_to_side")
     } else {
@@ -337,14 +346,9 @@ pub(in crate::workspace) fn tab_layout_button(horizontal: bool) -> Stateful<Div>
     // split view): a click a little off it moved the tabs instead of opening the workspaces.
     .ml(theme::s_6())
     .on_click(move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
-        let layout = if horizontal {
-            TabLayout::Vertical
-        } else {
-            TabLayout::Horizontal
-        };
-        set_tab_layout(layout, "the tab layout button", cx);
+        toggle_tab_layout(horizontal, "the tab layout button", cx);
     })
-    .tooltip_below(tip)
+    .tooltip_below(crate::commands::with_key(tip, "toggle_tab_layout", cx))
 }
 
 impl Workspace {

@@ -245,7 +245,11 @@ impl PreviewPane {
         {
             return None;
         }
-        let tip = SharedString::from(t!("preview.doc_zoom_tip").into_owned());
+        let tip = SharedString::from(crate::commands::with_key(
+            t!("preview.doc_zoom_tip"),
+            "look_zoom_reset",
+            cx,
+        ));
         Some(floating(
             div().id("ql-doc-zoom-pill").child(
                 div()
@@ -503,8 +507,8 @@ impl PreviewPane {
                             "ql-open-with",
                             crate::assets::Icon::OpenWith,
                             true,
-                            format!("{} (Ctrl+Shift+Enter)", t!("menu.choose_app")),
-                            "Ctrl+Shift+Enter",
+                            crate::commands::with_key(t!("menu.choose_app"), "look_open_with", cx),
+                            crate::commands::key_static("look_open_with", cx),
                             cx.listener(|this, _: &ClickEvent, _, cx| {
                                 if let Some(path) = this.preview.as_ref().map(|p| p.path.clone()) {
                                     cx.emit(PreviewEvent::OpenWith(path));
@@ -540,7 +544,7 @@ impl PreviewPane {
                         crate::assets::Icon::Close,
                         true,
                         format!("{} (Esc)", t!("toast.close")),
-                        "Esc",
+                        Some("Esc"),
                         cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(PreviewEvent::CloseLook)),
                     )),
             )

@@ -111,6 +111,11 @@ pub(crate) struct LastActiveWindow(pub(crate) Option<gpui::AnyWindowHandle>);
 
 impl gpui::Global for LastActiveWindow {}
 
+/// Browser-style tab number on the active strip. Nine always means the last tab.
+#[derive(Clone, Debug, PartialEq, Eq, gpui::Action)]
+#[action(namespace = workspace, no_json)]
+pub(crate) struct SwitchTab(pub(crate) usize);
+
 actions!(
     workspace,
     [
@@ -128,7 +133,26 @@ actions!(
         CloseTab,
         NextTab,
         PrevTab,
+        SwitchToRecentTab,
         ReopenClosedTab,
+        TogglePinTab,
+        RenameTab,
+        ToggleFolderFavorite,
+        CloseOtherTabs,
+        CloseTabsAfter,
+        CloseDuplicateTabs,
+        CloseAllTabs,
+        MoveTabBackward,
+        MoveTabForward,
+        MoveTabToOtherSide,
+        CopyTabToOtherSide,
+        Unsplit,
+        ToggleTabLayout,
+        OpenTabMenu,
+        ShowAllTabs,
+        SaveWorkspace,
+        OpenRecycleBin,
+        OpenShelfTab,
         /// Two panes beside each other, or back to one: the split button (#1960; no key by
         /// default, nor for the two after it).
         ToggleSplit,
@@ -189,6 +213,9 @@ pub(crate) fn bind_keys(cx: &mut App) {
 
 struct Pane {
     view: Entity<Explorer>,
+    /// Order of opening or activation in this window. Stays with the pane when tabs
+    /// are reordered, joined into a split tab or separated again.
+    last_used: u64,
     /// Folder this pane last finished opening, to tell what kind of move the next one was
     /// (synchronized browsing repeats it in the other pane).
     last: Option<PathBuf>,
@@ -857,6 +884,7 @@ impl Workspace {
         let observe = cx.observe(&view, |_, _, cx| cx.notify());
         Pane {
             view,
+            last_used: self.nav.next_tab_use(),
             last: None,
             early: None,
             free: false,

@@ -75,14 +75,14 @@ pub(crate) fn ghost_button_keyed(
     icon: Icon,
     enabled: bool,
     tip: impl std::fmt::Display,
-    keys: &'static str,
+    keys: Option<&'static str>,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     let tip = SharedString::from(tip.to_string());
     crate::components::IconButton::new(id, icon, tip.clone())
         .disabled(!enabled)
         .into_div()
-        .aria_keyshortcuts(keys)
+        .when_some(keys, |d, keys| d.aria_keyshortcuts(keys))
         .when(enabled, |d| d.toolbar_button(id, on_click))
         .tooltip_below(tip)
 }
