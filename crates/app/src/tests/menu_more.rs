@@ -252,6 +252,14 @@ fn a_verified_item_can_go_back_or_be_pinned_at_the_drop(cx: &mut TestAppContext)
     refresh(cx);
     assert!(settings(cx).menu_hidden.is_empty());
     assert!(is_drawn(cx, selector));
+    on_row(cx, selector);
+    cx.simulate_keystrokes("enter");
+    refresh(cx);
+    assert_eq!(settings(cx).menu_pinned, ["Share"]);
+    cx.simulate_keystrokes("enter");
+    refresh(cx);
+    assert!(settings(cx).menu_pinned.is_empty());
+    assert_eq!(reads(cx).as_deref(), Some("Share"));
 }
 
 #[gpui::test]

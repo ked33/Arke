@@ -1437,7 +1437,8 @@ fn send_to_comes_from_the_hosts_own_list(cx: &mut TestAppContext) {
         default: false,
         icon: None,
     };
-    // Windows' own, as the whole menu has it: left to fill (it is never waited for).
+    // This lazy row and FakeShell's populated English "Send to" are merged.
+    // The host can supply the list as before, but its identity is ambiguous.
     *shell.lazy_submenus.lock() = vec![("Send to".into(), vec![item(40, "Only the first")])];
     // The host's list.
     shell.extensions.lock().push((
@@ -1457,6 +1458,10 @@ fn send_to_comes_from_the_hosts_own_list(cx: &mut TestAppContext) {
     ));
     let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\p");
     wait_until(cx, &view, "load", loaded(r"C:\p"));
+    super::menu_customize::change(cx, |s| {
+        s.expand_more_options = false;
+        s.menu_hidden = vec!["more:sendto:Send to".into()];
+    });
     right_click(&view, cx, Some(0));
     let want = (
         vec![
@@ -1475,6 +1480,13 @@ fn send_to_comes_from_the_hosts_own_list(cx: &mut TestAppContext) {
             == Some(&want)
     });
     assert!(shell.extensions_read.lock().contains(&"SendTo".to_owned()));
+    assert!(view.update(cx, |v, _| {
+        v.notice.text.as_deref() == Some(t!("menuorder.ambiguous").as_ref())
+    }));
+    super::menu_customize::highlight(cx, &t!("menu.more_options"));
+    cx.simulate_keystrokes("right");
+    let rows = super::menu_customize::labels_at(&view, cx, 1);
+    assert!(rows.iter().any(|r| r == "Send to ›"), "{rows:?}");
 }
 
 #[gpui::test]
