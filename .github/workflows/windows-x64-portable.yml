@@ -1,0 +1,63 @@
+name: Windows x64 Portable
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    # A deleted ref has no new revision to package. Do not cancel earlier pushes.
+    if: github.event.deleted != true
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: "0"
+      # Use the upstream perf build's parallel ThinLTO settings.
+      CARGO_PROFILE_RELEASE_LTO: thin
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld
+      RUSTC_WRAPPER: sccache
+      SCCACHE_GHA_ENABLED: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned Rust toolchain without development components
+        shell: python
+        run: |
+          import os
+          import subprocess
+          import tomllib
+
+          with open("rust-toolchain.toml", "rb") as source:
+              channel = tomllib.load(source)["toolchain"]["channel"]
+          toolchain = f"{channel}-x86_64-pc-windows-msvc"
+          subprocess.run(["rustup", "toolchain", "install", toolchain,
+                          "--profile", "minimal", "--no-self-update"], check=True)
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              print(f"RUSTUP_TOOLCHAIN={toolchain}", file=env)
+
+      # sccache also covers local path dependencies omitted by rust-cache, e.g. GPUI.
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        with:
+          version: v0.23.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: windows-x64-portable
+          save-if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+
+      - name: Build the standalone executable
+        run: cargo build --release --locked --target x86_64-pc-windows-msvc -p arke-app --bin arke
+
+      # Upload the file directly so the downloaded ZIP contains only arke.exe at its root.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Arke-Windows-x64-Portable
+          path: target/x86_64-pc-windows-msvc/release/arke.exe
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 14
