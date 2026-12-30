@@ -3094,7 +3094,12 @@ const KEY_IN_CODE_ALLOWED: &[(&str, &str, &str)] = &[
 /// (#1778): such a string is exactly a key as the commands spell it ("Ctrl+Shift+N").
 #[test]
 fn code_doesnt_write_keys_the_user_can_change() {
-    let forms = default_key_forms();
+    // Index the same quoted spellings once. Most lines have no string at all.
+    let mut forms = std::collections::HashMap::<String, Vec<&str>>::new();
+    for (form, id) in default_key_forms() {
+        assert!(!form.contains('"'), "unexpected quote in shortcut {form:?}");
+        forms.entry(form).or_default().push(id);
+    }
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut problems = Vec::new();
     for (name, path) in rust_sources(&dir) {
@@ -3103,20 +3108,23 @@ fn code_doesnt_write_keys_the_user_can_change() {
         }
         let source = std::fs::read_to_string(&path).unwrap();
         for (no, code, _) in non_test_lines(&source) {
-            for (form, id) in &forms {
-                let literal = format!("\"{form}\"");
-                if !code.contains(&literal)
-                    || KEY_IN_CODE_ALLOWED
-                        .iter()
-                        .any(|(file, key, _)| *file == name && *key == form.as_str())
-                {
+            // Use every pair of adjacent quotes, including in raw strings and macros.
+            let mut quotes = code.match_indices('"').map(|(at, _)| at);
+            let Some(mut prev) = quotes.next() else { continue };
+            for at in quotes {
+                let form = &code[prev + 1..at];
+                prev = at;
+                let Some(ids) = forms.get(form) else { continue };
+                if KEY_IN_CODE_ALLOWED.iter().any(|(file, key, _)| *file == name && *key == form) {
                     continue;
                 }
-                problems.push(format!(
-                    "app/{name}:{} writes {literal}, which command {id} has by default and the \
-                     user can change: take it from commands::key_now (or key_static, with_key)",
-                    no + 1
-                ));
+                for id in ids {
+                    problems.push(format!(
+                        "app/{name}:{} writes \"{form}\", which command {id} has by default and the \
+                         user can change: take it from commands::key_now (or key_static, with_key)",
+                        no + 1
+                    ));
+                }
             }
         }
     }
