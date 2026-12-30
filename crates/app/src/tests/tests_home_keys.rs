@@ -355,6 +355,72 @@ fn the_first_key_shows_the_ring(cx: &mut TestAppContext) {
     assert_eq!(cursor(&ws, cx).as_deref(), Some(DRIVE_C), "now it moves");
 }
 
+/// The window shortcut must not count as the first key on Home, even when repeated.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn ctrl_t_on_home_leaves_the_keyboard_where_it_was(cx: &mut TestAppContext) {
+    use crate::settings::NewTabAction;
+
+    let (ws, _shell, cx) = window(cx);
+    for action in [NewTabAction::Home, NewTabAction::CurrentFolder] {
+        super::kit::change(cx, |s| s.new_tab = action);
+        let at = bounds(cx, "home-favorite music").center();
+        cx.simulate_mouse_move(at, None, gpui::Modifiers::none());
+        refresh(cx);
+        assert!(cx.debug_bounds("home-focus-ring").is_none());
+        for _ in 0..2 {
+            key(cx, "ctrl-t");
+            assert!(cx.debug_bounds("home-focus-ring").is_none());
+            assert_eq!(cursor(&ws, cx).as_deref(), Some(MUSIC));
+            assert_eq!(ws.update(cx, |ws, _| ws.tab_views().count()), 1);
+        }
+    }
+
+    key(cx, "right");
+    assert!(ring_on(cx, "home-favorite music"), "first arrow shows it");
+    key(cx, "right");
+    assert!(ring_on(cx, "home-favorite work"));
+    key(cx, "ctrl-t");
+    assert_eq!(cursor(&ws, cx).as_deref(), Some(WORK));
+    assert!(ring_on(cx, "home-favorite work"));
+
+    key(cx, "shift-tab");
+    assert_eq!(stop(&ws, cx), "sidebar");
+    key(cx, "ctrl-t");
+    assert_eq!(stop(&ws, cx), "sidebar");
+}
+
+/// A card outside the viewport stays picked without being scrolled back into view.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn ctrl_t_on_home_keeps_the_scroll_and_pick(cx: &mut TestAppContext) {
+    use gpui::{ScrollDelta, ScrollEvent, point, px};
+
+    let (ws, _shell, cx) = window(cx);
+    super::kit::change(cx, |s| s.new_tab = crate::settings::NewTabAction::Home);
+    cx.simulate_resize(gpui::size(px(1200.), px(320.)));
+    key(cx, "home right");
+    assert!(ring_on(cx, "home-favorite work"));
+    let at = bounds(cx, "home-favorite work").center();
+    let top = bounds(cx, "home-section-drives").top();
+    cx.simulate_mouse_move(at, None, gpui::Modifiers::none());
+    cx.simulate_event(ScrollEvent {
+        position: at,
+        delta: ScrollDelta::Pixels(point(px(0.), px(-150.))),
+        ..ScrollEvent::default()
+    });
+    refresh(cx);
+    let scrolled = bounds(cx, "home-section-drives").top();
+    assert!(scrolled < top);
+    assert!(cx.debug_bounds("home-focus-ring").is_none());
+    key(cx, "ctrl-t");
+    assert_eq!(bounds(cx, "home-section-drives").top(), scrolled);
+    assert!(cx.debug_bounds("home-focus-ring").is_none());
+    key(cx, "right");
+    assert_eq!(cursor(&ws, cx).as_deref(), Some(GAMES));
+    assert!(ring_on(cx, "home-favorite games"));
+}
+
 /// Shift+F10 (or the Menu key) opens the card's menu, the one its right click opens, and Esc
 /// closes it back on the card.
 #[gpui::test]

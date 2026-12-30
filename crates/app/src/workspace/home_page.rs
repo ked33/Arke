@@ -279,11 +279,15 @@ impl Workspace {
 
     /// Ctrl+T and the New tab buttons share the same Home as the sidebar.
     pub(super) fn open_home_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if Self::one_tab_per_folder(cx)
-            && let Some((tab, pane)) = self.home_on_side(self.right_in_use(), cx)
-        {
-            self.activate_pane(tab, pane, window, cx);
-            return;
+        if Self::one_tab_per_folder(cx) {
+            // Re-activating this pane would take focus back from e.g. the sidebar.
+            if self.home_open() {
+                return;
+            }
+            if let Some((tab, pane)) = self.home_on_side(self.right_in_use(), cx) {
+                self.activate_pane(tab, pane, window, cx);
+                return;
+            }
         }
         self.open_home_fresh(true, true, window, cx);
     }

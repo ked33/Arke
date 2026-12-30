@@ -440,6 +440,9 @@ impl Explorer {
     /// columns, as going into a folder is, so they stay whatever view the folder has of its own.
     /// Going to the same folder by another way (the sidebar, the path bar) isn't.
     fn browse_to(&mut self, path: PathBuf, select: Option<Arc<str>>, cx: &mut Context<Self>) {
+        // Clear the old row now. The click picks its new row as soon as this returns,
+        // which can be before the window resumes navigation after checking other tabs.
+        self.drop_level_pick();
         self.column_view.browsing = true;
         self.navigate_selecting(path, NavKind::New, select, cx);
         self.column_view.browsing = false;
