@@ -979,6 +979,64 @@ fn the_preview_button_shows_the_setting_in_column_view(cx: &mut TestAppContext) 
     assert!(cx.debug_bounds("preview-pane").is_none());
 }
 
+/// The current column, Details and Icons share the file list's right-hand scrollbar.
+/// A press on the track jumps immediately, then drags without changing the selection.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_file_list_scrollbar_jumps_and_drags_across_views(cx: &mut TestAppContext) {
+    use crate::explorer::ViewMode;
+
+    let files = (0..1000)
+        .map(|i| file(&format!("f{i:04}.txt"), 1))
+        .collect();
+    let (view, cx) = open_columns_with(cx, files, false);
+    let down = |cx: &mut VisualTestContext| -view.update(cx, |v, _| v.list_scroll_for_test().y);
+    let left = MouseButton::Left;
+    let none = Modifiers::none();
+    for mode in [ViewMode::Columns, ViewMode::Details, ViewMode::Icons] {
+        if mode == ViewMode::Details {
+            cx.dispatch_action(crate::explorer::ViewDetails);
+        } else if mode == ViewMode::Icons {
+            cx.dispatch_action(crate::explorer::ViewIcons);
+        }
+        view.update(cx, |v, cx| v.select_index(0, cx));
+        super::kit::settle(cx);
+        assert_eq!(view.update(cx, |v, _| v.view_mode), mode);
+        let list = super::kit::bounds(cx, "file-list-scroll");
+        let max = view.update(cx, |v, _| v.list_scroll_max_for_test().y);
+        assert!(max > list.size.height * 3.);
+        let rail = |y| point(list.right() - px(5.), y);
+        let middle = rail(list.center().y);
+        let top = rail(list.top() + px(1.));
+        let bottom = rail(list.bottom() - px(1.));
+
+        cx.simulate_mouse_down(middle, left, none);
+        assert!((down(cx) - max / 2.).abs() < px(1.), "{mode:?}");
+        cx.simulate_mouse_move(bottom, left, none);
+        release(cx, bottom);
+        assert!((down(cx) - max).abs() < px(1.));
+
+        // Grab the thumb near its end. A small move must keep that grip.
+        cx.simulate_mouse_down(bottom, left, none);
+        let back = rail(bottom.y - px(3.));
+        cx.simulate_mouse_move(back, left, none);
+        release(cx, back);
+        assert!(down(cx) < max);
+
+        // A jump clamped at the top can be dragged back immediately as well.
+        cx.simulate_mouse_down(top, left, none);
+        assert_eq!(down(cx), px(0.));
+        let forward = rail(top.y + px(3.));
+        cx.simulate_mouse_move(forward, left, none);
+        release(cx, forward);
+        assert!(down(cx) > px(0.));
+        cx.simulate_click(bottom, none);
+        assert!((down(cx) - max).abs() < px(1.));
+        assert_eq!(view.update(cx, |v, _| selected_names(v)), ["f0000.txt"]);
+        assert!(!view.update(cx, |v, _| v.marquee_started_for_test()));
+    }
+}
+
 /// #797: a rectangle dragged from empty space in the current column selects the rows it reaches
 /// into, in that column only; a press in the parent column starts none.
 #[gpui::test]

@@ -3,8 +3,8 @@
 // Additional terms under section 7 of the license: see NOTICE.
 
 //! List scrollbar: a thin line that widens and shows its track when the cursor approaches (or while
-//! dragging), then shrinks back, like Files and Windows 11. Drag the thumb or click the track to
-//! page.
+//! dragging), then shrinks back, like Files and Windows 11. A track press pages by default.
+//! File lists use [`jump_scrollbar`] to move the thumb straight to the pointer.
 //!
 //! GPUI's `uniform_list` has no scrollbar, so a `canvas` is overlaid on the right (and along the
 //! bottom for Details columns wider than the pane). It reads the
@@ -114,6 +114,12 @@ impl ScrollbarState {
 /// A scrollbar's state, shared between its owner and the element that draws it.
 pub type ScrollbarDrag = Rc<ScrollbarState>;
 
+#[derive(Clone, Copy)]
+enum TrackClick {
+    Page,
+    Jump,
+}
+
 /// Whether a view `viewport` long that scrolls by `max` at most needs a scrollbar. By less than
 /// half a pixel it doesn't scroll at all: that is what adding up scaled widths leaves over
 /// (with the interface at 90 %, a list that fits kept its bar) (#2210).
@@ -142,28 +148,42 @@ fn thumb(
     Some((start, length, max))
 }
 
-/// Scroll offset that puts the thumb's start at `start` (window coordinates).
+/// Move the thumb to `start` and return its actual start after clamping (window coordinates).
 fn scroll_to(
     track: Bounds<Pixels>,
     handle: &ScrollHandle,
     axis: Axis,
     (length, max): (Pixels, Pixels),
     start: Pixels,
-) {
+) -> Pixels {
+    let origin = track.origin.along(axis);
     let room = track.size.along(axis) - length;
-    let progress = if room > px(0.) {
-        ((start - track.origin.along(axis)) / room).clamp(0., 1.)
-    } else {
-        0.
-    };
+    if room <= px(0.) {
+        return origin;
+    }
+    let travel = (start - origin).clamp(px(0.), room);
     let offset = handle.offset();
-    handle.set_offset(offset.apply_along(axis, |_| -(max * progress)));
+    handle.set_offset(offset.apply_along(axis, |_| -(max * (travel / room))));
+    origin + travel
 }
 
 /// Scrollbar overlaid on the right of a list. Place it in a `relative()` container after the list;
 /// its edge can be moved (`right`) to sit in a gutter beside the rows.
 pub fn scrollbar(handle: ScrollHandle, drag: ScrollbarDrag) -> gpui::Canvas<Hitbox> {
-    bar(handle, drag, Axis::Vertical)
+    vertical_bar(handle, drag, TrackClick::Page)
+}
+
+/// A vertical [`scrollbar`] whose track centers the thumb on the pointer and starts a drag.
+pub fn jump_scrollbar(handle: ScrollHandle, drag: ScrollbarDrag) -> gpui::Canvas<Hitbox> {
+    vertical_bar(handle, drag, TrackClick::Jump)
+}
+
+fn vertical_bar(
+    handle: ScrollHandle,
+    drag: ScrollbarDrag,
+    click: TrackClick,
+) -> gpui::Canvas<Hitbox> {
+    bar(handle, drag, Axis::Vertical, click)
         .absolute()
         .top_0()
         .bottom_0()
@@ -209,7 +229,7 @@ pub fn marks(handle: ScrollHandle, places: Rc<Vec<(f32, TagColor)>>) -> impl Int
 /// stopping short of the vertical scrollbar's corner. Place it in a `relative()` container after
 /// the list.
 pub fn hscrollbar(handle: ScrollHandle, drag: ScrollbarDrag) -> impl IntoElement {
-    bar(handle, drag, Axis::Horizontal)
+    bar(handle, drag, Axis::Horizontal, TrackClick::Page)
         .absolute()
         .left_0()
         .right(track_w())
@@ -327,7 +347,12 @@ fn widened(bounds: Bounds<Pixels>, reach: Pixels) -> Bounds<Pixels> {
     )
 }
 
-fn bar(handle: ScrollHandle, drag: ScrollbarDrag, axis: Axis) -> gpui::Canvas<Hitbox> {
+fn bar(
+    handle: ScrollHandle,
+    drag: ScrollbarDrag,
+    axis: Axis,
+    click: TrackClick,
+) -> gpui::Canvas<Hitbox> {
     canvas(
         // Where the pointer takes the bar: the track, and maximized up to the screen's edge.
         move |track, window, _| {
@@ -372,7 +397,7 @@ fn bar(handle: ScrollHandle, drag: ScrollbarDrag, axis: Axis) -> gpui::Canvas<Hi
             let color: Hsla = theme::blend(theme::line_strong(), theme::text_subtle(), grow).into();
             window.paint_quad(gpui::fill(thumb_bounds, color).corner_radii(width / 2.));
 
-            // Press on the thumb starts a drag; on the track pages toward the cursor.
+            // A press on the thumb always keeps the point grabbed.
             let (h, d) = (handle.clone(), Rc::clone(&drag));
             window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
                 if phase != DispatchPhase::Bubble
@@ -385,6 +410,10 @@ fn bar(handle: ScrollHandle, drag: ScrollbarDrag, axis: Axis) -> gpui::Canvas<Hi
                 let at = e.position.along(axis);
                 if hit_bounds.contains(&e.position) {
                     d.drag.set(Some(at - start));
+                } else if matches!(click, TrackClick::Jump) {
+                    let landed = scroll_to(track, &h, axis, (length, max), at - length / 2.);
+                    // At either end the pointer can be off center. Drag from where it landed.
+                    d.drag.set(Some(at - landed));
                 } else {
                     let page = h.bounds().size.along(axis);
                     let offset = h.offset();
