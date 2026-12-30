@@ -1,36 +1,34 @@
 //! Resolve each window-wide control once by role. The sidebar, tab strip and title row
 //! use the same rules, including when a narrow window temporarily loses the full sidebar.
 
-use gpui::{AnyElement, App, ClickEvent, Pixels, Window, prelude::*};
+use gpui::{AnyElement, App, ClickEvent, Context, Pixels, Window, div, prelude::*};
 
-use super::{TooltipBelowExt as _, sidebar};
+use super::{OpenPalette, TooltipBelowExt as _, Workspace, sidebar, tabstrip::StripPart};
 use crate::assets::Icon;
-use crate::layout::{self, Item, marks};
-use crate::settings::{
-    EditLayoutSwap, LogoPlace, NavPlace, Settings, SettingsStore, TabLayout, TabStripPlace,
-};
+use crate::explorer::{Explorer, OpButton};
+use crate::layout::marks::{self, Mark};
+use crate::layout::{self, Item, Navigation};
+use crate::settings::{NavPlace, Settings, SettingsStore, TabLayout};
 use crate::theme;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum At {
-    Navigation,
-    Collapse,
-    Strip,
-    Title,
-}
+use NavPlace::{AfterTabs, SidebarEnd, SidebarTop, StripEnd, TitleEnd};
 
-#[derive(Clone, Copy)]
 pub(crate) struct Header {
-    pub(crate) logo: Option<LogoPlace>,
-    pub(crate) ops: Option<At>,
-    pub(crate) edit: Option<At>,
-    pub(super) to_side: Option<At>,
-    pub(super) swapped: bool,
+    pub(super) top: Vec<Item>,
+    pub(super) end: Vec<Item>,
+    pub(super) after: Vec<Item>,
+    pub(super) strip: Vec<Item>,
+    pub(crate) title: Vec<Item>,
     pub(super) room: Pixels,
+    pub(super) editing: bool,
 }
 
 impl Header {
-    pub(crate) fn get(cx: &App) -> Self {
+    pub(crate) fn get(window: &Window, cx: &App) -> Self {
+        Self::new(marks::on_in(window), cx)
+    }
+
+    pub(super) fn new(editing: bool, cx: &App) -> Self {
         let store = SettingsStore::try_global(cx);
         let defaults;
         let s = match &store {
@@ -40,80 +38,175 @@ impl Header {
                 &defaults
             }
         };
-        let full = !theme::sidebar_gone() && !theme::sidebar_collapsed();
-        Self::resolve(s, full, marks::on())
+        Self::resolve(s, editing, !crate::op_center::OpCenter::jobs(cx).is_empty())
     }
 
-    fn resolve(s: &Settings, full: bool, editing: bool) -> Self {
-        let logo = (!s.hide_arke_logo).then_some(s.arke_logo_place);
-        let mark = if matches!(
-            logo,
-            Some(LogoPlace::BeforeNavigation | LogoPlace::AfterNavigation)
-        ) {
-            theme::s_4() + theme::icon() + theme::s_8() + theme::s_2()
-        } else {
-            Pixels::ZERO
+    fn resolve(s: &Settings, editing: bool, jobs: bool) -> Self {
+        let nav = Navigation::of(s);
+        let group = |place| {
+            let mut items = nav.active(place, s);
+            if !editing {
+                items.retain(|i| !layout::is_hidden(*i, s) && (*i != Item::FileOperations || jobs));
+            }
+            items
         };
-        let collapse = !layout::is_hidden(Item::SidebarToggle, s);
-        let toggle = if collapse || editing {
+        let mut top = group(SidebarTop);
+        let mut end = group(SidebarEnd);
+        let mut after = group(AfterTabs);
+        let mut strip = group(StripEnd);
+        let mut title = group(TitleEnd);
+        // Controls assigned to a strip stay reachable when the tabs move to the sidebar.
+        if s.tab_layout == TabLayout::Vertical {
+            title.splice(0..0, after.drain(..).chain(strip.drain(..)));
+        }
+        let toggle = if editing || !layout::is_hidden(Item::SidebarToggle, s) {
             theme::s_2() + theme::h_ctl() + theme::s_8()
         } else {
             Pixels::ZERO
         };
-        let room = theme::sidebar_full_width() - theme::s_12() - mark - toggle;
-        // Keep Back and the swapped control. While editing, keep every navigation handle.
-        let reserve = if editing {
-            layout::active_nav_order(NavPlace::SidebarTop, s).len()
-        } else {
-            1
-        };
-        let slot = theme::h_ctl() + theme::s_2();
-        let fits = |extra: usize| full && room >= slot * (reserve + extra) as f32;
-        // Keep the user's swap in the preview too. A very narrow editor can wrap the
-        // extra handles that are hidden outside it.
-        let can_swap = full && room >= slot * 2.;
-        let swap = layout::edit_swap(s);
-        let horizontal = s.tab_layout == TabLayout::Horizontal;
-        let edit = (!layout::is_hidden(Item::EditLayout, s)).then_some(match swap {
-            EditLayoutSwap::None => At::Navigation,
-            EditLayoutSwap::FileOperations => At::Title,
-            EditLayoutSwap::TabsToSide => At::Strip,
-        });
-        let to_side = (horizontal && !s.hide_tabs_to_side_button).then_some(
-            if swap == EditLayoutSwap::TabsToSide && can_swap {
-                At::Navigation
-            } else {
-                At::Strip
-            },
-        );
-        let fits_ops = fits(1 + usize::from(to_side == Some(At::Navigation)));
-        let in_title = horizontal && s.tab_strip_place == TabStripPlace::TitleBar;
-        let ops = (!s.hide_file_operations_button).then_some(
-            if swap == EditLayoutSwap::FileOperations && can_swap {
-                At::Navigation
-            } else if in_title && collapse && fits_ops {
-                At::Collapse
-            } else {
-                At::Title
-            },
-        );
-        Self {
-            logo,
-            ops,
-            edit,
-            to_side,
-            swapped: swap != EditLayoutSwap::None,
-            room,
+        let room = theme::sidebar_full_width() - theme::s_12() - toggle;
+        if theme::sidebar_gone() || theme::sidebar_collapsed() {
+            // The rail owns its navigation and the window lead owns the mark.
+            for &item in &top {
+                if item.window_button() && item != Item::ArkeLogo {
+                    title.push(item);
+                }
+            }
+            top.retain(|i| !i.window_button() || *i == Item::ArkeLogo);
+            title.append(&mut end);
+        } else if !editing {
+            // Never let a narrow sidebar overlap the tabs. Move excess window controls
+            // to the caption after making the usual room for Back and the toggle.
+            let fits = |top: &[Item], end: &[Item]| {
+                let slot = theme::h_ctl() + theme::s_2();
+                let logo = theme::s_4() + theme::icon() + theme::s_8() + theme::s_2();
+                top.iter().chain(end).fold(Pixels::ZERO, |w, item| {
+                    w + if *item == Item::ArkeLogo { logo } else { slot }
+                }) <= room
+            };
+            for item in [Item::EditLayout, Item::Refresh, Item::Forward] {
+                if fits(&top, &end) {
+                    break;
+                }
+                top.retain(|i| *i != item);
+            }
+            while !fits(&top, &end) {
+                if let Some(item) = end.pop() {
+                    title.insert(0, item);
+                } else if let Some(ix) = top.iter().rposition(|i| *i != Item::Back) {
+                    title.insert(0, top.remove(ix));
+                } else {
+                    break;
+                }
+            }
         }
+        Self { top, end, after, strip, title, room, editing }
     }
 
-    /// Only the last strip of a split window owns these controls.
-    pub(super) fn strip_buttons(self, cx: &App) -> impl Iterator<Item = AnyElement> {
-        let side = (self.to_side == Some(At::Strip)).then(|| tabs_to_side(cx));
-        let pen = (self.edit == Some(At::Strip))
-            .then(|| crate::explorer::edit_layout_button().into_any_element());
-        side.into_iter().chain(pen)
+    pub(super) fn show_new(&self) -> bool {
+        self.after.contains(&Item::NewTab)
     }
+}
+
+/// No wrapper (and thus no extra gap) for an empty group outside the editor.
+pub(crate) fn empty_slot(place: NavPlace) -> AnyElement {
+    marks::mark(div(), Mark::EmptyNav(place))
+        .flex_none()
+        .size(theme::h_ctl())
+        .into_any_element()
+}
+
+/// The only shared button with two owners is the default per-side "+". The last
+/// strip owns its editor handle. Other placements act on the active side.
+impl Workspace {
+    pub(super) fn strip_controls(
+        &self,
+        part: &StripPart,
+        header: &Header,
+        place: NavPlace,
+        plus: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let items = if place == AfterTabs { &header.after } else { &header.strip };
+        let mut buttons = Vec::new();
+        for &item in items {
+            if item == Item::NewTab && place == AfterTabs {
+                if plus {
+                    let button = Self::strip_new_tab(part, cx);
+                    buttons.push(if part.ends_row() {
+                        marked(item, button, cx)
+                    } else if header.editing && SettingsStore::global(cx).read(cx).settings.hide_new_tab_button {
+                        div().flex_none().opacity(0.35).child(button).into_any_element()
+                    } else {
+                        button
+                    });
+                }
+            } else if part.ends_row() {
+                buttons.extend(self.active_view().update(cx, |e, cx| {
+                    e.header_button(item, OpButton::Title, window, cx)
+                }));
+            }
+        }
+        if items.is_empty() && part.ends_row() && header.editing {
+            buttons.push(empty_slot(place));
+        }
+        buttons
+    }
+}
+
+pub(crate) fn marked(item: Item, button: AnyElement, cx: &App) -> AnyElement {
+    if !marks::on() {
+        return button;
+    }
+    let hidden = SettingsStore::try_global(cx)
+        .is_some_and(|s| layout::is_hidden(item, &s.read(cx).settings));
+    marks::mark(div(), Mark::Item(item))
+        .flex_none()
+        .flex()
+        .items_center()
+        .when(hidden, |d| d.opacity(0.35))
+        .child(button)
+        .into_any_element()
+}
+
+impl Explorer {
+    pub(crate) fn header_button(
+        &self,
+        item: Item,
+        at: OpButton,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let button = match item {
+            Item::FileOperations => self.render_op_center(at, window, cx)?,
+            Item::ArkeLogo => div()
+                .flex()
+                .items_center()
+                .h(theme::h_ctl())
+                .child(crate::brand::sidebar_mark())
+                .into_any_element(),
+            Item::TabsToSide => tabs_to_side(cx),
+            Item::NewTab => shared_new_tab(cx),
+            _ => return self.navigation_button(item, cx),
+        };
+        Some(marked(item, button, cx))
+    }
+}
+
+pub(super) fn shared_new_tab(cx: &App) -> AnyElement {
+    let (name, command) = super::palette_overlay::new_tab_button_hint(cx);
+    let tip = crate::commands::with_key(&name, command, cx);
+    crate::components::IconButton::new("strip-new-tab", Icon::Plus, name)
+        .into_div()
+        .when_some(crate::commands::key_now(command, cx), |d, key| {
+            d.aria_keyshortcuts(key)
+        })
+        .tooltip_below(tip)
+        .on_click(|_: &ClickEvent, window: &mut Window, cx: &mut App| {
+            window.dispatch_action(Box::new(OpenPalette), cx);
+        })
+        .into_any_element()
 }
 
 pub(super) fn tabs_to_side(cx: &App) -> AnyElement {

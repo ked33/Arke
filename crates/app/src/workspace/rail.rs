@@ -21,7 +21,7 @@ use gpui::{
     MouseExitEvent, MouseMoveEvent, Window, canvas, deferred, div, prelude::*, px, svg,
 };
 
-use super::header::{At, Header};
+use super::header::Header;
 use super::sidebar::{Shape, Sidebar, SidebarAction, TABS_GIVE_WAY, favorite_label, place_icon};
 use super::{OpenPalette, ToggleSidebar, TooltipBelowExt as _, Workspace};
 use crate::layout::marks::{self, Mark};
@@ -104,7 +104,7 @@ use crate::assets::Icon;
 use crate::explorer::drop_policy::Role;
 use crate::explorer::enter::into_zip;
 use crate::explorer::{DropPlace, Explorer, TakesDrops, file_icon, path_icon};
-use crate::settings::{LogoPlace, PeekAt, SettingsStore, SidebarSection};
+use crate::settings::{NavPlace, PeekAt, SettingsStore, SidebarSection};
 use crate::shell::PlaceKind;
 use crate::theme;
 
@@ -575,37 +575,6 @@ impl Workspace {
 /// The column of icons, the full sidebar opened over it, and the title row of the full sidebar:
 /// drawn by the sidebar, what they do to the window going through [`Sidebar::on_window`].
 impl Sidebar {
-    /// The navigation group's buttons put in the sidebar's top row (#707), in their order, each
-    /// with whether it is hidden: the hidden ones only while the layout editor is open (`editing`),
-    /// drawn faded. Whatever is in the panes' bars leaves the row the mark, the drag area and the
-    /// sidebar's button.
-    fn brand_row_items(
-        editing: bool,
-        replacing: bool,
-        cx: &App,
-    ) -> Vec<(crate::layout::Item, bool)> {
-        SettingsStore::try_global(cx).map_or_else(
-            || {
-                crate::layout::Region::Nav
-                    .items()
-                    .iter()
-                    .map(|i| (*i, false))
-                    .collect()
-            },
-            |s| {
-                let s = &s.read(cx).settings;
-                crate::layout::nav_order(crate::settings::NavPlace::SidebarTop, s)
-                    .into_iter()
-                    .map(|i| {
-                        let replaced = replacing && i == crate::layout::Item::EditLayout;
-                        (i, !replaced && crate::layout::is_hidden(i, s))
-                    })
-                    .filter(|(_, hidden)| editing || !hidden)
-                    .collect()
-            },
-        )
-    }
-
     /// The mark and navigation sit on the left, operations and the sidebar toggle on the right.
     /// The space between them drags the window.
     pub(super) fn render_brand_row(
@@ -628,30 +597,21 @@ impl Sidebar {
         };
         let props = &self.props;
         let (back_tip, forward_tip) = props.nav_tips.clone();
-        let editing = marks::on();
-        // Swaps use the pen's saved rank, even if the pen itself was hidden. A pen moved
-        // to the pane bar leaves the replacement at the end of the window's navigation.
-        let mut replacement = if header.ops == Some(At::Navigation) {
-            ops.take()
-        } else {
-            (header.to_side == Some(At::Navigation)).then(|| super::header::tabs_to_side(cx))
-        };
-        let mut here = Self::brand_row_items(editing, replacement.is_some(), cx);
-        if header.swapped {
-            if replacement.is_none() {
-                here.retain(|(item, _)| *item != Item::EditLayout);
-            } else if !here.iter().any(|(i, _)| *i == Item::EditLayout) {
-                here.push((Item::EditLayout, false));
-            }
-        }
-        if !editing {
-            Self::fit_navigation(&mut here, header.room, ops.is_some(), replacement.is_some());
-        }
-        // Where the layout editor finds the group's buttons and the row (`layout/marks.rs`).
+        let editing = header.editing;
         let mark = |item| marks::mark(div(), Mark::Item(item));
-        let mut buttons: Vec<AnyElement> = Vec::new();
-        for (item, hidden) in here {
+        let mut button = |item| -> Option<AnyElement> {
             let el = match item {
+                Item::ArkeLogo => mark(item)
+                    .child(super::drag_area_of("brand-mark", self.workspace.clone())
+                        .h(theme::h_ctl())
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .child(crate::brand::sidebar_mark()))
+                    .into_any_element(),
+                Item::FileOperations => mark(item).child(ops.take()?).into_any_element(),
+                Item::TabsToSide => mark(item).child(super::header::tabs_to_side(cx)).into_any_element(),
+                Item::NewTab => mark(item).child(super::header::shared_new_tab(cx)).into_any_element(),
                 Item::Back => self.brand_back(can_back, back_tip.clone(), cx),
                 Item::Forward => mark(Item::Forward)
                     .on_mouse_down(MouseButton::Right, self.history_menu(false))
@@ -674,18 +634,20 @@ impl Sidebar {
                         nav(|e, w, cx| e.refresh(&Refresh, w, cx)),
                     ))
                     .into_any_element(),
-                Item::EditLayout if header.swapped => replacement.take()?,
                 Item::EditLayout => mark(Item::EditLayout)
                     .on_mouse_down(MouseButton::Right, self.nav_item_menu(Item::EditLayout))
                     .child(crate::explorer::edit_layout_button())
                     .into_any_element(),
-                _ => continue,
+                _ => return None,
             };
-            buttons.push(if hidden {
-                div().opacity(0.35).child(el).into_any_element()
-            } else {
-                el
-            });
+            let hidden = editing && SettingsStore::try_global(cx)
+                .is_some_and(|s| crate::layout::is_hidden(item, &s.read(cx).settings));
+            Some(div().flex_none().when(hidden, |d| d.opacity(0.35)).child(el).into_any_element())
+        };
+        let buttons: Vec<_> = header.top.iter().copied().filter_map(&mut button).collect();
+        let mut end: Vec<_> = header.end.iter().copied().filter_map(button).collect();
+        if editing && end.is_empty() {
+            end.push(super::header::empty_slot(NavPlace::SidebarEnd));
         }
         // The sidebar's button, unless it was hidden (#948); faded while the layout editor is
         // open, as the hidden buttons beside it are.
@@ -697,24 +659,14 @@ impl Sidebar {
                 .when(toggle_hidden, |d| d.opacity(0.35))
                 .child(toggle)
         });
-        // Nothing left in the row but the mark (every button hidden or in the panes' bars): it
-        // isn't drawn, so no empty strip stays above the sections (#937). The window is still
-        // moved by the panes' bars.
-        if buttons.is_empty() && toggle.is_none() && ops.is_none() {
+        if !editing && toggle.is_none() && end.is_empty()
+            && header.top.iter().all(|i| *i == Item::ArkeLogo)
+        {
             return None;
         }
-        // The editor shows even the hidden navigation handles. Let them wrap within
-        // the sidebar instead of covering the first tab on a narrow sidebar.
-        let slots = buttons.len() + usize::from(ops.is_some());
+        // Preview all hidden handles, wrapping within the sidebar on narrow windows.
+        let slots = buttons.len() + end.len();
         let wrap = editing && (theme::h_ctl() + theme::s_2()) * slots as f32 > header.room;
-        let logo = || {
-            super::drag_area_of("brand-mark", self.workspace.clone())
-                .h(theme::h_bar())
-                .flex_none()
-                .flex()
-                .items_center()
-                .child(crate::brand::sidebar_mark())
-        };
         Some(
             marks::mark(div(), Mark::SidebarTop)
                 .w(theme::sidebar_full_width())
@@ -728,40 +680,16 @@ impl Sidebar {
                 // left does: a window pushed mostly off the right edge shows only this part
                 // (#1116). Same left edge as the sidebar items below.
                 .pl(theme::s_12())
-                .when(header.logo == Some(LogoPlace::BeforeNavigation), |d| d.child(logo()))
                 .children(buttons)
-                .when(header.logo == Some(LogoPlace::AfterNavigation), |d| d.child(logo()))
                 .child(
                     super::drag_area_of("brand", self.workspace.clone())
                         .h(theme::h_bar())
                         .flex_1()
                         .min_w_0(),
                 )
-                .children(ops)
+                .children(end)
                 .children(toggle),
         )
-    }
-
-    /// The buttons of the sidebar's top row a narrow sidebar has room for, beside the mark and the
-    /// sidebar's own button, which they pushed out over the tabs (#985). The layout editor's goes
-    /// first (it is in the menus too), then Refresh (F5), then Forward.
-    fn fit_navigation(
-        here: &mut Vec<(crate::layout::Item, bool)>,
-        room: gpui::Pixels,
-        has_ops: bool,
-        swapped: bool,
-    ) {
-        use crate::layout::Item;
-        let button = theme::h_ctl() + theme::s_2();
-        for item in [Item::EditLayout, Item::Refresh, Item::Forward] {
-            if item == Item::EditLayout && swapped {
-                continue;
-            }
-            if button * (here.len() + usize::from(has_ops)) as f32 <= room {
-                break;
-            }
-            here.retain(|(i, _)| *i != item);
-        }
     }
 
     /// Back in the sidebar's top row: with Settings or a page with nothing before it open, it
@@ -1669,7 +1597,7 @@ impl Sidebar {
             .border_r_1()
             .border_color(theme::line())
             .shadow(theme::elev_float())
-            .children(self.render_brand_row(Header::get(cx), None, cx))
+            .children(self.render_brand_row(Header::new(false, cx), None, cx))
             .children(
                 Self::home_sticky(cx)
                     .then(|| self.render_home_button(false, cx))

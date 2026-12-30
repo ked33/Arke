@@ -763,9 +763,8 @@ pub(super) static ROWS: &[Row] = &[
     .sub()
     .words(&[
         "layout.edit",
-        "layout.show_buttons",
-        "layout.swap_edit",
-        "layout.logo_place",
+        "layout.arke_logo",
+        "logo",
         "reset layout",
         "hidden items",
         "arrange",

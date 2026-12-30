@@ -17,7 +17,7 @@ use super::kit::{
 };
 use super::*;
 use crate::layout::{EditLayout, Item};
-use crate::settings::{EditLayoutSwap, LogoPlace, NavPlace, SidebarSection, TabLayout, TabStripPlace};
+use crate::settings::{NavPlace, SidebarSection, TabLayout, TabStripPlace};
 
 const HERE: &str = r"C:\w";
 
@@ -429,80 +429,133 @@ fn the_tab_strip_goes_to_the_title_bar_and_back(cx: &mut TestAppContext) {
     assert!(!drawn(cx, "tab-strip"), "the tabs are in the sidebar");
 }
 
-/// The dock previews the controls even with no jobs. Leaving it restores the normal empty
-/// state. Reset and Cancel cover the same controls, independently of the tab direction.
+/// The real controls are the editor handles. Dropping one on another swaps
+/// precisely those slots, including a hidden slot and the idle operations button.
 #[gpui::test]
-fn header_choices_preview_save_and_cancel(cx: &mut TestAppContext) {
+fn header_slots_swap_hide_and_restore(cx: &mut TestAppContext) {
+    use crate::layout::{Snapshot, nav_item_place, nav_order};
     let (_ws, _view, cx) = open(cx);
-    cx.simulate_resize(size(px(2600.), px(1000.)));
-    change(cx, |st| st.sidebar_width = 340.);
+    change(cx, |s| s.sidebar_width = 340.);
     assert!(!drawn(cx, "op-center"));
     edit(cx);
     click(cx, "layout-strip-title");
-    assert!(drawn(cx, "op-center"));
-    for (choice, button) in [
-        ("layout-show-new-tab", "strip-new-tab"),
-        ("layout-show-close-tab", "tab-close-0"),
-        ("layout-show-tabs-to-side", "toggle-tab-layout"),
+    for (key, button) in [
+        ("new_tab", "strip-new-tab"),
+        ("close_tab", "tab-close-0"),
+        ("tabs_to_side", "toggle-tab-layout"),
+        ("file_operations", "op-center"),
+        ("arke_logo", "arke-logo"),
+        ("edit_layout", "edit-layout"),
     ] {
-        assert!(!drawn(cx, button));
-        click(cx, choice);
-        assert!(drawn(cx, button), "{button} is previewed");
+        assert!(over(cx, &format!("layout-piece-{key}"), button), "{key}");
     }
-    let pen = bounds(cx, "edit-layout");
-    click(cx, "layout-swap-operations");
-    assert_eq!(bounds(cx, "op-center").center(), pen.center());
-    assert!(bounds(cx, "title-row").contains(&bounds(cx, "edit-layout").center()));
-    click(cx, "layout-show-operations");
-    assert!(!drawn(cx, "op-center"));
-    assert_eq!(current(cx).edit_layout_swap, EditLayoutSwap::FileOperations);
-    click(cx, "layout-show-operations");
-    click(cx, "layout-logo-after");
-    assert!(bounds(cx, "arke-logo").left() >= bounds(cx, "op-center").right());
-    click(cx, "layout-show-logo");
-    assert!(!drawn(cx, "arke-logo"));
-    click(cx, "layout-logo-right");
-    assert!(!drawn(cx, "arke-logo"), "placing a hidden mark keeps it hidden");
-    click(cx, "layout-show-logo");
-    assert!(bounds(cx, "title-row").contains(&bounds(cx, "arke-logo").center()));
-    click(cx, "layout-done");
-    assert!(!drawn(cx, "op-center"), "no job outside the editor");
-    let saved = crate::layout::Snapshot::of(&current(cx));
-    assert_eq!(current(cx).arke_logo_place, LogoPlace::TitleBarRight);
+    for key in ["new_tab", "tabs_to_side"] {
+        click(cx, &format!("layout-piece-{key}"));
+    }
+    assert!(!current(cx).hide_new_tab_button && !current(cx).hide_tabs_to_side_button);
 
+    for item in [Item::ArkeLogo, Item::FileOperations, Item::TabsToSide, Item::NewTab] {
+        let handle = format!("layout-piece-{}", item.key());
+        for target in [Item::Back, Item::Forward, Item::Refresh, Item::EditLayout] {
+            let other = format!("layout-piece-{}", target.key());
+            let place = nav_item_place(item, &current(cx));
+            let old = nav_order(NavPlace::SidebarTop, &current(cx));
+            let index = old.iter().position(|i| *i == target).unwrap();
+            drag(cx, &handle, &other);
+            assert_eq!(nav_order(NavPlace::SidebarTop, &current(cx))[index], item);
+            assert_eq!(nav_item_place(target, &current(cx)), place);
+            drag(cx, &handle, &other);
+            assert_eq!(nav_order(NavPlace::SidebarTop, &current(cx)), old);
+        }
+        drag(cx, &handle, "layout-tray");
+        assert!(crate::layout::is_hidden(item, &current(cx)) && drawn(cx, &handle));
+        click(cx, &handle);
+        assert!(!crate::layout::is_hidden(item, &current(cx)));
+    }
+    drag(cx, "layout-piece-arke_logo", "layout-tray");
+    drag(cx, "layout-piece-arke_logo", "layout-piece-tabs_to_side");
+    assert!(current(cx).hide_arke_logo);
+    assert!(over(cx, "layout-piece-arke_logo", "arke-logo"));
+    click(cx, "layout-piece-arke_logo");
+    drag(cx, "layout-piece-file_operations", "layout-piece-edit_layout");
+    click(cx, "layout-done");
+    assert!(!drawn(cx, "op-center"), "no idle slot outside the editor");
+    assert!(bounds(cx, "title-row").contains(&bounds(cx, "arke-logo").center()));
+    let saved = Snapshot::of(&current(cx));
     edit(cx);
+    assert!(over(cx, "layout-piece-file_operations", "op-center"));
+    assert_eq!(nav_item_place(Item::FileOperations, &current(cx)), NavPlace::SidebarTop);
     click(cx, "layout-reset");
     assert!(crate::layout::is_all_builtin(&current(cx)));
-    assert_eq!(current(cx).tab_layout, TabLayout::Horizontal);
     click(cx, "layout-tabs-side");
     click(cx, "layout-cancel");
     assert_eq!(current(cx).tab_layout, TabLayout::Horizontal);
-    assert_eq!(crate::layout::Snapshot::of(&current(cx)), saved);
+    assert_eq!(Snapshot::of(&current(cx)), saved);
 }
 
 #[gpui::test]
-fn keyboard_reveals_controls_in_a_short_dock_and_escape_restores(cx: &mut TestAppContext) {
+fn close_stays_in_the_tab_and_keyboard_changes_are_cancelable(cx: &mut TestAppContext) {
     let (_ws, _view, cx) = open(cx);
     edit(cx);
     click(cx, "layout-strip-title");
     cx.simulate_resize(size(px(720.), px(480.)));
     settle(cx);
-    tab_to(cx, &t!("sidebar.new_tab"));
+    let close = "layout-piece-close_tab";
+    assert!(bounds(cx, "tab-0").contains(&bounds(cx, close).center()));
+    click(cx, close);
+    assert!(!current(cx).hide_tab_close_button);
+    let before = crate::layout::Snapshot::of(&current(cx));
+    let at = hold(cx, close, "layout-piece-refresh");
+    assert!(!drawn(cx, "layout-insertion"));
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    settle(cx);
+    cx.simulate_keystrokes("alt-shift-right");
+    settle(cx);
+    assert_eq!(before, crate::layout::Snapshot::of(&current(cx)));
+    click(cx, close);
+    assert!(current(cx).hide_tab_close_button);
     cx.simulate_keystrokes("space");
     settle(cx);
-    assert!(!current(cx).hide_new_tab_button);
+    assert!(!current(cx).hide_tab_close_button);
     cx.simulate_keystrokes("delete");
     settle(cx);
-    assert!(current(cx).hide_new_tab_button);
-    tab_to(cx, &t!("layout.arke_logo"));
-    assert!(bounds(cx, "layout-dock").contains(&bounds(cx, "layout-show-logo").center()));
+    assert!(current(cx).hide_tab_close_button);
+    tab_to(cx, &read_as("sidebar.new_tab", "layout.hidden_tag"));
     cx.simulate_keystrokes("enter");
+    settle(cx);
+    assert!(!current(cx).hide_new_tab_button);
+    tab_to(cx, &t!("layout.arke_logo"));
+    cx.simulate_keystrokes("delete");
     settle(cx);
     assert!(current(cx).hide_arke_logo);
     cx.simulate_keystrokes("escape");
     settle(cx);
     assert_eq!(current(cx).tab_layout, TabLayout::Vertical);
     assert!(crate::layout::is_all_builtin(&current(cx)));
+}
+
+#[gpui::test]
+fn a_shared_slot_has_one_handle_on_two_strips(cx: &mut TestAppContext) {
+    let (_ws, view, cx) = open(cx);
+    view.update(cx, |_, cx| cx.emit(ExplorerEvent::ToggleSplit));
+    settle(cx);
+    for strip in [TabStripPlace::OwnRow, TabStripPlace::TitleBar] {
+        change(cx, |s| {
+            s.tab_layout = TabLayout::Horizontal;
+            s.tab_strip_place = strip;
+            s.sidebar_width = 340.;
+        });
+        edit(cx);
+        assert!(over(cx, "layout-piece-new_tab", "strip-new-tab-right"));
+        assert!(over(cx, "layout-piece-tabs_to_side", "toggle-tab-layout"));
+        click(cx, "layout-piece-new_tab");
+        drag(cx, "layout-piece-new_tab", "layout-piece-forward");
+        assert!(over(cx, "layout-piece-new_tab", "strip-new-tab"));
+        assert!(!drawn(cx, "strip-new-tab-right"));
+        assert!(over(cx, "layout-piece-forward", "forward"));
+        click(cx, "layout-cancel");
+        assert!(!drawn(cx, "strip-new-tab") && !drawn(cx, "strip-new-tab-right"));
+    }
 }
 
 /// Dragged to the bin, a button or a section is hidden: the window stops drawing it, but in
@@ -593,7 +646,7 @@ fn the_editor_works_from_the_keyboard(cx: &mut TestAppContext) {
     assert!(drawn(cx, "layout-editor"));
     let back = t!("layout.back").into_owned();
     let refresh = t!("layout.refresh").into_owned();
-    assert_eq!(focused(cx), Some(back.clone()), "on the first item");
+    tab_to(cx, &back);
     let place =
         |cx: &mut VisualTestContext, item| crate::layout::nav_item_place(item, &current(cx));
 
@@ -695,7 +748,7 @@ fn the_keyboard_is_always_on_something_the_editor_shows(cx: &mut TestAppContext)
     open_home(cx, true);
     settle(cx);
     let walked = walk(cx, "Home");
-    assert_eq!(walked[0], t!("layout.back"), "Back, as over a folder");
+    assert_eq!(walked[0], t!("layout.arke_logo"));
     assert!(has(&walked, &sidebar) && !has(&walked, &bar), "{walked:?}");
     assert!(buttons.iter().all(|b| has(&walked, b)), "{walked:?}");
 }
@@ -707,12 +760,13 @@ fn the_arrows_walk_the_editor_too(cx: &mut TestAppContext) {
     cx.dispatch_action(EditLayout);
     settle(cx);
     for (keys, name) in [
+        ("right", "layout.back"),
         ("right", "layout.forward"),
         ("down", "layout.refresh"),
         ("left", "layout.forward"),
         ("up", "layout.back"),
         ("end", "layout.done"),
-        ("home", "layout.back"),
+        ("home", "layout.arke_logo"),
     ] {
         cx.simulate_keystrokes(keys);
         settle(cx);

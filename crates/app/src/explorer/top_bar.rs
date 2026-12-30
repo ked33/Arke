@@ -470,7 +470,7 @@ impl Explorer {
                 .child(Self::title_drag("search-trail", cx).flex_1())
                 .into_any_element(),
         );
-        controls.extend(self.render_title_controls(window, cx));
+        controls.extend(self.render_title_controls(false, window, cx));
         // The window buttons and the space after them, which the bands above and below the
         // controls leave alone (maximized, the buttons reach up to the screen edge).
         let caption_w = theme::h_ctl() * 3. + theme::s_2() * 2. + theme::s_8();
@@ -504,26 +504,25 @@ impl Explorer {
     /// administrator shield stays next to the caption buttons in every arrangement.
     pub(crate) fn render_title_controls(
         &self,
+        fallback: bool,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        use crate::workspace::header::{At, Header};
-        let header = Header::get(cx);
+        use crate::settings::NavPlace;
+        use crate::workspace::header::{Header, empty_slot};
+        let mut header = Header::get(window, cx);
+        if fallback {
+            let bar = &self.display.bar;
+            header.title.extend(bar.nav.iter().copied().filter(|item| {
+                item.window_button() && (header.editing || bar.shows(*item))
+            }));
+        }
         let mut controls = Vec::new();
-        if header.ops == Some(At::Title) {
-            controls.extend(self.render_op_center(super::OpButton::Title, window, cx));
+        if header.editing && header.title.is_empty() {
+            controls.push(empty_slot(NavPlace::TitleEnd));
         }
-        if header.edit == Some(At::Title) {
-            controls.push(super::edit_layout_button().into_any_element());
-        }
-        if header.logo == Some(crate::settings::LogoPlace::TitleBarRight) {
-            controls.push(
-                Self::title_drag("title-logo", cx)
-                    .flex()
-                    .items_center()
-                    .child(crate::brand::sidebar_mark())
-                    .into_any_element(),
-            );
+        for item in header.title {
+            controls.extend(self.header_button(item, super::OpButton::Title, window, cx));
         }
         controls.extend(cx.has_global::<AdminAlone>().then(admin_mark));
         controls
@@ -735,8 +734,8 @@ impl Explorer {
         // The navigation group where a folder's pane bar has it (moved there, or there because
         // the sidebar isn't drawn): Back steps through the pane's history, Home included, as
         // Alt+Left does here. Not while the layout editor is open, which arranges the pane bar.
-        let nav = (self.display.bar.nav_in_pane(false) && !crate::layout::marks::on())
-            .then(|| self.render_pane_nav(cx))
+        let nav = (self.has_pane_nav(window, cx) && !crate::layout::marks::on_in(window))
+            .then(|| self.render_pane_nav(window, cx))
             .flatten();
         let row = div()
             .id("home-path-row")

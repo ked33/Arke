@@ -464,6 +464,8 @@ impl TabRow {
 /// sidebar reaches them through the handles here.
 #[derive(Clone, Default)]
 pub(super) struct TabsSnapshot {
+    /// The preview of the close button belongs only to the window being edited.
+    pub(super) editing: bool,
     pub(super) rows: Vec<TabRow>,
     /// The active tab.
     pub(super) active: usize,
@@ -480,6 +482,7 @@ pub(super) struct TabsSnapshot {
 impl PartialEq for TabsSnapshot {
     fn eq(&self, other: &Self) -> bool {
         self.rows == other.rows
+            && self.editing == other.editing
             && self.active == other.active
             && self.beside == other.beside
             && self.dragged == other.dragged
@@ -1258,6 +1261,7 @@ impl Workspace {
             });
         }
         let tabs = TabsSnapshot {
+            editing: self.edit.is_some(),
             rows,
             active: self.active,
             beside: self.beside_tab().filter(|_| self.two_strips()),
@@ -1301,13 +1305,16 @@ impl Sidebar {
     /// icons was (its right edge starting at the column's) while it fades in; it is in place and
     /// takes clicks from the first frame.
     fn render_full_sidebar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        use super::header::{At, Header};
-        let header = Header::get(cx);
+        use crate::layout::Item;
+        let header = super::header::Header::get(window, cx);
         let ops = self
             .props
             .view
             .as_ref()
-            .filter(|_| matches!(header.ops, Some(At::Navigation | At::Collapse)))
+            .filter(|_| {
+                header.top.contains(&Item::FileOperations)
+                    || header.end.contains(&Item::FileOperations)
+            })
             .and_then(|view| {
                 view.update(cx, |e, cx| {
                     e.render_op_center(crate::explorer::OpButton::Sidebar, window, cx)

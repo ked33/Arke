@@ -26,6 +26,8 @@ pub(crate) enum Mark {
     Place(u64),
     /// The sidebar's top row: a place of the navigation group.
     SidebarTop,
+    /// An empty group still accepts drops in the layout editor.
+    EmptyNav(crate::settings::NavPlace),
     /// The sidebar's places, under the headings too: the sidebar region reaches past its last
     /// heading to the rows under it.
     SidebarPlaces,

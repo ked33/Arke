@@ -602,11 +602,15 @@ impl Sidebar {
         let split = tab.is_split();
         let group = SharedString::from(format!("tab-{ix}"));
         let hide_close = SettingsStore::global(cx).read(cx).settings.hide_tab_close_button;
+        // One representative for the shared setting, always inside the active tab.
+        // A pinned active tab keeps its pin beside this editing-only preview.
+        let preview_close = active && tabs.editing;
+        let hide_close = hide_close && !preview_close;
         let horizontal = Workspace::horizontal_tabs(cx);
         // Tabs on top: the close button sits over the end of the tab and takes its room from the
         // title only where it shows (the active tab, the one under the pointer), so the other
         // titles keep it (#533). The title doesn't move, its end is cut sooner.
-        let close_shown = horizontal && !tab.pinned && !hide_close && strip_close;
+        let close_shown = horizontal && (preview_close || (!tab.pinned && !hide_close && strip_close));
         // Sidebar tabs follow the density like the other sidebar rows (#438); the top strip's
         // tabs fill its bar and keep their height.
         let row_h = if horizontal {
@@ -757,10 +761,16 @@ impl Sidebar {
             };
             row.gap(theme::s_8()).child(icon).child(title)
         };
-        let row = if tab.pinned {
-            // Pinned: a pin instead of the close button, always shown; clicking it unpins.
-            row.child(self.tab_pin_button(ix))
-        } else if hide_close {
+        let row = row.when(tab.pinned, |d| d.child(self.tab_pin_button(ix)));
+        let close = || {
+            let button = self.tab_close_button(ix, cx).into_any_element();
+            if preview_close {
+                super::super::header::marked(crate::layout::Item::CloseTab, button, cx)
+            } else {
+                button
+            }
+        };
+        let row = if hide_close || (tab.pinned && !preview_close) {
             row
         } else if horizontal {
             row.child(
@@ -776,7 +786,7 @@ impl Sidebar {
                     .when(!close_shown, |d| {
                         d.invisible().group_hover(group, gpui::Styled::visible)
                     })
-                    .child(self.tab_close_button(ix, cx)),
+                    .child(close()),
             )
         } else {
             row.child(
@@ -786,7 +796,7 @@ impl Sidebar {
                     .when(!active, |d| {
                         d.invisible().group_hover(group, gpui::Styled::visible)
                     })
-                    .child(self.tab_close_button(ix, cx)),
+                    .child(close()),
             )
         };
         let last = ix + 1 >= tabs.rows.len();

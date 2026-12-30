@@ -58,11 +58,11 @@ impl Explorer {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let bar = if self.display.bar.nav_in_pane(marks::on()) {
+        let bar = if self.has_pane_nav(window, cx) {
             let held = self.toolbar.focus.is_focused(window);
             self.toolbar
                 .begin_lead(held, held && window.last_input_was_keyboard());
-            let nav = self.render_pane_nav(cx);
+            let nav = self.render_pane_nav(window, cx);
             let row = self.render_pane_row(window, cx);
             div()
                 .flex()
@@ -98,16 +98,27 @@ impl Explorer {
         }
     }
 
-    /// The navigation group's buttons put at the start of the pane bar, before Up (#707), in
-    /// their order: Back and Forward for this pane's own history, Refresh and the pen, each
-    /// unless hidden (while the layout editor is open the hidden ones too, faded). Their right
-    /// click is the history (Back, Forward) or the group's menu, as in the sidebar.
-    pub(super) fn render_pane_nav(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let editing = marks::on();
-        let drawn = self.display.bar.nav_drawn(editing);
-        if drawn.is_empty() {
-            return None;
-        }
+    /// Keep a window-wide control on the active side only. In particular the operations
+    /// panel and its live region must never have two owners or an empty wrapper.
+    fn pane_buttons(&self, window: &Window, cx: &App) -> Vec<Item> {
+        let editing = marks::on_in(window);
+        let mut drawn = self.display.bar.nav_drawn(editing);
+        drawn.retain(|item| {
+            (!item.window_button() || self.marks_here())
+                && (editing || *item != Item::FileOperations || !crate::op_center::OpCenter::jobs(cx).is_empty())
+        });
+        drawn
+    }
+
+    pub(super) fn has_pane_nav(&self, window: &Window, cx: &App) -> bool {
+        !self.pane_buttons(window, cx).is_empty()
+    }
+
+    pub(crate) fn navigation_button(
+        &self,
+        item: Item,
+        cx: &Context<Self>,
+    ) -> Option<AnyElement> {
         let (can_back, can_forward, can_refresh) = self.nav_state();
         let history = |back: bool| {
             cx.listener(move |_, e: &MouseDownEvent, _, cx| {
@@ -118,59 +129,69 @@ impl Explorer {
                 });
             })
         };
-        let buttons: Vec<AnyElement> = drawn
+        let el = match item {
+            Item::Back => self
+                .mark_here(div(), Mark::Item(Item::Back))
+                .on_mouse_down(MouseButton::Right, history(true))
+                .child(ghost_button(
+                    "back",
+                    Icon::ArrowLeft,
+                    can_back,
+                    crate::commands::with_key(t!("nav.back"), "go_back", cx),
+                    cx.listener(|this, _: &ClickEvent, window, cx| {
+                        this.go_back(&GoBack, window, cx);
+                    }),
+                ))
+                .into_any_element(),
+            Item::Forward => self
+                .mark_here(div(), Mark::Item(Item::Forward))
+                .on_mouse_down(MouseButton::Right, history(false))
+                .child(ghost_button(
+                    "forward",
+                    Icon::ArrowRight,
+                    can_forward,
+                    crate::commands::with_key(t!("nav.forward"), "go_forward", cx),
+                    cx.listener(|this, _: &ClickEvent, window, cx| {
+                        this.go_forward(&GoForward, window, cx);
+                    }),
+                ))
+                .into_any_element(),
+            Item::Refresh => self.bar_item(
+                Item::Refresh,
+                ghost_button_signal(
+                    "refresh",
+                    Icon::Refresh,
+                    self.refresh_tinted(),
+                    can_refresh,
+                    crate::commands::with_key(t!("nav.refresh"), "refresh", cx),
+                    cx.listener(|this, _: &ClickEvent, window, cx| {
+                        this.refresh(&Refresh, window, cx);
+                    }),
+                ),
+                cx,
+            ),
+            Item::EditLayout => self.bar_item(item, edit_layout_button(), cx),
+            _ => return None,
+        };
+        Some(if self.display.bar.shows(item) {
+            el
+        } else {
+            div().opacity(0.35).child(el).into_any_element()
+        })
+    }
+
+    pub(super) fn render_pane_nav(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let buttons: Vec<_> = self.pane_buttons(window, cx)
             .into_iter()
-            .map(|item| {
-                let el = match item {
-                    Item::Back => self
-                        .mark_here(div(), Mark::Item(Item::Back))
-                        .on_mouse_down(MouseButton::Right, history(true))
-                        .child(ghost_button(
-                            "back",
-                            Icon::ArrowLeft,
-                            can_back,
-                            crate::commands::with_key(t!("nav.back"), "go_back", cx),
-                            cx.listener(|this, _: &ClickEvent, window, cx| {
-                                this.go_back(&GoBack, window, cx);
-                            }),
-                        ))
-                        .into_any_element(),
-                    Item::Forward => self
-                        .mark_here(div(), Mark::Item(Item::Forward))
-                        .on_mouse_down(MouseButton::Right, history(false))
-                        .child(ghost_button(
-                            "forward",
-                            Icon::ArrowRight,
-                            can_forward,
-                            crate::commands::with_key(t!("nav.forward"), "go_forward", cx),
-                            cx.listener(|this, _: &ClickEvent, window, cx| {
-                                this.go_forward(&GoForward, window, cx);
-                            }),
-                        ))
-                        .into_any_element(),
-                    Item::Refresh => self.bar_item(
-                        Item::Refresh,
-                        ghost_button_signal(
-                            "refresh",
-                            Icon::Refresh,
-                            self.refresh_tinted(),
-                            can_refresh,
-                            crate::commands::with_key(t!("nav.refresh"), "refresh", cx),
-                            cx.listener(|this, _: &ClickEvent, window, cx| {
-                                this.refresh(&Refresh, window, cx);
-                            }),
-                        ),
-                        cx,
-                    ),
-                    _ => self.bar_item(Item::EditLayout, edit_layout_button(), cx),
-                };
-                if self.display.bar.shows(item) {
-                    el
-                } else {
-                    div().opacity(0.35).child(el).into_any_element()
-                }
-            })
+            .filter_map(|item| self.header_button(item, super::OpButton::Sidebar, window, cx))
             .collect();
+        if buttons.is_empty() {
+            return None;
+        }
         Some(
             div()
                 .debug_selector(|| "pane-nav".to_owned())

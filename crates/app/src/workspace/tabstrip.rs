@@ -21,9 +21,10 @@ pub(super) fn tab_min_width() -> Pixels {
     theme::scaled_px(f32::from(TAB_MIN_WIDTH))
 }
 
-/// Keep enough empty title bar to drag the window.
+/// In a full row only a small gap before Minimize is needed. The bands above
+/// and below the tabs and all spare width still drag the window.
 pub(super) fn drag_min() -> Pixels {
-    theme::scaled_px(48.)
+    theme::s_8()
 }
 
 /// The title row's room besides its controls, with the tabs in it: the drag spaces at its start
@@ -256,11 +257,6 @@ pub(super) fn wrapped_overflow(scroll: &ScrollHandle, window: &Window) -> bool {
 }
 
 impl Workspace {
-    /// Both top strip placements share this setting. The sidebar keeps its own button.
-    pub(super) fn show_new_tab_button(cx: &App) -> bool {
-        SettingsStore::try_global(cx).is_some_and(|s| !s.read(cx).settings.hide_new_tab_button)
-    }
-
     pub(super) fn wrap_tabs(cx: &App) -> bool {
         Self::horizontal_tabs(cx)
             && SettingsStore::try_global(cx).is_some_and(|s| s.read(cx).settings.wrap_tabs)
@@ -498,9 +494,11 @@ impl Workspace {
         } else {
             gap + icon + gap + label
         };
+        let preview_close = crate::layout::marks::on_in(window) && ix == sidebar.props.tabs.active;
         let end = if row.pinned {
-            gap + snap(theme::s_20()) + snap(theme::s_6())
-        } else if settings.hide_tab_close_button {
+            let pin = gap + snap(theme::s_20()) + snap(theme::s_6());
+            if preview_close { pin + snap(close_room()) } else { pin }
+        } else if settings.hide_tab_close_button && !preview_close {
             snap(theme::s_6())
         } else {
             snap(theme::s_6() + close_room())

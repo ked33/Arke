@@ -22,6 +22,7 @@ use super::header::Header;
 use super::sidebar::SidebarAction;
 use super::{DraggedTab, Workspace, drag_area, tabstrip};
 use crate::assets::Icon;
+use crate::settings::NavPlace;
 use crate::theme;
 use crate::workspace::TooltipBelowExt as _;
 
@@ -50,6 +51,13 @@ impl Workspace {
         }
     }
 
+    /// When a page replaces the pane bar, keep its window buttons reachable.
+    /// Home has a real path row, except during the layout preview.
+    pub(super) fn title_owns_pane_buttons(&self) -> bool {
+        self.page_icon(self.active_view().entity_id()).is_some()
+            && (!self.home_open() || self.edit.is_some())
+    }
+
     /// The end of a page's own title row: the operations button while there are jobs, as a
     /// folder tab's title row has it (#2821), and the window buttons; none with the tabs in the
     /// title bar, whose row has them.
@@ -57,10 +65,11 @@ impl Workspace {
         if Self::tabs_in_title(cx) {
             return Vec::new();
         }
+        let fallback = self.title_owns_pane_buttons();
         let controls = self
             .active_view()
             .clone()
-            .update(cx, |e, cx| e.render_title_controls(window, cx));
+            .update(cx, |e, cx| e.render_title_controls(fallback, window, cx));
         let buttons = crate::explorer::caption_buttons(window).into_any_element();
         controls.into_iter().chain([buttons]).collect()
     }
@@ -151,7 +160,7 @@ impl Workspace {
     fn title_part(
         &self,
         part: &tabstrip::StripPart,
-        show_new: bool,
+        header: &Header,
     ) -> (gpui::Pixels, gpui::Pixels) {
         let cells = &self.title_cells;
         let (row, tail) = (cells.row.get(), cells.tail.get());
@@ -159,7 +168,7 @@ impl Workspace {
             return (row, tail);
         }
         // The right strip can need "All tabs" and, if enabled, "+".
-        let controls = if show_new { 2. } else { 1. };
+        let controls = 1. + header.after.len().max(usize::from(header.editing)) as f32;
         let least = tail
             + tabstrip::title_chrome()
             + theme::h_ctl() * controls
@@ -178,14 +187,19 @@ impl Workspace {
     /// buttons after the right one's.
     pub(super) fn render_title_tabs(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let cells = self.title_cells.clone();
+        let header = Header::get(window, cx);
         let (left, right) = self.strip_parts();
+        let strip = self.strip_controls(
+            right.as_ref().unwrap_or(&left), &header, NavPlace::StripEnd, false, window, cx,
+        );
+        let fallback = self.title_owns_pane_buttons();
         let controls = self
             .active_view()
             .clone()
-            .update(cx, |e, cx| e.render_title_controls(window, cx));
+            .update(cx, |e, cx| e.render_title_controls(fallback, window, cx));
         // The window buttons and the space after them, which the bands above and below the
         // controls leave alone (maximized, the buttons reach up to the screen edge).
-        let caption_w = theme::h_ctl() * 3. + theme::s_2() * 2. + theme::s_8() * 2.;
+        let caption_w = theme::h_ctl() * 3. + theme::s_2() * 2. + theme::s_8();
         div()
             .id("title-row")
             .debug_selector(|| "title-row".to_owned())
@@ -196,8 +210,8 @@ impl Workspace {
             .h(self.strip_height(window, cx))
             .child(tabstrip::measure_width(&cells.row))
             .children(Self::title_bands(caption_w, cx))
-            .child(self.render_title_part(&left, window, cx))
-            .children(right.map(|right| self.render_title_part(&right, window, cx)))
+            .child(self.render_title_part(&left, &header, window, cx))
+            .children(right.map(|right| self.render_title_part(&right, &header, window, cx)))
             .child(
                 div()
                     .relative()
@@ -206,9 +220,9 @@ impl Workspace {
                     .items_center()
                     .h(theme::h_bar())
                     .child(tabstrip::measure_width(&cells.tail))
-                    .children(Header::get(cx).strip_buttons(cx))
+                    .children(strip)
                     .children(controls)
-                    .child(crate::explorer::caption_buttons(window))
+                    .child(crate::explorer::caption_group(window))
                     .child(
                         drag_area("title-end", cx)
                             .debug_selector(|| "title-end".to_owned())
@@ -223,17 +237,20 @@ impl Workspace {
     fn render_title_part(
         &self,
         part: &tabstrip::StripPart,
+        header: &Header,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let show_new = Self::show_new_tab_button(cx);
-        let (row, tail) = self.title_part(part, show_new);
+        let show_new = header.show_new();
+        let (row, tail) = self.title_part(part, header);
         // Only a visible button can be folded into "All tabs". Hiding "+" should never
         // bring up the list by itself.
-        let fold = if show_new {
+        let fold = if show_new && !header.editing {
+            let extra = if part.ends_row() { header.after.len() - 1 } else { 0 };
             tabstrip::title_fold(
                 row,
-                tail + tabstrip::title_chrome() + self.title_lead_width(part),
+                tail + tabstrip::title_chrome() + self.title_lead_width(part)
+                    + theme::h_ctl() * extra as f32,
                 theme::h_ctl(),
                 tabstrip::tab_min_width(),
                 tabstrip::drag_min(),
@@ -241,7 +258,7 @@ impl Workspace {
         } else {
             tabstrip::TitleFold::KEPT
         };
-        let plus = show_new && fold.new_tab;
+        let after = self.strip_controls(part, header, NavPlace::AfterTabs, fold.new_tab, window, cx);
         let scroll = &self.strips[part.side].scroll;
         let overflow = if Self::wrap_tabs(cx) {
             tabstrip::wrapped_overflow(scroll, window)
@@ -283,7 +300,7 @@ impl Workspace {
             })
             .child(drag_area("title-start", cx).flex_none().w(theme::s_8()).h_full())
             .child(self.render_tab_strip(part, true, window, cx))
-            .when(list || plus, |d| {
+            .when(list || !after.is_empty(), |d| {
                 d.child(
                     div()
                         .flex()
@@ -292,7 +309,7 @@ impl Workspace {
                         .h(theme::h_bar())
                         .ml(theme::s_4())
                         .when(list, |d| d.child(Self::all_tabs_list(part, fold, cx)))
-                        .when(plus, |d| d.child(Self::strip_new_tab(part, cx))),
+                        .children(after),
                 )
             })
             // The empty title bar: the window's drag area, never narrower than its minimum.
@@ -338,8 +355,11 @@ impl Workspace {
 
     /// [`Self::window_lead`] for a view of the window other than the workspace (Settings).
     pub(super) fn window_lead_of(ws: gpui::WeakEntity<Self>, cx: &gpui::App) -> AnyElement {
-        use crate::settings::LogoPlace;
-        let logo = Header::get(cx).logo;
+        use crate::layout::{self, Item};
+        let logo = crate::settings::SettingsStore::try_global(cx).and_then(|store| {
+            let s = &store.read(cx).settings;
+            layout::nav_at(NavPlace::SidebarTop, s).iter().position(|i| *i == Item::ArkeLogo)
+        });
         let workspaces = Self::workspaces_button(ws.clone());
         div()
             .debug_selector(|| "window-lead".to_owned())
@@ -349,7 +369,7 @@ impl Workspace {
             .gap(theme::s_4())
             // After the window's gap before the paper (`theme::sidebar_width`).
             .pl(theme::s_8())
-            .when(logo == Some(LogoPlace::BeforeNavigation), |d| d.child(crate::brand::sidebar_mark()))
+            .when(logo == Some(0), |d| d.child(crate::brand::sidebar_mark()))
             .child(
                 crate::components::IconButton::new(
                     "title-settings",
@@ -368,7 +388,7 @@ impl Workspace {
                 }),
             )
             .child(workspaces)
-            .when(logo == Some(LogoPlace::AfterNavigation), |d| d.child(crate::brand::sidebar_mark()))
+            .when(logo.is_some_and(|ix| ix > 0), |d| d.child(crate::brand::sidebar_mark()))
             .into_any_element()
     }
 
