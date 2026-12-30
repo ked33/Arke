@@ -279,7 +279,7 @@ impl RecycleBin {
 
     /// Opens or closes the flyout from the keyboard or a screen reader: open, it takes the focus
     /// on the column sorted by.
-    fn toggle_sort_by_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn toggle_sort_by_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.toggle_sort(cx);
         if !self.sort_flyout.open {
             self.leave_sort(window, cx);

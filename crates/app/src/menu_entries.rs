@@ -223,13 +223,13 @@ menu_entries! {
             C::Open => row("open").verbs(&["open", "explore"]),
         }
         entry("open_as_folder", Icon::Folder, &["menu.open_as_folder"]) => {
-            C::OpenAsFolder => plain(),
+            C::OpenAsFolder => plain().keyed("open_as_folder"),
         }
         entry("new_tab", Icon::TabOpen, &["menu.open_in_new_tab"]) => {
             C::OpenInNewTab => row("open_tab").keyed("open_in_new_tab").verbs(&["opennewtab"]),
         }
         entry("new_folder", Icon::FolderPlus, &["menu.new_folder"]) => {
-            C::NewFolderIn => row("new_folder").puts_in(),
+            C::NewFolderIn => row("new_folder").puts_in().keyed("new_folder_in"),
         }
         entry("new", Icon::Plus, &["menu.new"]).core().row_only() => {}
         // The empty space's and a folder's "Paste" are two actions built in other places, so two
@@ -258,17 +258,14 @@ menu_entries! {
             C::ViewIcons => row("view_icons").label("view.icons").glyph(Icon::ViewGrid),
             C::ViewColumns => row("view_columns")
                 .label("settings.view_columns")
-                .glyph(Icon::ViewColumns),
+                .glyph(Icon::ViewColumns).keyed("view_columns"),
             C::ViewPhotos => row("view_photos")
                 .label("view.photos")
                 .glyph(Icon::ViewPhotos)
                 .keyed("view_photos"),
-            C::SortBy(_)
-            | C::SortDirection(_)
-            | C::FolderOrder(_)
-            | C::GroupOff
-            | C::GroupBy(_)
-            | C::FoldersOwnGroup => plain().no_glyph(),
+            C::SortBy(_) | C::SortDirection(_) | C::FolderOrder(_) | C::GroupBy(_) => plain().no_glyph(),
+            C::GroupOff => plain().no_glyph().keyed("group_off"),
+            C::FoldersOwnGroup => plain().no_glyph().keyed("folders_own_group"),
             C::Refresh => row("refresh")
                 .label("menu.refresh")
                 .glyph(Icon::Refresh)
@@ -280,7 +277,7 @@ menu_entries! {
         }
         // Its letter is one of two, by what the row says (`build::pin_label`).
         entry("pin", Icon::Pin, &["sidebar.add_favorite", "sidebar.remove_favorite"]) => {
-            C::TogglePin => plain(),
+            C::TogglePin => plain().keyed("toggle_selected_favorite"),
         }
         // The rows only a place's menu has, which the window runs (`MenuCommand::Side`,
         // `workspace/sidebar/menu.rs`).
@@ -304,15 +301,15 @@ menu_entries! {
         entry("forget", Icon::Close, &["sidebar.forget_share"]).row_only() => {}
         entry("secure", Icon::Globe, &["sidebar.require_secure"]).row_only() => {}
         entry("terminal", Icon::Terminal, &["menu.open_terminal"]) => {
-            C::OpenTerminal => row("terminal").verbs(&[WINDOWS_TERMINAL]).local(),
+            C::OpenTerminal => row("terminal").verbs(&[WINDOWS_TERMINAL]).local().keyed("open_selected_terminal"),
         }
         entry("extract", Icon::Zip, &["menu.extract_here"]).row_only() => {
-            C::ExtractToFolder => row("extract_to").label("menu.extract_to").no_glyph().local(),
-            C::ExtractHere => row("extract_here").no_glyph().local(),
-            C::ExtractAll => plain().label("menu.extract_to"),
+            C::ExtractToFolder => row("extract_to").label("menu.extract_to").no_glyph().local().keyed("extract_to_folder"),
+            C::ExtractHere => row("extract_here").no_glyph().local().keyed("extract_here"),
+            C::ExtractAll => plain().label("menu.extract_to").keyed("extract_all"),
         }
         entry("archive", Icon::Zip, &["menu.compress"]) => {
-            C::Compress => row("compress").local(),
+            C::Compress => row("compress").local().keyed("compress"),
         }
         entry("set_background", Icon::Image, &["menu.set_background"]) => {
             C::SetBackground => row("set_bg").local(),
@@ -321,7 +318,7 @@ menu_entries! {
             C::ImportSettings => row("import").local(),
         }
         entry("move_new_folder", Icon::FolderPlus, &["menu.move_to_new_folder"]) => {
-            C::MoveToNewFolder => row("move_new").puts_in().takes_away(),
+            C::MoveToNewFolder => row("move_new").puts_in().takes_away().keyed("move_to_new_folder"),
         }
         entry("panes", Icon::Copy, &["menu.copy_to_other_pane", "menu.move_to_other_pane"])
             .row_only() => {
@@ -334,33 +331,34 @@ menu_entries! {
             C::ExtractToPeer => plain()
                 .label("menu.extract_to_other_pane")
                 .glyph(Icon::Zip)
-                .local(),
+                .local().keyed("extract_to_peer"),
             C::CompressToPeer => plain()
                 .label("menu.compress_to_other_pane")
                 .glyph(Icon::Zip)
-                .local(),
+                .local().keyed("compress_to_peer"),
         }
         entry("new_window", Icon::External, &["menu.open_new_window"]) => {
-            C::OpenInNewWindow => row("new_window").verbs(&["opennewwindow"]).local(),
+            C::OpenInNewWindow => row("new_window").verbs(&["opennewwindow"]).local().keyed("open_in_new_window"),
         }
         entry("open_split", Icon::Split, &["menu.open_in_split"]) => {
-            C::OpenInSplit => plain(),
+            C::OpenInSplit => plain().keyed("open_in_split"),
         }
         // The row reads "Paste", as the empty space's does: only the entry's name tells them apart.
         entry("paste_into", Icon::Paste, &["menu.paste_into"]) => {
-            C::PasteInto => plain().label("menu.paste").verbs(&["paste"]).puts_in(),
+            C::PasteInto => plain().label("menu.paste").verbs(&["paste"]).puts_in().keyed("paste_into"),
         }
         entry("target", Icon::Folder, &["menu.go_to_link_target", "menu.open_file_location"])
             .row_only() => {
-            C::GoToLinkTarget => row("link"),
-            C::OpenFileLocation => row("file_location").label("menu.open_file_location").local(),
-            C::OpenHitLocation => plain().label("menu.open_file_location"),
+            C::GoToLinkTarget => row("link").keyed("go_to_link_target"),
+            C::OpenFileLocation => row("file_location").label("menu.open_file_location").local().keyed("open_shortcut_location"),
+            C::OpenHitLocation => plain().label("menu.open_file_location").keyed("open_location"),
             C::OpenHitLocationInNewTab => plain()
                 .label("menu.open_file_location_new_tab")
-                .glyph(Icon::TabOpen),
+                .glyph(Icon::TabOpen).keyed("open_location_in_new_tab"),
         }
         entry("open_with", Icon::OpenWith, &["menu.open_with_menu"]).row_only() => {
-            C::OpenWith(_) | C::OpenWithType(_) | C::ChooseApp => plain().local(),
+            C::OpenWith(_) | C::OpenWithType(_) => plain().local(),
+            C::ChooseApp => plain().label("menu.choose_another_app").local().keyed("choose_app"),
         }
         entry("tags", Icon::Tag, &["tag.list"]).row_only() => {}
         entry("shelf", Icon::Shelf, &["menu.add_to_shelf"]) => {
@@ -373,13 +371,19 @@ menu_entries! {
             C::FreeUpSpace => row("free").label("menu.free_up_space").local(),
         }
         entry("copy_path", Icon::CopyPath, &["menu.copy_path"]) => {
-            C::CopyPath => row("copy_path").id("copy_as_path").verbs(&["copyaspath"]),
+            C::CopyPath => row("copy_path").keyed("copy_as_path").verbs(&["copyaspath"]),
+        }
+        entry("copy_file_name", Icon::Copy, &["cmd.copy_file_name"]) => {
+            C::CopyFileName => plain().keyed("copy_file_name"),
+        }
+        entry("copy_file_name_without_extension", Icon::Copy, &["cmd.copy_file_name_without_extension"]) => {
+            C::CopyFileNameWithoutExtension => plain().keyed("copy_file_name_without_extension"),
         }
         entry("relative_path", Icon::CopyPath, &["menu.copy_relative_path"]) => {
             C::CopyRelativePath => row("copy_rel").keyed("copy_relative_path"),
         }
         entry("reveal", Icon::Explorer, &[REVEAL]) => {
-            C::RevealInExplorer => row("reveal").local(),
+            C::RevealInExplorer => row("reveal").local().keyed("reveal_in_explorer"),
         }
         entry("properties", Icon::Info, &["menu.properties"]) => {
             C::Properties => row("props").keyed("properties").verbs(&["properties"]).local(),
@@ -410,24 +414,24 @@ menu_entries! {
         C::DeleteForever => plain().glyph(Icon::Trash).takes_away(),
         C::NewFolder => plain().glyph(Icon::FolderPlus).id("new_folder").puts_in(),
         C::NewTextFile => plain().glyph(Icon::Plus).id("new_text_file").puts_in(),
-        C::NewFileIn => plain().glyph(Icon::Plus).puts_in(),
+        C::NewFileIn => plain().glyph(Icon::Plus).puts_in().keyed("new_file_in"),
         C::NewShortcut => plain().glyph(Icon::External).local(),
         C::NewOfType(_) | C::Shell(_) => plain().local(),
         C::EditAddress => plain().glyph(Icon::Rename).id("focus_path_bar"),
         C::ToggleSync => plain().glyph(Icon::Link).id("toggle_sync_browsing"),
         C::ToggleCompare => plain().glyph(Icon::Compare).id("compare_folders"),
         C::Custom(_) => plain().glyph(Icon::Bolt),
+        C::CollapseAllGroups => plain().id("collapse_all_groups"),
+        C::ExpandAllGroups => plain().id("expand_all_groups"),
+        C::FitColumns => plain().id("fit_columns"),
+        C::ResetColumnOrder => plain().id("reset_column_order"),
         C::DropCancel
-        | C::CollapseAllGroups
-        | C::ExpandAllGroups
         | C::MoreOptions
         | C::ShellPart { .. }
         | C::PinPending(_)
         | C::Recalled(_)
         | C::ToggleColumn(_)
         | C::FitColumn(_)
-        | C::FitColumns
-        | C::ResetColumnOrder
         | C::ToggleTag(_)
         | C::MakeTag
         | C::TurnTags(_)

@@ -127,6 +127,8 @@ pub(super) enum SidebarAction {
     DuplicateTab(usize),
     CloseOtherTabs(usize),
     CloseAllTabs,
+    /// Closes the unpinned tabs before this one (to its left, or above it in the vertical list).
+    CloseTabsBefore(usize),
     /// Closes the unpinned tabs after this one (to its right, or below it in the vertical list).
     CloseTabsAfter(usize),
     /// Closes the tabs showing a folder an earlier tab shows (#440).

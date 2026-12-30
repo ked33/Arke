@@ -186,6 +186,7 @@ pub(crate) use bar_layout::edit_layout_button;
 pub(crate) use confirm::{ConfirmButton, ConfirmKeys, confirm_keys};
 // What the Properties window asks before and after a rename, as the list does.
 pub(crate) use confirm::{admin_item, extension_changed};
+pub(crate) use conflict_dialog::ReplaceAllAndContinue;
 pub(crate) use conflicts::Answers;
 #[cfg(test)]
 pub(crate) use conflicts::Choice;
@@ -232,6 +233,11 @@ use crate::settings::{Density, SettingsStore};
 use crate::shell::WindowRef;
 use crate::shell::{Place, Shell};
 use crate::text_input::TextInput;
+
+/// A list command shared by a menu row, the command palette and a user-assigned shortcut.
+#[derive(Clone, Debug, PartialEq, Eq, gpui::Action)]
+#[action(namespace = explorer, no_json)]
+pub(crate) struct MenuShortcut(pub(crate) MenuCommand);
 
 actions!(
     explorer,
@@ -295,6 +301,9 @@ actions!(
         /// Folds the preview pane's details away or brings them back, as the button over them
         /// does (no key by default, #180).
         TogglePreviewDetails,
+        SortOptions,
+        ViewOptions,
+        ToggleGrouping,
         /// Collapses every group of the list, as a group header's menu does (no key by default,
         /// #489).
         CollapseAllGroups,

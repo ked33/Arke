@@ -214,7 +214,9 @@ pub(crate) fn sort_control<V: 'static>(
                 let _ = this.update(cx, |this, cx| by_key(this, window, cx));
             }
         })
-        .when(!open, |d| d.tooltip_below(t!("view.sort")));
+        .when(!open, |d| {
+            d.tooltip_below(crate::commands::with_key(t!("view.sort"), "sort_options", cx))
+        });
     let root = div().relative().flex_none().child(button);
     let Some(panel) = panel else {
         return root.into_any_element();

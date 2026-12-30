@@ -102,6 +102,8 @@ actions!(
         /// Ctrl+X: cut the selection, to paste it into a folder (restoring it there, #739).
         RecycleCut,
         RecycleReload,
+        RestoreRecycled,
+        OpenOriginalLocation,
         RecycleConfirm,
         RecycleMenu,
         /// Enter or Space on the error message's Close: closes it.
@@ -1593,6 +1595,22 @@ impl RecycleBin {
             .on_action(cx.listener(|this, _: &RecycleClose, _, cx| this.close(cx)))
             .map(|page| on_steps(page, cx, Self::key_step))
             .on_action(cx.listener(Self::fit_columns))
+            .on_action(cx.listener(|this, _: &crate::explorer::SortOptions, window, cx| {
+                if this.ask.is_none() && !this.menu_open(cx) {
+                    this.toggle_sort_by_key(window, cx);
+                }
+            }))
+            .on_action(cx.listener(Self::copy_names_by_key))
+            .on_action(cx.listener(|this, _: &RestoreRecycled, _, cx| {
+                if this.ask.is_none() && !this.menu_open(cx) {
+                    this.restore_chosen(cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &OpenOriginalLocation, _, cx| {
+                if this.ask.is_none() && !this.menu_open(cx) && this.selection.len() == 1 {
+                    this.open_origin(cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &SelectAll, _, cx| this.select_all(cx)))
             .on_action(cx.listener(|this, _: &InvertSelection, _, cx| this.invert_selection(cx)))
             .on_action(cx.listener(|this, _: &ToggleCursor, _, cx| this.toggle_cursor(cx)))

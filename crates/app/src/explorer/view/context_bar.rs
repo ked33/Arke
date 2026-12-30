@@ -503,7 +503,7 @@ impl Explorer {
                 "view-columns",
                 Icon::ViewColumns,
                 self.view_mode == ViewMode::Columns,
-                t!("ctx.view_columns"),
+                crate::commands::with_key(t!("ctx.view_columns"), "view_columns", cx),
                 cx.listener(|this, _: &ClickEvent, w, cx| {
                     this.view_columns(&ViewColumns, w, cx);
                 }),

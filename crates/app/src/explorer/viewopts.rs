@@ -85,7 +85,7 @@ impl ViewOptions {
 impl Explorer {
     /// Opens or closes the flyout from the keyboard or a screen reader: open, it takes the focus
     /// on the current layout.
-    fn toggle_view_options_by_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn toggle_view_options_by_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.toggle_view_options(cx);
         let at = LAYOUTS
             .iter()
@@ -211,7 +211,9 @@ impl Explorer {
                     let _ = this.update(cx, |this, cx| this.toggle_view_options_by_key(window, cx));
                 }
             })
-            .when(!open, |d| d.tooltip_below(t!("view.options")));
+            .when(!open, |d| {
+                d.tooltip_below(crate::commands::with_key(t!("view.options"), "view_options", cx))
+            });
         let mut root = div().relative().flex_none().child(button);
         if open {
             let viewport = window.viewport_size();
@@ -605,12 +607,17 @@ fn toggle_row(
     cx: &App,
 ) -> AnyElement {
     let (id, label, desc, shortcut) = match switch {
-        ViewSwitch::GroupRows => ("vo-group-rows", t!("settings.group_rows"), None, None),
+        ViewSwitch::GroupRows => (
+            "vo-group-rows",
+            t!("settings.group_rows"),
+            None,
+            crate::commands::key_now("toggle_grouping", cx),
+        ),
         ViewSwitch::DetailsTree => (
             "vo-details-tree",
             t!("settings.details_tree"),
             Some(t!("view.tree_desc")),
-            None,
+            crate::commands::key_now("toggle_tree", cx),
         ),
         ViewSwitch::ShowHidden => (
             "vo-show-hidden",
@@ -622,7 +629,7 @@ fn toggle_row(
             "vo-show-extensions",
             t!("settings.show_extensions"),
             None,
-            None,
+            crate::commands::key_now("toggle_extensions", cx),
         ),
     };
     let label = SharedString::from(label.into_owned());

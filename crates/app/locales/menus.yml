@@ -5071,6 +5071,24 @@ access.close_all:
   uk: К
   sk: R
   cs: V
+access.close_left:
+  en: "E"
+  zh-TW: "E"
+  zh-CN: "E"
+  de: "I"
+  es: "I"
+  pt-BR: "C"
+  ja: "E"
+  ru: "Л"
+  fr: "G"
+  ko: "E"
+  th: "E"
+  vi: "Đ"
+  it: "E"
+  pl: "A"
+  uk: "Л"
+  sk: "Y"
+  cs: "R"
 access.close_right:
   en: "L"
   zh-TW: "L"

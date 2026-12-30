@@ -22,6 +22,8 @@ enum MenuPick {
     Origin,
     /// Cut, to paste them into a folder (#739)
     Cut,
+    CopyName,
+    CopyStem,
     Purge,
 }
 
@@ -31,6 +33,8 @@ impl MenuPick {
             Self::Restore => t!("recycle.restore"),
             Self::Origin => t!("recycle.open_from"),
             Self::Cut => t!("menu.cut"),
+            Self::CopyName => t!("cmd.copy_file_name"),
+            Self::CopyStem => t!("cmd.copy_file_name_without_extension"),
             Self::Purge => t!("recycle.purge"),
         }
         .into_owned()
@@ -39,13 +43,26 @@ impl MenuPick {
 
     /// The `access.*` name of the row's access key: Delete permanently has the key a folder's
     /// Delete has (#844).
-    const fn access_name(self) -> &'static str {
-        match self {
+    const fn access_name(self) -> Option<&'static str> {
+        Some(match self {
             Self::Restore => "restore",
             Self::Origin => "open_from",
             Self::Cut => "recycle_cut",
+            Self::CopyName | Self::CopyStem => return None,
             Self::Purge => "purge",
-        }
+        })
+    }
+
+    fn shortcut(self, cx: &App) -> Option<SharedString> {
+        let id = match self {
+            Self::Restore => "restore_recycled",
+            Self::Origin => "open_original_location",
+            Self::CopyName => "copy_file_name",
+            Self::CopyStem => "copy_file_name_without_extension",
+            Self::Cut => return Some("Ctrl+X".into()),
+            Self::Purge => "delete",
+        };
+        crate::commands::key_now(id, cx).map(SharedString::from)
     }
 
     const fn icon(self) -> Icon {
@@ -53,6 +70,7 @@ impl MenuPick {
             Self::Restore => Icon::Restore,
             Self::Origin => Icon::Open,
             Self::Cut => Icon::Cut,
+            Self::CopyName | Self::CopyStem => Icon::Copy,
             Self::Purge => Icon::Trash,
         }
     }
@@ -84,7 +102,7 @@ impl RecycleBin {
         let one = self.selection.len() == 1;
         let mut picks = vec![MenuPick::Restore];
         picks.extend(one.then_some(MenuPick::Origin));
-        picks.extend([MenuPick::Cut, MenuPick::Purge]);
+        picks.extend([MenuPick::Cut, MenuPick::CopyName, MenuPick::CopyStem, MenuPick::Purge]);
         picks
     }
 
@@ -108,7 +126,7 @@ impl RecycleBin {
         let named: Vec<(Option<&'static str>, &str)> = picks
             .iter()
             .zip(&labels)
-            .map(|(pick, label)| (Some(pick.access_name()), &**label))
+            .map(|(pick, label)| (pick.access_name(), &**label))
             .collect();
         let access = assign_access(&named);
         let rows = picks
@@ -123,7 +141,7 @@ impl RecycleBin {
                 checked: false,
                 danger: *pick == MenuPick::Purge,
                 line_before: *pick == MenuPick::Purge,
-                shortcut: None,
+                shortcut: pick.shortcut(cx),
                 children: Vec::new(),
             })
             .collect();
@@ -167,10 +185,35 @@ impl RecycleBin {
         self.open_menu(at, true, window, cx);
     }
 
+    pub(super) fn copy_names_by_key(
+        &mut self,
+        action: &crate::explorer::MenuShortcut,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.ask.is_some() || self.menu_open(cx) {
+            return;
+        }
+        match action.0 {
+            MenuCommand::CopyFileName => self.run_pick(MenuPick::CopyName, cx),
+            MenuCommand::CopyFileNameWithoutExtension => self.run_pick(MenuPick::CopyStem, cx),
+            _ => {}
+        }
+    }
+
     fn run_pick(&mut self, pick: MenuPick, cx: &mut Context<Self>) {
         match pick {
             MenuPick::Restore => self.restore_chosen(cx),
             MenuPick::Cut => self.cut_chosen(cx),
+            MenuPick::CopyName | MenuPick::CopyStem => {
+                if let Some(list) = self.menu_list() {
+                    // Use original names, never the physical names inside the Recycle Bin.
+                    let targets: Vec<_> = self.chosen().into_iter()
+                        .map(|item| (item.from.join(item.name), item.is_dir))
+                        .collect();
+                    list.read(cx).copy_file_names(&targets, pick == MenuPick::CopyStem);
+                }
+            }
             MenuPick::Origin => self.open_origin(cx),
             MenuPick::Purge => self.ask_purge_chosen(cx),
         }

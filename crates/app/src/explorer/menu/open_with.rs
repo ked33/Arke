@@ -51,7 +51,7 @@ pub(super) fn open_with_submenu(apps: &[OpenWithApp]) -> MenuEntry {
     children.push(MenuEntry::Separator);
     children.push(item(
         lab("choose_other", t!("menu.choose_another_app")),
-        None,
+        super::KEYED,
         C::ChooseApp,
     ));
     decorate(&mut children);

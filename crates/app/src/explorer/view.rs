@@ -439,6 +439,22 @@ impl Explorer {
             .on_action(cx.listener(Self::unless_asking(Self::focus_computer_search)))
             .on_action(cx.listener(Self::unless_asking(Self::toggle_search_mode)))
             .on_action(cx.listener(Self::unless_asking(Self::on_run_custom)))
+            .on_action(cx.listener(Self::unless_asking(Self::run_menu_shortcut)))
+            .on_action(cx.listener(Self::unless_asking(Self::sort_by_key)))
+            .on_action(cx.listener(Self::unless_asking(
+                |this, _: &super::ViewOptions, window, cx| {
+                    if this.context_menu.open.is_none() {
+                        this.toggle_view_options_by_key(window, cx);
+                    }
+                },
+            )))
+            .on_action(cx.listener(Self::unless_asking(
+                |this, _: &super::ToggleGrouping, _, cx| {
+                    if matches!(this.view_mode, super::ViewMode::Details | super::ViewMode::Icons) {
+                        this.toggle_grouping(cx);
+                    }
+                },
+            )))
             .on_action(cx.listener(Self::unless_asking(Self::copy_as_path)))
             .on_action(cx.listener(Self::unless_asking(
                 |this, _: &super::CopyAddress, _, _| this.copy_address(&[]),
