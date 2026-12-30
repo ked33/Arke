@@ -21,6 +21,8 @@ use crate::settings::{NavScope, SettingsStore};
 #[derive(Default)]
 pub(super) struct NavState {
     timeline: Timeline<EntityId>,
+    /// MRU order is independent of folder history and its back/forward cursor.
+    tab_use: u64,
     /// What the window showed when last checked, to notice switches: the active pane, or with two
     /// sides what each of them showed.
     last_shown: [Option<EntityId>; 2],
@@ -30,6 +32,13 @@ pub(super) struct NavState {
     /// Sideways scrolling as it comes, for the log: what a touchpad sends for a swipe differs
     /// between drivers (#1635), so the first messages of each burst are written down.
     heard: Heard,
+}
+
+impl NavState {
+    pub(super) fn next_tab_use(&mut self) -> u64 {
+        self.tab_use += 1;
+        self.tab_use
+    }
 }
 
 /// The burst of sideways scroll messages going on, as far as the log is concerned.
@@ -86,6 +95,8 @@ impl Workspace {
     /// Records a change of the tab shown as a step. Called wherever the active pane may change.
     pub(super) fn note_active(&mut self, cx: &mut Context<Self>) {
         self.note_shown();
+        let tab = &mut self.tabs[self.active];
+        tab.panes[tab.active_pane].last_used = self.nav.next_tab_use();
         let now = self.active_view().entity_id();
         let mut last = self.nav.last_shown;
         // Only a change of tab is a step: moving between the two folders shown is not.

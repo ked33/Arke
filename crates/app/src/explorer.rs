@@ -78,6 +78,7 @@ pub(crate) mod ops;
 mod packed;
 mod paste_data;
 mod path_bar;
+pub(crate) use path_bar::PathRecent;
 mod path_edit;
 pub(crate) mod photos;
 mod point;
@@ -148,6 +149,7 @@ pub(crate) use menu::{Pack, app_name, open_in_file_manager_label};
 // The keys of a menu, which the window's own menus (`workspace/sidebar/menu.rs`) answer too.
 pub(crate) use menu::{
     MenuConfirm, MenuDismiss, MenuDown, MenuEnd, MenuHome, MenuLeft, MenuRight, MenuUp,
+    OpenContextMenu, OpenExtendedContextMenu,
 };
 // The access keys of those menus, drawn and told as the file list's menu does.
 pub(crate) use menu::{Cues, access_key_text, access_text, assign_access};
@@ -277,6 +279,7 @@ actions!(
         FocusPathBar,
         FocusFilter,
         FocusSearch,
+        SearchInFolder,
         /// Ctrl+K: the search box, searching the whole computer.
         FocusComputerSearch,
         ToggleSearchMode,
@@ -284,6 +287,7 @@ actions!(
         /// Shows or hides file name extensions, as the view options' switch does (no key by
         /// default, #880).
         ToggleExtensions,
+        TogglePreviewPane,
         /// Folds the preview pane's details away or brings them back, as the button over them
         /// does (no key by default, #180).
         TogglePreviewDetails,
@@ -297,6 +301,9 @@ actions!(
         /// Ctrl+Shift+C: quoted paths of the selection, one per line, or the current folder if
         /// nothing is selected.
         CopyAsPath,
+        CopyAddress,
+        CopyRelativePath,
+        NewTextFile,
         MoveLeft,
         MoveRight,
         ViewDetails,
@@ -342,11 +349,6 @@ pub(crate) fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("escape", Escape, list),
         KeyBinding::new("enter", OpenSelected, list),
-        // Only while Quick Look is open; otherwise they pass on.
-        KeyBinding::new("ctrl-=", LookZoomIn, list),
-        KeyBinding::new("ctrl--", LookZoomOut, list),
-        KeyBinding::new("ctrl-0", LookZoomReset, list),
-        KeyBinding::new("ctrl-shift-enter", LookOpenWith, list),
         // Down in the filter box moves focus to the list.
         KeyBinding::new("down", SelectNext, Some("FilterBar")),
     ]);

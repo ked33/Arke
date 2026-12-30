@@ -112,14 +112,6 @@ actions!(
 pub(crate) fn bind_keys(cx: &mut App) {
     let menu = Some("ContextMenu");
     cx.bind_keys([
-        // Shift+F10 is the menu's own key, so its Shift doesn't ask for the extended menu: as
-        // in File Explorer, which lists Windows' Shift-only commands only with Shift held (M-3).
-        KeyBinding::new("shift-f10", OpenContextMenu, Some("FileList")),
-        // The Menu key, which is what most keyboard and screen reader users press (#322).
-        KeyBinding::new("menu", OpenContextMenu, Some("FileList")),
-        // Shift+Menu, like a right click with Shift held: the extended menu. Without it the key
-        // did nothing (#795).
-        KeyBinding::new("shift-menu", OpenExtendedContextMenu, Some("FileList")),
         KeyBinding::new("up", MenuUp, menu),
         KeyBinding::new("down", MenuDown, menu),
         KeyBinding::new("home", MenuHome, menu),

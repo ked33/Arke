@@ -248,7 +248,7 @@ impl Workspace {
                     .h_full()
                     .child(tabstrip::measure_width(&cells.tail))
                     // Back to the sidebar, as at the end of the strip's own row.
-                    .child(super::sidebar::tab_layout_button(true))
+                    .child(super::sidebar::tab_layout_button(true, cx))
                     .children(ops)
                     .child(crate::explorer::caption_buttons(window))
                     .child(
@@ -403,7 +403,7 @@ impl Workspace {
         crate::components::IconButton::new("all-tabs", Icon::ChevronRight, t!("tabs.all"))
             .turn(std::f32::consts::FRAC_PI_2)
             .into_div()
-            .tooltip_below(t!("tabs.all").into_owned())
+            .tooltip_below(crate::commands::with_key(t!("tabs.all"), "show_all_tabs", cx))
             .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
                 let tabs = if two {
                     this.side_range(right)

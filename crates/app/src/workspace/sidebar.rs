@@ -63,7 +63,7 @@ pub(super) use layout::{SectionRuns, TABS_GIVE_WAY, scrolling};
 pub(super) use menu::{MenuFor, SidebarMenu, file_menu};
 pub(super) use sections::{section_hidden, section_label, section_menu};
 pub(super) use submenu::{OpenPlaceMenu, SubMenu};
-pub(super) use tabs::tab_layout_button;
+pub(super) use tabs::{tab_layout_button, toggle_tab_layout};
 pub(super) use tiles::TILE_LIFT;
 pub(super) use tree::{in_network_section, in_this_pc, place_default_name};
 pub(super) use tree_run::Run;

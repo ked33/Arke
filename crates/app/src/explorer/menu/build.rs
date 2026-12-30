@@ -855,7 +855,7 @@ impl Explorer {
             }
             entries.push(item(
                 lab("search_folder", t!("menu.search_in_folder")),
-                None,
+                KEYED,
                 C::SearchInFolder,
             ));
             entries.push(MenuEntry::Separator);
@@ -1049,7 +1049,7 @@ impl Explorer {
         if self.tree_active() {
             entries.push(item(
                 lab("copy_rel", t!("menu.copy_relative_path")),
-                None,
+                KEYED,
                 C::CopyRelativePath,
             ));
         }
@@ -1097,7 +1097,7 @@ impl Explorer {
         let entries = vec![
             item(
                 lab("copy_address", t!("menu.copy_address")),
-                None,
+                KEYED,
                 C::CopyAddress,
             ),
             item(

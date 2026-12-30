@@ -2843,6 +2843,510 @@ cmd.prev_tab:
   uk: Попередня вкладка
   sk: Predchádzajúca karta
   cs: Předchozí karta
+cmd.switch_to_recent_tab:
+  en: Switch to the most recent tab (MRU)
+  zh-TW: 切換到最近使用或開啟的分頁（MRU）
+  zh-CN: 切换到最近激活或打开的标签页（MRU）
+  de: Zum zuletzt verwendeten Tab wechseln (MRU)
+  es: Cambiar a la pestaña más reciente (MRU)
+  pt-BR: Alternar para a guia mais recente (MRU)
+  ja: 直前に使用したタブに切り替える（MRU）
+  ru: Перейти к последней использованной вкладке (MRU)
+  fr: Basculer vers le dernier onglet utilisé (MRU)
+  ko: 최근 사용한 탭으로 전환 (MRU)
+  th: สลับไปยังแท็บที่ใช้ล่าสุด (MRU)
+  vi: Chuyển sang thẻ dùng gần nhất (MRU)
+  it: Passa alla scheda usata più di recente (MRU)
+  pl: Przełącz na ostatnio używaną kartę (MRU)
+  uk: Перейти до останньої використаної вкладки (MRU)
+  sk: Prepnúť na naposledy použitú kartu (MRU)
+  cs: Přepnout na naposledy použitou kartu (MRU)
+cmd.switch_to_tab_1:
+  en: Switch to tab 1
+  zh-TW: 切換到分頁 1
+  zh-CN: 切换到第 1 个标签页
+  de: Zu Registerkarte 1 wechseln
+  es: Cambiar a la pestaña 1
+  pt-BR: Ir para a guia 1
+  ja: タブ 1 に切り替える
+  ru: "Перейти на вкладку 1"
+  fr: "Passer à l’onglet 1"
+  ko: "1번 탭으로 전환"
+  th: "สลับไปยังแท็บ 1"
+  vi: Chuyển đến thẻ 1
+  it: Passa alla scheda 1
+  pl: Przełącz na kartę 1
+  uk: "Перейти на вкладку 1"
+  sk: Prepnúť na kartu 1
+  cs: Přepnout na kartu 1
+cmd.switch_to_tab_2:
+  en: Switch to tab 2
+  zh-TW: 切換到分頁 2
+  zh-CN: 切换到第 2 个标签页
+  de: Zu Registerkarte 2 wechseln
+  es: Cambiar a la pestaña 2
+  pt-BR: Ir para a guia 2
+  ja: タブ 2 に切り替える
+  ru: "Перейти на вкладку 2"
+  fr: "Passer à l’onglet 2"
+  ko: "2번 탭으로 전환"
+  th: "สลับไปยังแท็บ 2"
+  vi: Chuyển đến thẻ 2
+  it: Passa alla scheda 2
+  pl: Przełącz na kartę 2
+  uk: "Перейти на вкладку 2"
+  sk: Prepnúť na kartu 2
+  cs: Přepnout na kartu 2
+cmd.switch_to_tab_3:
+  en: Switch to tab 3
+  zh-TW: 切換到分頁 3
+  zh-CN: 切换到第 3 个标签页
+  de: Zu Registerkarte 3 wechseln
+  es: Cambiar a la pestaña 3
+  pt-BR: Ir para a guia 3
+  ja: タブ 3 に切り替える
+  ru: "Перейти на вкладку 3"
+  fr: "Passer à l’onglet 3"
+  ko: "3번 탭으로 전환"
+  th: "สลับไปยังแท็บ 3"
+  vi: Chuyển đến thẻ 3
+  it: Passa alla scheda 3
+  pl: Przełącz na kartę 3
+  uk: "Перейти на вкладку 3"
+  sk: Prepnúť na kartu 3
+  cs: Přepnout na kartu 3
+cmd.switch_to_tab_4:
+  en: Switch to tab 4
+  zh-TW: 切換到分頁 4
+  zh-CN: 切换到第 4 个标签页
+  de: Zu Registerkarte 4 wechseln
+  es: Cambiar a la pestaña 4
+  pt-BR: Ir para a guia 4
+  ja: タブ 4 に切り替える
+  ru: "Перейти на вкладку 4"
+  fr: "Passer à l’onglet 4"
+  ko: "4번 탭으로 전환"
+  th: "สลับไปยังแท็บ 4"
+  vi: Chuyển đến thẻ 4
+  it: Passa alla scheda 4
+  pl: Przełącz na kartę 4
+  uk: "Перейти на вкладку 4"
+  sk: Prepnúť na kartu 4
+  cs: Přepnout na kartu 4
+cmd.switch_to_tab_5:
+  en: Switch to tab 5
+  zh-TW: 切換到分頁 5
+  zh-CN: 切换到第 5 个标签页
+  de: Zu Registerkarte 5 wechseln
+  es: Cambiar a la pestaña 5
+  pt-BR: Ir para a guia 5
+  ja: タブ 5 に切り替える
+  ru: "Перейти на вкладку 5"
+  fr: "Passer à l’onglet 5"
+  ko: "5번 탭으로 전환"
+  th: "สลับไปยังแท็บ 5"
+  vi: Chuyển đến thẻ 5
+  it: Passa alla scheda 5
+  pl: Przełącz na kartę 5
+  uk: "Перейти на вкладку 5"
+  sk: Prepnúť na kartu 5
+  cs: Přepnout na kartu 5
+cmd.switch_to_tab_6:
+  en: Switch to tab 6
+  zh-TW: 切換到分頁 6
+  zh-CN: 切换到第 6 个标签页
+  de: Zu Registerkarte 6 wechseln
+  es: Cambiar a la pestaña 6
+  pt-BR: Ir para a guia 6
+  ja: タブ 6 に切り替える
+  ru: "Перейти на вкладку 6"
+  fr: "Passer à l’onglet 6"
+  ko: "6번 탭으로 전환"
+  th: "สลับไปยังแท็บ 6"
+  vi: Chuyển đến thẻ 6
+  it: Passa alla scheda 6
+  pl: Przełącz na kartę 6
+  uk: "Перейти на вкладку 6"
+  sk: Prepnúť na kartu 6
+  cs: Přepnout na kartu 6
+cmd.switch_to_tab_7:
+  en: Switch to tab 7
+  zh-TW: 切換到分頁 7
+  zh-CN: 切换到第 7 个标签页
+  de: Zu Registerkarte 7 wechseln
+  es: Cambiar a la pestaña 7
+  pt-BR: Ir para a guia 7
+  ja: タブ 7 に切り替える
+  ru: "Перейти на вкладку 7"
+  fr: "Passer à l’onglet 7"
+  ko: "7번 탭으로 전환"
+  th: "สลับไปยังแท็บ 7"
+  vi: Chuyển đến thẻ 7
+  it: Passa alla scheda 7
+  pl: Przełącz na kartę 7
+  uk: "Перейти на вкладку 7"
+  sk: Prepnúť na kartu 7
+  cs: Přepnout na kartu 7
+cmd.switch_to_tab_8:
+  en: Switch to tab 8
+  zh-TW: 切換到分頁 8
+  zh-CN: 切换到第 8 个标签页
+  de: Zu Registerkarte 8 wechseln
+  es: Cambiar a la pestaña 8
+  pt-BR: Ir para a guia 8
+  ja: タブ 8 に切り替える
+  ru: "Перейти на вкладку 8"
+  fr: "Passer à l’onglet 8"
+  ko: "8번 탭으로 전환"
+  th: "สลับไปยังแท็บ 8"
+  vi: Chuyển đến thẻ 8
+  it: Passa alla scheda 8
+  pl: Przełącz na kartę 8
+  uk: "Перейти на вкладку 8"
+  sk: Prepnúť na kartu 8
+  cs: Přepnout na kartu 8
+cmd.switch_to_last_tab:
+  en: Switch to last tab
+  zh-TW: 切換到最後一個分頁
+  zh-CN: 切换到最后一个标签页
+  de: Zur letzten Registerkarte wechseln
+  es: Cambiar a la última pestaña
+  pt-BR: Ir para a última guia
+  ja: 最後のタブに切り替える
+  ru: "Перейти на последнюю вкладку"
+  fr: "Passer au dernier onglet"
+  ko: "마지막 탭으로 전환"
+  th: "สลับไปยังแท็บสุดท้าย"
+  vi: Chuyển đến thẻ cuối
+  it: Passa all’ultima scheda
+  pl: Przełącz na ostatnią kartę
+  uk: "Перейти на останню вкладку"
+  sk: Prepnúť na poslednú kartu
+  cs: Přepnout na poslední kartu
+cmd.toggle_pin_tab:
+  en: Pin tab / Unpin tab
+  zh-TW: 釘選分頁 / 取消釘選分頁
+  zh-CN: 固定标签页 / 取消固定标签页
+  de: Registerkarte anheften / Registerkarte lösen
+  es: Anclar pestaña / Desanclar pestaña
+  pt-BR: Fixar guia / Desafixar guia
+  ja: タブをピン留め / タブのピン留めを外す
+  ru: "Закрепить вкладку / Открепить вкладку"
+  fr: "Épingler l'onglet / Désépingler l'onglet"
+  ko: "탭 고정 / 탭 고정 해제"
+  th: "ปักหมุดแท็บ / เลิกปักหมุดแท็บ"
+  vi: Ghim thẻ / Bỏ ghim thẻ
+  it: Fissa scheda / Rimuovi scheda fissata
+  pl: Przypnij kartę / Odepnij kartę
+  uk: "Закріпити вкладку / Відкріпити вкладку"
+  sk: Pripnúť kartu / Odopnúť kartu
+  cs: Připnout kartu / Odepnout kartu
+cmd.rename_tab:
+  en: Rename pinned tab
+  zh-TW: 重新命名已釘選的分頁
+  zh-CN: 重命名固定标签页
+  de: Angeheftete Registerkarte umbenennen
+  es: Cambiar el nombre de la pestaña fijada
+  pt-BR: Renomear guia fixada
+  ja: 固定したタブの名前を変更
+  ru: "Переименовать закреплённую вкладку"
+  fr: "Renommer l’onglet épinglé"
+  ko: "고정 탭 이름 바꾸기"
+  th: "เปลี่ยนชื่อแท็บที่ปักหมุด"
+  vi: Đổi tên thẻ đã ghim
+  it: Rinomina scheda fissata
+  pl: Zmień nazwę przypiętej karty
+  uk: "Перейменувати закріплену вкладку"
+  sk: Premenovať pripnutú kartu
+  cs: Přejmenovat připnutou kartu
+cmd.toggle_folder_favorite:
+  en: Add or remove current folder from Favorites
+  zh-TW: 將目前資料夾加入或移出我的最愛
+  zh-CN: 收藏或取消收藏当前文件夹
+  de: Aktuellen Ordner zu Favoriten hinzufügen oder daraus entfernen
+  es: Añadir o quitar la carpeta actual de Favoritos
+  pt-BR: Adicionar ou remover a pasta atual dos Favoritos
+  ja: 現在のフォルダーをお気に入りに追加または削除
+  ru: "Добавить текущую папку в избранное или убрать из него"
+  fr: "Ajouter ou retirer le dossier actuel des favoris"
+  ko: "현재 폴더를 즐겨찾기에 추가하거나 제거"
+  th: "เพิ่มหรือนำโฟลเดอร์ปัจจุบันออกจากรายการโปรด"
+  vi: Thêm hoặc xóa thư mục hiện tại khỏi mục yêu thích
+  it: Aggiungi o rimuovi la cartella corrente dai preferiti
+  pl: Dodaj lub usuń bieżący folder z ulubionych
+  uk: "Додати поточну папку до обраного або вилучити з нього"
+  sk: Pridať alebo odstrániť aktuálny priečinok z obľúbených
+  cs: Přidat nebo odebrat aktuální složku z oblíbených
+cmd.close_other_tabs:
+  en: Close other tabs
+  zh-TW: 關閉其他分頁
+  zh-CN: 关闭其他标签页
+  de: Andere Registerkarten schließen
+  es: Cerrar otras pestañas
+  pt-BR: Fechar outras guias
+  ja: ほかのタブを閉じる
+  ru: "Закрыть другие вкладки"
+  fr: "Fermer les autres onglets"
+  ko: "다른 탭 닫기"
+  th: "ปิดแท็บอื่น"
+  vi: Đóng các thẻ khác
+  it: Chiudi le altre schede
+  pl: Zamknij inne karty
+  uk: "Закрити інші вкладки"
+  sk: Zavrieť ostatné karty
+  cs: Zavřít ostatní karty
+cmd.close_tabs_after:
+  en: Close tabs to the right / Close tabs below
+  zh-TW: 關閉右側分頁 / 關閉下方分頁
+  zh-CN: 关闭右侧标签页 / 关闭下方标签页
+  de: Registerkarten rechts schließen / Registerkarten darunter schließen
+  es: Cerrar pestañas a la derecha / Cerrar pestañas de abajo
+  pt-BR: Fechar guias à direita / Fechar guias abaixo
+  ja: 右側のタブを閉じる / 下のタブを閉じる
+  ru: "Закрыть вкладки справа / Закрыть вкладки ниже"
+  fr: "Fermer les onglets à droite / Fermer les onglets en dessous"
+  ko: "오른쪽 탭 닫기 / 아래쪽 탭 닫기"
+  th: "ปิดแท็บทางขวา / ปิดแท็บด้านล่าง"
+  vi: Đóng các thẻ bên phải / Đóng các thẻ bên dưới
+  it: Chiudi schede a destra / Chiudi le schede sottostanti
+  pl: Zamknij karty po prawej / Zamknij karty poniżej
+  uk: "Закрити вкладки праворуч / Закрити вкладки нижче"
+  sk: Zavrieť karty vpravo / Zavrieť karty nižšie
+  cs: Zavřít karty vpravo / Zavřít karty níže
+cmd.close_duplicate_tabs:
+  en: Close duplicate tabs
+  zh-TW: 關閉重複的分頁
+  zh-CN: 关闭重复的标签页
+  de: Doppelte Registerkarten schließen
+  es: Cerrar pestañas duplicadas
+  pt-BR: Fechar guias duplicadas
+  ja: 重複したタブを閉じる
+  ru: "Закрыть повторяющиеся вкладки"
+  fr: "Fermer les onglets en double"
+  ko: "중복된 탭 닫기"
+  th: "ปิดแท็บที่ซ้ำกัน"
+  vi: Đóng thẻ trùng lặp
+  it: Chiudi le schede duplicate
+  pl: Zamknij zduplikowane karty
+  uk: "Закрити дубльовані вкладки"
+  sk: Zavrieť duplicitné karty
+  cs: Zavřít duplicitní karty
+cmd.close_all_tabs:
+  en: Close all tabs
+  zh-TW: 關閉所有分頁
+  zh-CN: 关闭所有标签页
+  de: Alle Registerkarten schließen
+  es: Cerrar todas las pestañas
+  pt-BR: Fechar todas as guias
+  ja: すべてのタブを閉じる
+  ru: "Закрыть все вкладки"
+  fr: "Fermer tous les onglets"
+  ko: "모든 탭 닫기"
+  th: "ปิดแท็บทั้งหมด"
+  vi: Đóng tất cả các thẻ
+  it: Chiudi tutte le schede
+  pl: Zamknij wszystkie karty
+  uk: "Закрити всі вкладки"
+  sk: Zavrieť všetky karty
+  cs: Zavřít všechny karty
+cmd.move_tab_backward:
+  en: Move tab one place back
+  zh-TW: 將分頁往前移一格
+  zh-CN: 将标签页前移一位
+  de: Registerkarte eine Position nach vorne verschieben
+  es: Mover pestaña una posición hacia atrás
+  pt-BR: Mover guia uma posição para trás
+  ja: タブを一つ前に移動
+  ru: "Переместить вкладку на позицию назад"
+  fr: "Déplacer l’onglet d’une place vers le début"
+  ko: "탭을 한 칸 앞으로 이동"
+  th: "ย้ายแท็บไปตำแหน่งก่อนหน้า"
+  vi: Di chuyển thẻ về trước một vị trí
+  it: Sposta la scheda di un posto verso l’inizio
+  pl: Przesuń kartę o jedno miejsce wstecz
+  uk: "Перемістити вкладку на одну позицію назад"
+  sk: Presunúť kartu o pozíciu späť
+  cs: Přesunout kartu o pozici zpět
+cmd.move_tab_forward:
+  en: Move tab one place forward
+  zh-TW: 將分頁往後移一格
+  zh-CN: 将标签页后移一位
+  de: Registerkarte eine Position nach hinten verschieben
+  es: Mover pestaña una posición hacia delante
+  pt-BR: Mover guia uma posição para frente
+  ja: タブを一つ後ろに移動
+  ru: "Переместить вкладку на позицию вперёд"
+  fr: "Déplacer l’onglet d’une place vers la fin"
+  ko: "탭을 한 칸 뒤로 이동"
+  th: "ย้ายแท็บไปตำแหน่งถัดไป"
+  vi: Di chuyển thẻ về sau một vị trí
+  it: Sposta la scheda di un posto verso la fine
+  pl: Przesuń kartę o jedno miejsce do przodu
+  uk: "Перемістити вкладку на одну позицію вперед"
+  sk: Presunúť kartu o pozíciu dopredu
+  cs: Přesunout kartu o pozici dopředu
+cmd.move_tab_to_other_side:
+  en: Move tab to the other side
+  zh-TW: 將分頁移到另一側
+  zh-CN: 将标签页移到另一侧
+  de: Registerkarte auf die andere Seite verschieben
+  es: Mover pestaña al otro lado
+  pt-BR: Mover guia para o outro lado
+  ja: タブを反対側に移動
+  ru: "Переместить вкладку на другую сторону"
+  fr: "Déplacer l’onglet de l’autre côté"
+  ko: "탭을 반대쪽으로 이동"
+  th: "ย้ายแท็บไปอีกด้าน"
+  vi: Di chuyển thẻ sang phía bên kia
+  it: Sposta la scheda sull’altro lato
+  pl: Przenieś kartę na drugą stronę
+  uk: "Перемістити вкладку на інший бік"
+  sk: Presunúť kartu na druhú stranu
+  cs: Přesunout kartu na druhou stranu
+cmd.copy_tab_to_other_side:
+  en: Open tab’s folder on the other side too
+  zh-TW: 在另一側也開啟分頁的資料夾
+  zh-CN: 在另一侧也打开当前标签页的文件夹
+  de: Ordner der Registerkarte auch auf der anderen Seite öffnen
+  es: Abrir la carpeta de la pestaña también al otro lado
+  pt-BR: Abrir a pasta da guia também do outro lado
+  ja: タブのフォルダーを反対側にも開く
+  ru: "Открыть папку вкладки и на другой стороне"
+  fr: "Ouvrir aussi le dossier de l’onglet de l’autre côté"
+  ko: "탭의 폴더를 반대쪽에도 열기"
+  th: "เปิดโฟลเดอร์ของแท็บในอีกด้านด้วย"
+  vi: Mở thư mục của thẻ ở cả phía bên kia
+  it: Apri la cartella della scheda anche sull’altro lato
+  pl: Otwórz folder karty także po drugiej stronie
+  uk: "Відкрити папку вкладки також з іншого боку"
+  sk: Otvoriť priečinok karty aj na druhej strane
+  cs: Otevřít složku karty i na druhé straně
+cmd.unsplit:
+  en: Back to one pane
+  zh-TW: 取消分割
+  zh-CN: 取消拆分
+  de: Zurück zu einem Bereich
+  es: Volver a un panel
+  pt-BR: Voltar a um painel
+  ja: 1 つのペインに戻す
+  ru: "Вернуться к одной панели"
+  fr: "Revenir à un seul volet"
+  ko: "창 1개로 되돌리기"
+  th: "กลับไปใช้บานหน้าต่างเดียว"
+  vi: Quay lại một ngăn
+  it: Torna a un solo riquadro
+  pl: Wróć do jednego okienka
+  uk: "Повернутися до однієї панелі"
+  sk: Späť na jeden panel
+  cs: Zpět na jeden panel
+cmd.toggle_tab_layout:
+  en: Switch between horizontal and vertical tabs
+  zh-TW: 切換水平與垂直分頁
+  zh-CN: 切换横向或纵向标签页布局
+  de: Zwischen horizontalen und vertikalen Registerkarten wechseln
+  es: Alternar pestañas horizontales y verticales
+  pt-BR: Alternar entre guias horizontais e verticais
+  ja: タブの横並びと縦並びを切り替える
+  ru: "Переключить горизонтальные и вертикальные вкладки"
+  fr: "Basculer entre les onglets horizontaux et verticaux"
+  ko: "가로 탭과 세로 탭 전환"
+  th: "สลับแท็บแนวนอนและแนวตั้ง"
+  vi: Chuyển giữa thẻ ngang và dọc
+  it: Alterna schede orizzontali e verticali
+  pl: Przełącz między kartami poziomymi i pionowymi
+  uk: "Перемкнути горизонтальні та вертикальні вкладки"
+  sk: Prepnúť medzi vodorovnými a zvislými kartami
+  cs: Přepnout mezi vodorovnými a svislými kartami
+cmd.open_tab_menu:
+  en: Open current tab’s context menu
+  zh-TW: 開啟目前分頁的快顯功能表
+  zh-CN: 打开当前标签页的右键菜单
+  de: Kontextmenü der aktuellen Registerkarte öffnen
+  es: Abrir el menú contextual de la pestaña actual
+  pt-BR: Abrir menu de contexto da guia atual
+  ja: 現在のタブのコンテキスト メニューを開く
+  ru: "Открыть контекстное меню текущей вкладки"
+  fr: "Ouvrir le menu contextuel de l’onglet actif"
+  ko: "현재 탭의 상황에 맞는 메뉴 열기"
+  th: "เปิดเมนูบริบทของแท็บปัจจุบัน"
+  vi: Mở menu ngữ cảnh của thẻ hiện tại
+  it: Apri il menu contestuale della scheda corrente
+  pl: Otwórz menu kontekstowe bieżącej karty
+  uk: "Відкрити контекстне меню поточної вкладки"
+  sk: Otvoriť kontextovú ponuku aktuálnej karty
+  cs: Otevřít místní nabídku aktuální karty
+cmd.show_all_tabs:
+  en: All tabs
+  zh-TW: 所有分頁
+  zh-CN: 显示所有标签页列表
+  de: Alle Registerkarten
+  es: Todas las pestañas
+  pt-BR: Todas as guias
+  ja: すべてのタブ
+  ru: "Все вкладки"
+  fr: "Tous les onglets"
+  ko: "모든 탭"
+  th: "แท็บทั้งหมด"
+  vi: Tất cả thẻ
+  it: Tutte le schede
+  pl: Wszystkie karty
+  uk: "Усі вкладки"
+  sk: Všetky karty
+  cs: Všechny karty
+cmd.save_workspace:
+  en: Save tabs as workspace…
+  zh-TW: 將分頁儲存為工作區…
+  zh-CN: 将标签页保存为工作区…
+  de: Registerkarten als Arbeitsbereich speichern…
+  es: Guardar pestañas como espacio de trabajo…
+  pt-BR: Salvar guias como espaço de trabalho…
+  ja: タブをワークスペースとして保存…
+  ru: "Сохранить вкладки как рабочую область…"
+  fr: "Enregistrer les onglets comme espace de travail…"
+  ko: "탭을 작업 영역으로 저장…"
+  th: "บันทึกแท็บเป็นพื้นที่ทำงาน…"
+  vi: Lưu thẻ thành không gian làm việc…
+  it: Salva schede come area di lavoro…
+  pl: Zapisz karty jako obszar roboczy…
+  uk: "Зберегти вкладки як робочу область…"
+  sk: Uložiť karty ako pracovný priestor…
+  cs: Uložit karty jako pracovní prostor…
+cmd.open_recycle_bin:
+  en: Recycle Bin · Open in new tab
+  zh-TW: 資源回收筒 · 在新分頁開啟
+  zh-CN: 在新标签页中打开回收站
+  de: Papierkorb · In neuer Registerkarte öffnen
+  es: Papelera de reciclaje · Abrir en pestaña nueva
+  pt-BR: Lixeira · Abrir em nova guia
+  ja: ごみ箱 · 新しいタブで開く
+  ru: "Корзина · Открыть в новой вкладке"
+  fr: "Corbeille · Ouvrir dans un nouvel onglet"
+  ko: "휴지통 · 새 탭에서 열기"
+  th: "ถังรีไซเคิล · เปิดในแท็บใหม่"
+  vi: Thùng rác · Mở trong thẻ mới
+  it: Cestino · Apri in una nuova scheda
+  pl: Kosz · Otwórz w nowej karcie
+  uk: "Кошик · Відкрити в новій вкладці"
+  sk: Kôš · Otvoriť na novej karte
+  cs: Koš · Otevřít na nové kartě
+cmd.open_shelf_tab:
+  en: Shelf · Open in a tab
+  zh-TW: 暫存架 · 用分頁打開
+  zh-CN: 在标签页中打开暂存架
+  de: Ablage · In einer Registerkarte öffnen
+  es: Bandeja · Abrir en una pestaña
+  pt-BR: Prateleira · Abrir em uma guia
+  ja: シェルフ · タブで開く
+  ru: "Полка · Открыть во вкладке"
+  fr: "Étagère · Ouvrir dans un onglet"
+  ko: "임시 보관함 · 탭에서 열기"
+  th: "ชั้นวาง · เปิดในแท็บ"
+  vi: Ngăn tạm · Mở trong thẻ
+  it: Scaffale · Apri in una scheda
+  pl: Półka · Otwórz w karcie
+  uk: "Полиця · Відкрити у вкладці"
+  sk: Odkladacia polica · Otvoriť na karte
+  cs: Odkládací police · Otevřít na kartě
 cmd.toggle_split:
   en: Split into two panes, or back to one
   zh-TW: 分割成兩個窗格／取消分割
@@ -2933,6 +3437,24 @@ cmd.compare_folders:
   uk: Порівняти папки
   sk: Porovnať priečinky
   cs: Porovnat složky
+cmd.select_differences:
+  en: Select the differences in both panes
+  zh-TW: 在兩個窗格選取不同的項目
+  zh-CN: 选择两个窗格中有差异的项目
+  de: Unterschiede in beiden Bereichen auswählen
+  es: Seleccionar las diferencias en ambos paneles
+  pt-BR: Seleciona as diferenças nos dois painéis
+  ja: 両方のペインで異なる項目を選択
+  ru: "Выделить различия в обеих панелях"
+  fr: "Sélectionner les différences dans les deux volets"
+  ko: "두 창에서 다른 항목 선택"
+  th: "เลือกรายการที่แตกต่างในทั้งสองบานหน้าต่าง"
+  vi: Chọn các mục khác nhau trong cả hai ngăn
+  it: Seleziona le differenze in entrambi i riquadri
+  pl: Zaznacz różnice w obu okienkach
+  uk: "Виділити відмінності в обох панелях"
+  sk: Vybrať rozdiely v oboch paneloch
+  cs: Vybrat rozdíly v obou panelech
 cmd.toggle_sidebar:
   en: Collapse or expand the sidebar
   zh-TW: 收合或展開側邊欄
@@ -3311,6 +3833,24 @@ cmd.focus_path_bar:
   uk: Редагувати шлях
   sk: Upraviť cestu
   cs: Upravit cestu
+cmd.recent_locations:
+  en: Recent locations
+  zh-TW: 最近的位置
+  zh-CN: 地址栏最近的位置
+  de: Zuletzt besuchte Orte
+  es: Ubicaciones recientes
+  pt-BR: Locais recentes
+  ja: 最近の場所
+  ru: "Недавние расположения"
+  fr: "Emplacements récents"
+  ko: "최근 위치"
+  th: "ตำแหน่งล่าสุด"
+  vi: Vị trí gần đây
+  it: Percorsi recenti
+  pl: Ostatnie lokalizacje
+  uk: "Недавні розташування"
+  sk: Nedávne umiestnenia
+  cs: Nedávná umístění
 cmd.focus_filter:
   en: Filter this folder
   zh-TW: 篩選此資料夾
@@ -3329,6 +3869,24 @@ cmd.focus_filter:
   uk: Фільтрувати цю папку
   sk: Filtrovať tento priečinok
   cs: Filtrovat tuto složku
+cmd.search_in_folder:
+  en: "Search in this folder"
+  zh-TW: "在此資料夾中搜尋"
+  zh-CN: "在选中的文件夹中搜索"
+  de: In diesem Ordner suchen
+  es: Buscar en esta carpeta
+  pt-BR: Pesquisar nesta pasta
+  ja: このフォルダー内を検索
+  ru: "Искать в этой папке"
+  fr: "Rechercher dans ce dossier"
+  ko: "이 폴더에서 검색"
+  th: "ค้นหาในโฟลเดอร์นี้"
+  vi: Tìm trong thư mục này
+  it: Cerca in questa cartella
+  pl: Szukaj w tym folderze
+  uk: Шукати в цій папці
+  sk: Hľadať v tomto priečinku
+  cs: Hledat v této složce
 cmd.focus_search:
   en: Search subfolders
   zh-TW: 搜尋子資料夾
@@ -3491,6 +4049,24 @@ cmd.expand_all_groups:
   uk: Розгорнути всі групи
   sk: Rozbaliť všetky skupiny
   cs: Rozbalit všechny skupiny
+cmd.toggle_preview_pane:
+  en: Show or hide preview pane
+  zh-TW: 顯示或隱藏預覽窗格
+  zh-CN: 显示或隐藏预览窗格
+  de: Vorschaubereich ein- oder ausblenden
+  es: Mostrar u ocultar el panel de vista previa
+  pt-BR: Mostrar ou ocultar o painel de visualização
+  ja: プレビュー ウィンドウの表示を切り替える
+  ru: "Показать или скрыть область просмотра"
+  fr: "Afficher ou masquer le volet de visualisation"
+  ko: "미리 보기 창 표시 또는 숨기기"
+  th: "แสดงหรือซ่อนบานหน้าต่างแสดงตัวอย่าง"
+  vi: Hiện hoặc ẩn ngăn xem trước
+  it: Mostra o nascondi il riquadro di anteprima
+  pl: Pokaż lub ukryj okienko podglądu
+  uk: "Показати або приховати область перегляду"
+  sk: Zobraziť alebo skryť panel ukážky
+  cs: Zobrazit nebo skrýt panel náhledu
 cmd.toggle_preview_details:
   en: Show or hide the preview's details
   zh-TW: 顯示或隱藏預覽的詳細資料
@@ -3509,6 +4085,42 @@ cmd.toggle_preview_details:
   uk: Показати або сховати подробиці попереднього перегляду
   sk: Zobraziť alebo skryť podrobnosti ukážky
   cs: Zobrazit nebo skrýt podrobnosti náhledu
+cmd.copy_address:
+  en: Copy address
+  zh-TW: 複製位址
+  zh-CN: 复制当前文件夹地址
+  de: Adresse kopieren
+  es: Copiar dirección
+  pt-BR: Copiar endereço
+  ja: アドレスをコピー
+  ru: "Копировать адрес"
+  fr: "Copier l'adresse"
+  ko: "주소 복사"
+  th: "คัดลอกที่อยู่"
+  vi: Sao chép địa chỉ
+  it: Copia indirizzo
+  pl: Kopiuj adres
+  uk: Копіювати адресу
+  sk: Kopírovať adresu
+  cs: Kopírovat adresu
+cmd.copy_relative_path:
+  en: "Copy relative path"
+  zh-TW: "複製相對路徑"
+  zh-CN: "复制相对路径"
+  de: Relativen Pfad kopieren
+  es: Copiar ruta relativa
+  pt-BR: Copiar caminho relativo
+  ja: 相対パスをコピー
+  ru: "Копировать относительный путь"
+  fr: "Copier le chemin relatif"
+  ko: "상대 경로 복사"
+  th: "คัดลอกพาธสัมพัทธ์"
+  vi: Sao chép đường dẫn tương đối
+  it: Copia percorso relativo
+  pl: Kopiuj ścieżkę względną
+  uk: Копіювати відносний шлях
+  sk: Kopírovať relatívnu cestu
+  cs: Kopírovat relativní cestu
 cmd.copy_as_path:
   en: Copy as path
   zh-TW: 複製為路徑
@@ -3689,6 +4301,24 @@ cmd.properties:
   uk: Властивості
   sk: Vlastnosti
   cs: Vlastnosti
+cmd.new_text_file:
+  en: New text document
+  zh-TW: 新增文字文件
+  zh-CN: 新建文本文档
+  de: Neues Textdokument
+  es: Documento de texto nuevo
+  pt-BR: Novo documento de texto
+  ja: 新しいテキスト ドキュメント
+  ru: "Текстовый документ"
+  fr: "Nouveau document texte"
+  ko: "새 텍스트 문서"
+  th: "เอกสารข้อความใหม่"
+  vi: Tài liệu văn bản mới
+  it: Nuovo documento di testo
+  pl: Nowy dokument tekstowy
+  uk: Новий текстовий документ
+  sk: Nový textový dokument
+  cs: Nový textový dokument
 cmd.new_folder:
   en: New folder
   zh-TW: 新增資料夾
@@ -3905,6 +4535,114 @@ cmd.toggle_tree:
   uk: Розгортати папки в списку
   sk: Rozbaľovať priečinky v zozname
   cs: Rozbalovat složky v seznamu
+cmd.open_context_menu:
+  en: Open file list context menu
+  zh-TW: 開啟檔案清單快顯功能表
+  zh-CN: 打开文件列表右键菜单
+  de: Kontextmenü der Dateiliste öffnen
+  es: Abrir menú contextual de la lista de archivos
+  pt-BR: Abrir menu de contexto da lista de arquivos
+  ja: ファイル一覧のコンテキスト メニューを開く
+  ru: "Открыть контекстное меню списка файлов"
+  fr: "Ouvrir le menu contextuel de la liste de fichiers"
+  ko: "파일 목록의 상황에 맞는 메뉴 열기"
+  th: "เปิดเมนูบริบทของรายการไฟล์"
+  vi: Mở menu ngữ cảnh của danh sách tệp
+  it: Apri il menu contestuale dell’elenco file
+  pl: Otwórz menu kontekstowe listy plików
+  uk: "Відкрити контекстне меню списку файлів"
+  sk: Otvoriť kontextovú ponuku zoznamu súborov
+  cs: Otevřít místní nabídku seznamu souborů
+cmd.open_extended_context_menu:
+  en: Open extended file list context menu
+  zh-TW: 開啟檔案清單延伸快顯功能表
+  zh-CN: 打开文件列表扩展右键菜单
+  de: Erweitertes Kontextmenü der Dateiliste öffnen
+  es: Abrir menú contextual ampliado de la lista de archivos
+  pt-BR: Abrir menu de contexto estendido da lista de arquivos
+  ja: ファイル一覧の拡張コンテキスト メニューを開く
+  ru: "Открыть расширенное контекстное меню списка файлов"
+  fr: "Ouvrir le menu contextuel étendu de la liste de fichiers"
+  ko: "파일 목록의 확장 상황에 맞는 메뉴 열기"
+  th: "เปิดเมนูบริบทแบบขยายของรายการไฟล์"
+  vi: Mở menu ngữ cảnh mở rộng của danh sách tệp
+  it: Apri il menu contestuale esteso dell’elenco file
+  pl: Otwórz rozszerzone menu kontekstowe listy plików
+  uk: "Відкрити розширене контекстне меню списку файлів"
+  sk: Otvoriť rozšírenú kontextovú ponuku zoznamu súborov
+  cs: Otevřít rozšířenou místní nabídku seznamu souborů
+cmd.look_zoom_in:
+  en: Quick Look · Zoom in
+  zh-TW: 快速預覽 · 放大
+  zh-CN: 快速预览 · 放大
+  de: Schnellansicht · Vergrößern
+  es: Vista rápida · Acercar
+  pt-BR: Visualização rápida · Ampliar
+  ja: クイックルック · 拡大
+  ru: "Быстрый просмотр · Увеличить"
+  fr: "Aperçu rapide · Zoom avant"
+  ko: "빠른 미리 보기 · 확대"
+  th: "Quick Look · ขยาย"
+  vi: Xem nhanh · Phóng to
+  it: Anteprima rapida · Ingrandisci
+  pl: Szybki podgląd · Powiększ
+  uk: "Швидкий перегляд · Збільшити"
+  sk: Rýchla ukážka · Priblížiť
+  cs: Rychlý náhled · Přiblížit
+cmd.look_zoom_out:
+  en: Quick Look · Zoom out
+  zh-TW: 快速預覽 · 縮小
+  zh-CN: 快速预览 · 缩小
+  de: Schnellansicht · Verkleinern
+  es: Vista rápida · Alejar
+  pt-BR: Visualização rápida · Reduzir
+  ja: クイックルック · 縮小
+  ru: "Быстрый просмотр · Уменьшить"
+  fr: "Aperçu rapide · Zoom arrière"
+  ko: "빠른 미리 보기 · 축소"
+  th: "Quick Look · ย่อ"
+  vi: Xem nhanh · Thu nhỏ
+  it: Anteprima rapida · Riduci
+  pl: Szybki podgląd · Pomniejsz
+  uk: "Швидкий перегляд · Зменшити"
+  sk: Rýchla ukážka · Oddialiť
+  cs: Rychlý náhled · Oddálit
+cmd.look_zoom_reset:
+  en: Quick Look · Reset zoom
+  zh-TW: 快速預覽 · 重設縮放
+  zh-CN: 快速预览 · 重置缩放
+  de: Schnellansicht · Zoom zurücksetzen
+  es: Vista rápida · Restablecer zoom
+  pt-BR: Visualização rápida · Redefinir zoom
+  ja: クイックルック · ズームをリセット
+  ru: "Быстрый просмотр · Сбросить масштаб"
+  fr: "Aperçu rapide · Réinitialiser le zoom"
+  ko: "빠른 미리 보기 · 확대/축소 초기화"
+  th: "Quick Look · รีเซ็ตการซูม"
+  vi: Xem nhanh · Đặt lại thu phóng
+  it: Anteprima rapida · Reimposta zoom
+  pl: Szybki podgląd · Resetuj powiększenie
+  uk: "Швидкий перегляд · Скинути масштаб"
+  sk: Rýchla ukážka · Obnoviť priblíženie
+  cs: Rychlý náhled · Obnovit přiblížení
+cmd.look_open_with:
+  en: Quick Look · Open with…
+  zh-TW: 快速預覽 · 開啟檔案的方式…
+  zh-CN: 快速预览 · 打开方式…
+  de: Schnellansicht · Öffnen mit…
+  es: Vista rápida · Abrir con…
+  pt-BR: Visualização rápida · Abrir com…
+  ja: クイックルック · プログラムから開く…
+  ru: "Быстрый просмотр · Открыть с помощью…"
+  fr: "Aperçu rapide · Ouvrir avec…"
+  ko: "빠른 미리 보기 · 연결 프로그램…"
+  th: "Quick Look · เปิดด้วย…"
+  vi: Xem nhanh · Mở bằng…
+  it: Anteprima rapida · Apri con…
+  pl: Szybki podgląd · Otwórz za pomocą…
+  uk: "Швидкий перегляд · Відкрити за допомогою…"
+  sk: Rýchla ukážka · Otvoriť v programe…
+  cs: Rychlý náhled · Otevřít v programu…
 cmd.quick_look:
   en: Quick Look
   zh-TW: 快速預覽
@@ -3923,6 +4661,132 @@ cmd.quick_look:
   uk: Швидкий перегляд
   sk: Rýchla ukážka
   cs: Rychlý náhled
+cmd.cursor_up:
+  en: Move cursor without changing selection ↑
+  zh-TW: 移動游標並保留選取範圍 ↑
+  zh-CN: 向上移动光标并保留选择
+  de: Cursor ohne Änderung der Auswahl bewegen ↑
+  es: Mover el cursor sin cambiar la selección ↑
+  pt-BR: Mover o cursor sem alterar a seleção ↑
+  ja: 選択を変えずにカーソルを移動 ↑
+  ru: "Переместить курсор без изменения выделения ↑"
+  fr: "Déplacer le curseur sans changer la sélection ↑"
+  ko: "선택을 유지하고 커서 이동 ↑"
+  th: "เลื่อนเคอร์เซอร์โดยไม่เปลี่ยนการเลือก ↑"
+  vi: Di chuyển con trỏ và giữ nguyên lựa chọn ↑
+  it: Sposta il cursore senza cambiare la selezione ↑
+  pl: Przesuń kursor bez zmiany zaznaczenia ↑
+  uk: "Перемістити курсор без зміни виділення ↑"
+  sk: Presunúť kurzor bez zmeny výberu ↑
+  cs: Přesunout kurzor bez změny výběru ↑
+cmd.cursor_down:
+  en: Move cursor without changing selection ↓
+  zh-TW: 移動游標並保留選取範圍 ↓
+  zh-CN: 向下移动光标并保留选择
+  de: Cursor ohne Änderung der Auswahl bewegen ↓
+  es: Mover el cursor sin cambiar la selección ↓
+  pt-BR: Mover o cursor sem alterar a seleção ↓
+  ja: 選択を変えずにカーソルを移動 ↓
+  ru: "Переместить курсор без изменения выделения ↓"
+  fr: "Déplacer le curseur sans changer la sélection ↓"
+  ko: "선택을 유지하고 커서 이동 ↓"
+  th: "เลื่อนเคอร์เซอร์โดยไม่เปลี่ยนการเลือก ↓"
+  vi: Di chuyển con trỏ và giữ nguyên lựa chọn ↓
+  it: Sposta il cursore senza cambiare la selezione ↓
+  pl: Przesuń kursor bez zmiany zaznaczenia ↓
+  uk: "Перемістити курсор без зміни виділення ↓"
+  sk: Presunúť kurzor bez zmeny výberu ↓
+  cs: Přesunout kurzor bez změny výběru ↓
+cmd.cursor_left:
+  en: Move cursor without changing selection ←
+  zh-TW: 移動游標並保留選取範圍 ←
+  zh-CN: 向左移动光标并保留选择
+  de: Cursor ohne Änderung der Auswahl bewegen ←
+  es: Mover el cursor sin cambiar la selección ←
+  pt-BR: Mover o cursor sem alterar a seleção ←
+  ja: 選択を変えずにカーソルを移動 ←
+  ru: "Переместить курсор без изменения выделения ←"
+  fr: "Déplacer le curseur sans changer la sélection ←"
+  ko: "선택을 유지하고 커서 이동 ←"
+  th: "เลื่อนเคอร์เซอร์โดยไม่เปลี่ยนการเลือก ←"
+  vi: Di chuyển con trỏ và giữ nguyên lựa chọn ←
+  it: Sposta il cursore senza cambiare la selezione ←
+  pl: Przesuń kursor bez zmiany zaznaczenia ←
+  uk: "Перемістити курсор без зміни виділення ←"
+  sk: Presunúť kurzor bez zmeny výberu ←
+  cs: Přesunout kurzor bez změny výběru ←
+cmd.cursor_right:
+  en: Move cursor without changing selection →
+  zh-TW: 移動游標並保留選取範圍 →
+  zh-CN: 向右移动光标并保留选择
+  de: Cursor ohne Änderung der Auswahl bewegen →
+  es: Mover el cursor sin cambiar la selección →
+  pt-BR: Mover o cursor sem alterar a seleção →
+  ja: 選択を変えずにカーソルを移動 →
+  ru: "Переместить курсор без изменения выделения →"
+  fr: "Déplacer le curseur sans changer la sélection →"
+  ko: "선택을 유지하고 커서 이동 →"
+  th: "เลื่อนเคอร์เซอร์โดยไม่เปลี่ยนการเลือก →"
+  vi: Di chuyển con trỏ và giữ nguyên lựa chọn →
+  it: Sposta il cursore senza cambiare la selezione →
+  pl: Przesuń kursor bez zmiany zaznaczenia →
+  uk: "Перемістити курсор без зміни виділення →"
+  sk: Presunúť kurzor bez zmeny výberu →
+  cs: Přesunout kurzor bez změny výběru →
+cmd.cursor_first:
+  en: Move cursor without changing selection · First item
+  zh-TW: 移動游標並保留選取範圍 · 第一項
+  zh-CN: 移动光标并保留选择 · 第一项
+  de: Cursor ohne Änderung der Auswahl bewegen · Erstes Element
+  es: Mover el cursor sin cambiar la selección · Primer elemento
+  pt-BR: Mover o cursor sem alterar a seleção · Primeiro item
+  ja: 選択を変えずにカーソルを移動 · 最初の項目
+  ru: "Переместить курсор без изменения выделения · Первый элемент"
+  fr: "Déplacer le curseur sans changer la sélection · Premier élément"
+  ko: "선택을 유지하고 커서 이동 · 첫 항목"
+  th: "เลื่อนเคอร์เซอร์โดยไม่เปลี่ยนการเลือก · รายการแรก"
+  vi: Di chuyển con trỏ và giữ nguyên lựa chọn · Mục đầu tiên
+  it: Sposta il cursore senza cambiare la selezione · Primo elemento
+  pl: Przesuń kursor bez zmiany zaznaczenia · Pierwszy element
+  uk: "Перемістити курсор без зміни виділення · Перший елемент"
+  sk: Presunúť kurzor bez zmeny výberu · Prvá položka
+  cs: Přesunout kurzor bez změny výběru · První položka
+cmd.cursor_last:
+  en: Move cursor without changing selection · Last item
+  zh-TW: 移動游標並保留選取範圍 · 最後一項
+  zh-CN: 移动光标并保留选择 · 最后一项
+  de: Cursor ohne Änderung der Auswahl bewegen · Letztes Element
+  es: Mover el cursor sin cambiar la selección · Último elemento
+  pt-BR: Mover o cursor sem alterar a seleção · Último item
+  ja: 選択を変えずにカーソルを移動 · 最後の項目
+  ru: "Переместить курсор без изменения выделения · Последний элемент"
+  fr: "Déplacer le curseur sans changer la sélection · Dernier élément"
+  ko: "선택을 유지하고 커서 이동 · 마지막 항목"
+  th: "เลื่อนเคอร์เซอร์โดยไม่เปลี่ยนการเลือก · รายการสุดท้าย"
+  vi: Di chuyển con trỏ và giữ nguyên lựa chọn · Mục cuối
+  it: Sposta il cursore senza cambiare la selezione · Ultimo elemento
+  pl: Przesuń kursor bez zmiany zaznaczenia · Ostatni element
+  uk: "Перемістити курсор без зміни виділення · Останній елемент"
+  sk: Presunúť kurzor bez zmeny výberu · Posledná položka
+  cs: Přesunout kurzor bez změny výběru · Poslední položka
+cmd.toggle_cursor:
+  en: Toggle selection of item under cursor
+  zh-TW: 切換游標所在項目的選取狀態
+  zh-CN: 切换光标所在项的选中状态
+  de: Auswahl des Elements am Cursor umschalten
+  es: Alternar selección del elemento bajo el cursor
+  pt-BR: Alternar seleção do item sob o cursor
+  ja: カーソル位置の項目の選択を切り替える
+  ru: "Переключить выделение элемента под курсором"
+  fr: "Inverser la sélection de l’élément sous le curseur"
+  ko: "커서 위치의 항목 선택 전환"
+  th: "สลับการเลือกรายการใต้เคอร์เซอร์"
+  vi: Bật hoặc tắt chọn mục tại con trỏ
+  it: Inverti la selezione dell’elemento sotto il cursore
+  pl: Przełącz zaznaczenie elementu pod kursorem
+  uk: "Перемкнути виділення елемента під курсором"
+  sk: Prepnúť výber položky pod kurzorom
+  cs: Přepnout výběr položky pod kurzorem
 cmd.select_all:
   en: Select all
   zh-TW: 全選

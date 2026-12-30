@@ -1667,6 +1667,35 @@ fn open_in_terminal_is_in_the_shortcuts_list(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_numbered_tab_shortcut_can_be_recorded_and_swapped(cx: &mut TestAppContext) {
+    let (_ws, cx) = start(cx);
+    open_shortcuts(cx, &t!("cmd.switch_to_tab_1"));
+    click(cx, "shortcut-key-switch_to_tab_1");
+    cx.simulate_keystrokes("ctrl-9");
+    cx.run_until_parked();
+    assert_eq!(recording(cx), Some(("switch_to_tab_1", true)));
+    click(cx, "shortcut-swap-switch_to_tab_1");
+    let changed = shortcuts(cx);
+    assert_eq!(changed["switch_to_tab_1"], ["ctrl-9"]);
+    assert_eq!(changed["switch_to_last_tab"], ["ctrl-1"]);
+}
+
+#[test]
+fn saved_keys_take_priority_over_new_defaults() {
+    let mut settings: crate::settings::Settings = serde_json::from_str(
+        r#"{"shortcuts":{"duplicate_tab":["ctrl-1","ctrl-space"]}}"#,
+    )
+    .unwrap();
+    let keys = &mut settings.shortcuts;
+    assert!(keys["switch_to_tab_1"].is_empty());
+    assert_eq!(keys["toggle_cursor"], ["ctrl-alt-space"]);
+    assert_eq!(keys["duplicate_tab"], ["ctrl-1", "ctrl-space"]);
+    crate::commands::reset(keys, "switch_to_tab_1");
+    assert!(!keys.contains_key("switch_to_tab_1"));
+    assert_eq!(keys["duplicate_tab"], ["ctrl-space"]);
+}
+
+#[gpui::test]
 fn duplicate_tab_is_in_the_shortcuts_list(cx: &mut TestAppContext) {
     let (_ws, cx) = start(cx);
     open_shortcuts(cx, "duplicate");

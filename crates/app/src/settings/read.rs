@@ -195,6 +195,7 @@ macro_rules! settings {
                 !HANDLED_KEYS.contains(&key.as_str()) && !OLD_KEYS.contains(&key.as_str())
             });
             *other = keys;
+            crate::commands::keep_assigned_keys(&mut settings.shortcuts, &settings.commands);
             (settings, unread)
         }
     };

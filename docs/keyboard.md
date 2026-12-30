@@ -45,7 +45,7 @@ Moving and selecting:
 | Page Up, Page Down | Move a page up or down |
 | Home, End | First or last item |
 | Shift+Up, Down, Page Up, Page Down, Home, End | Extend the selection |
-| Ctrl+Up, Ctrl+Down, Ctrl+Home, Ctrl+End | Move the cursor only, without changing what is selected. Then Ctrl+Space adds or removes the item under it, so items that aren't next to each other can be picked from the keyboard. In icon views Ctrl+Left and Ctrl+Right move sideways too. A screen reader announces the item under the cursor and whether it is selected |
+| Ctrl+Up, Ctrl+Down, Ctrl+Left, Ctrl+Right, Ctrl+Home, Ctrl+End | Move the cursor only, without changing what is selected. Then Ctrl+Space adds or removes the item under it, so items that aren't next to each other can be picked from the keyboard. In icon views Ctrl+Left and Ctrl+Right move sideways too. A screen reader announces the item under the cursor and whether it is selected |
 | Ctrl+A | Select all. In Quick Look on text or a document: all of its text, which Ctrl+C then copies |
 | Ctrl+numpad plus | Size every column of the Details view to fit its content, in the Recycle Bin too |
 | Ctrl+Space or Ctrl+Alt+Space | Add or remove the item under the cursor from the selection. Use Ctrl+Alt+Space where Ctrl+Space turns a Chinese input method on and off |
@@ -69,8 +69,8 @@ Opening and navigating:
 | Page Up, Page Down | In Quick Look on a PDF or slides: turn pages |
 | F | In Quick Look on a video: full screen and back (so does a double-click on the picture); Esc leaves full screen first, a second Esc closes Quick Look |
 | Ctrl+Shift+Enter | In Quick Look on a file: choose the app to open it with (the Open with button) |
-| Shift+F10 or the Menu key | Open the context menu for the selection |
-| Shift+Menu key | The same; like Shift+F10 and Shift+right-click, it also lists the extra commands Windows shows only with Shift |
+| Shift+F10 or Menu | Open the context menu for the selection |
+| Shift+Menu | Open the extended context menu, including the extra commands Windows shows with Shift+right-click |
 
 Changing files:
 
@@ -87,6 +87,9 @@ Changing files:
 | Ctrl+Y or Ctrl+Shift+Z | Redo |
 | Ctrl+Shift+A | Add to shelf |
 | Ctrl+H | Show or hide hidden items |
+
+You can assign shortcuts for New text document, Copy address, Copy relative path and Search in
+this folder. Copy address uses the current folder. Search in this folder uses the selected folder.
 
 In confirmation dialogs (before deleting, on an extension change, and the Recycle Bin's), the
 keyboard starts on the confirm button:
@@ -122,7 +125,7 @@ keyboard starts on Continue:
 | Ctrl+Shift+1, Ctrl+Shift+2, Ctrl+Shift+3, Ctrl+Shift+4 | Icons: extra large, large, medium, small |
 | Ctrl+Shift+5 | List view |
 | Ctrl+Shift+9 | Photos: the photo wall |
-| Ctrl+= , Ctrl+- , Ctrl+0 | Zoom the list in, out, reset |
+| Ctrl+=, Ctrl+-, Ctrl+0 | In Quick Look, zoom in, zoom out, reset zoom |
 
 On the photo wall, Up and Down move within a column of pictures, Left and Right to the previous
 and next item in the folder's order, Page Up and Page Down a screen within the column, and
@@ -135,7 +138,7 @@ columns. The mouse wheel scrolls the columns sideways.
 In the columns view, Left goes up and Right into the selected folder, and any key that moves the
 selection brings the current column back into view. Shift+mouse wheel scrolls to the levels above.
 
-Columns view, "Expand folders in the list", "Collapse all groups" and "Expand all groups" have no
+Columns view, "Show or hide preview pane", "Expand folders in the list", "Collapse all groups" and "Expand all groups" have no
 key by default; use the command palette or assign a key in Settings.
 
 ## Sidebar
@@ -261,8 +264,23 @@ the keyboard on its first button: Retry, or Sign in.
 | Ctrl+Shift+T | Reopen the closed tab |
 | Ctrl+Tab or Ctrl+Page Down | Next tab |
 | Ctrl+Shift+Tab or Ctrl+Page Up | Previous tab |
-| Ctrl+1 … Ctrl+8 | Tab 1 to 8 |
-| Ctrl+9 | Last tab |
+| Alt+X | Switch to the most recently activated or opened other tab on the active strip (MRU). Press again to switch back |
+| Ctrl+1, Ctrl+2, Ctrl+3, Ctrl+4, Ctrl+5, Ctrl+6, Ctrl+7, Ctrl+8 | Switch to the corresponding tab on the active strip |
+| Ctrl+9 | Switch to the last tab on the active strip |
+
+Each tab number and the last tab have separate entries under Settings › Keyboard shortcuts.
+Alt+X also includes tabs opened in the background. Closed tabs drop out of the list.
+With only one tab on the strip, Alt+X leaves it in place.
+
+The command palette also offers these tab commands without default keys.
+
+- Pin or unpin the current tab, rename a pinned tab, or add or remove its folder from Favorites.
+- Close other tabs, tabs to the right (below in the sidebar), duplicate tabs or all tabs.
+  These commands keep pinned tabs. Closing others or those to the right stays on the current side.
+- Move the current tab one place, move it or open its folder on the other side, or return to one pane.
+- Switch the tab layout, open the current tab's menu, list all tabs or save the tabs as a workspace.
+- Open the Recycle Bin in a new tab or open the shelf in a tab.
+- While comparing folders, select the items that differ in both panes.
 
 "New tab here", "Workspaces", "Welcome page", "Quit Arke" and "Turn “Open folders in Arke” on or off" have
 no key by default; use the command palette.

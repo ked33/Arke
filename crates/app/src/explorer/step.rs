@@ -8,7 +8,7 @@ use super::{
     CursorFirst, CursorLast, CursorLeft, CursorNext, CursorPrev, CursorRight, ExtendFirst,
     ExtendLast, ExtendLeft, ExtendNext, ExtendPageDown, ExtendPageUp, ExtendPrev, ExtendRight,
     MoveLeft, MoveRight, SelectFirst, SelectLast, SelectNext, SelectPageDown, SelectPageUp,
-    SelectPrev, ToggleCursor,
+    SelectPrev,
 };
 
 /// Where a key takes the cursor.
@@ -74,8 +74,8 @@ impl Lines {
     }
 }
 
-/// Binds the keys of [`on_steps`], and Ctrl+Space, where a list with this key context has the
-/// keyboard.
+/// Fixed movement and selection keys of [`on_steps`]. Cursor-only steps and toggling the
+/// selection are configurable for both lists in `commands.rs`.
 pub(crate) fn bind_steps(context: &str, cx: &mut App) {
     let list = Some(context);
     cx.bind_keys([
@@ -97,16 +97,6 @@ pub(crate) fn bind_steps(context: &str, cx: &mut App) {
         KeyBinding::new("shift-pagedown", ExtendPageDown, list),
         KeyBinding::new("shift-home", ExtendFirst, list),
         KeyBinding::new("shift-end", ExtendLast, list),
-        // Ctrl+PageUp and Ctrl+PageDown stay the tab switch.
-        KeyBinding::new("ctrl-up", CursorPrev, list),
-        KeyBinding::new("ctrl-down", CursorNext, list),
-        KeyBinding::new("ctrl-left", CursorLeft, list),
-        KeyBinding::new("ctrl-right", CursorRight, list),
-        KeyBinding::new("ctrl-home", CursorFirst, list),
-        KeyBinding::new("ctrl-end", CursorLast, list),
-        KeyBinding::new("ctrl-space", ToggleCursor, list),
-        // Where Ctrl+Space turns the Chinese input method on and off (#944).
-        KeyBinding::new("ctrl-alt-space", ToggleCursor, list),
     ]);
 }
 

@@ -488,7 +488,7 @@ impl Explorer {
 
     /// "Copy relative path" in the Details tree: each item's path below the folder shown
     /// (`src\ui\view.rs`), one per line and unquoted, like VS Code. Servers get `/`.
-    fn copy_relative_paths(&self, targets: &[(PathBuf, bool)]) {
+    pub(in crate::explorer) fn copy_relative_paths(&self, targets: &[(PathBuf, bool)]) {
         let Some(here) = self.current_path() else {
             return;
         };
@@ -520,7 +520,7 @@ impl Explorer {
     }
 
     /// Path bar "Copy address": plain path without quotes; network locations as `\\server\share\…`.
-    fn copy_address(&self, targets: &[(PathBuf, bool)]) {
+    pub(in crate::explorer) fn copy_address(&self, targets: &[(PathBuf, bool)]) {
         let Some(path) = targets
             .first()
             .map(|(p, _)| p.clone())

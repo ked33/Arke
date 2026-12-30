@@ -95,6 +95,108 @@ fn the_space_between_two_sidebar_tabs_is_the_upper_ones(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
+fn numbered_tabs_follow_rebinding_clearing_and_reset(cx: &mut TestAppContext) {
+    let paths = [
+        r"C:\a", r"C:\b", r"C:\c", r"C:\d", r"C:\e",
+        r"C:\f", r"C:\g", r"C:\h", r"C:\i", r"C:\j",
+    ];
+    let (ws, cx) = setup_workspace(cx, folders(&paths), paths[0]);
+    open_tabs(&ws, cx, &paths[1..]);
+    let press = |cx: &mut VisualTestContext, key: &str, expected| {
+        cx.simulate_keystrokes(key);
+        cx.run_until_parked();
+        assert_eq!(active(&ws, cx), expected, "{key}");
+    };
+    press(cx, "ctrl-8", 7);
+    press(cx, "ctrl-9", 9);
+    change(cx, |s| {
+        crate::commands::assign(&mut s.shortcuts, "switch_to_tab_1", Some(0), "f8", false);
+        crate::commands::clear(&mut s.shortcuts, "switch_to_last_tab");
+    });
+    press(cx, "ctrl-1", 9);
+    press(cx, "f8", 0);
+    press(cx, "ctrl-9", 0);
+    press(cx, "ctrl-2", 1);
+    change(cx, |s| s.shortcuts.clear());
+    press(cx, "ctrl-1", 0);
+    press(cx, "ctrl-9", 9);
+    press(cx, "f8", 9);
+}
+
+#[gpui::test]
+fn recent_tab_toggles_after_background_opens_reorders_and_closes(cx: &mut TestAppContext) {
+    let paths = [r"C:\a", r"C:\b", r"C:\c", r"C:\d"];
+    let (ws, cx) = setup_workspace(cx, folders(&paths), paths[0]);
+    let press = |cx: &mut VisualTestContext, key: &str, expected| {
+        cx.simulate_keystrokes(key);
+        cx.run_until_parked();
+        assert_eq!(active(&ws, cx), expected, "{key}");
+    };
+    press(cx, "alt-x", 0);
+    open_tabs(&ws, cx, &paths[1..3]);
+    press(cx, "ctrl-1", 0);
+    press(cx, "alt-x", 2);
+    press(cx, "alt-x", 0);
+    ws.update_in(cx, |ws, window, cx| {
+        ws.open_tab(p(paths[3]), 3, false, window, cx);
+        ws.toggle_pin(3, cx);
+    });
+    assert_eq!(active(&ws, cx), 1);
+    press(cx, "alt-x", 0);
+    press(cx, "alt-x", 1);
+    ws.update_in(cx, |ws, window, cx| ws.close_tab(0, window, cx));
+    change(cx, |s| {
+        crate::commands::assign(&mut s.shortcuts, "switch_to_recent_tab", Some(0), "f8", false);
+    });
+    press(cx, "alt-x", 0);
+    press(cx, "f8", 2);
+    press(cx, "f8", 0);
+}
+
+#[gpui::test]
+fn tab_menu_shortcuts_keep_pins_and_act_on_the_current_tab(cx: &mut TestAppContext) {
+    let paths = [r"C:\a", r"C:\b", r"C:\c", r"C:\d"];
+    let (ws, cx) = setup_workspace(cx, folders(&paths), paths[0]);
+    open_tabs(&ws, cx, &paths[1..]);
+    change(cx, |s| {
+        for (id, key) in [
+            ("toggle_pin_tab", "f7"),
+            ("close_tabs_after", "f8"),
+            ("close_other_tabs", "f9"),
+            ("close_all_tabs", "f10"),
+            ("close_duplicate_tabs", "f11"),
+        ] {
+            crate::commands::assign(&mut s.shortcuts, id, None, key, false);
+        }
+    });
+    let press = |cx: &mut VisualTestContext, key: &str| {
+        cx.simulate_keystrokes(key);
+        cx.run_until_parked();
+    };
+    press(cx, "f7");
+    assert_eq!(ws.update(cx, |ws, cx| pinned_tabs(ws, cx)), [true, false, false, false]);
+    press(cx, "ctrl-3");
+    press(cx, "f8");
+    assert_eq!(
+        ws.update(cx, |ws, cx| tab_paths(ws, cx)),
+        [Some(p(paths[3])), Some(p(paths[0])), Some(p(paths[1]))]
+    );
+    press(cx, "ctrl-8");
+    assert_eq!(active(&ws, cx), 2, "missing tab leaves the strip alone");
+    press(cx, "f9");
+    open_tabs(&ws, cx, &[paths[1]]);
+    press(cx, "f11");
+    assert_eq!(
+        ws.update(cx, |ws, cx| tab_paths(ws, cx)),
+        [Some(p(paths[3])), Some(p(paths[1]))]
+    );
+    press(cx, "f10");
+    assert_eq!(ws.update(cx, |ws, cx| tab_paths(ws, cx)), [Some(p(paths[3]))]);
+    press(cx, "f7");
+    assert_eq!(ws.update(cx, |ws, cx| pinned_tabs(ws, cx)), [false]);
+}
+
+#[gpui::test]
 fn ctrl_tab_and_ctrl_shift_tab_cycle_in_tab_order_and_wrap(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     for dir in [r"C:\a", r"C:\b", r"C:\c"] {

@@ -1308,8 +1308,14 @@ fn action_button(
 }
 
 /// Toggle the side preview pane (setting shared by all tabs).
-fn preview_button(on: bool, cx: &mut Context<Explorer>) -> impl IntoElement + use<> {
+pub(super) fn toggle_preview_pane(cx: &mut App) {
     use crate::settings::SettingsStore;
+    SettingsStore::global(cx).update(cx, |s, cx| {
+        s.update(|st| st.preview_pane = !st.preview_pane, cx);
+    });
+}
+
+fn preview_button(on: bool, cx: &mut Context<Explorer>) -> impl IntoElement + use<> {
     // Names the key of Quick Look as it is now; with none, only the pane.
     let tip = match crate::commands::key_now("quick_look", cx) {
         Some(shortcut) => t!("ctx.preview", shortcut = shortcut).into_owned(),
@@ -1319,12 +1325,9 @@ fn preview_button(on: bool, cx: &mut Context<Explorer>) -> impl IntoElement + us
         .into_div()
         .toolbar_button(
             "toggle-preview",
-            cx.listener(move |_, _: &ClickEvent, _, cx| {
-                SettingsStore::global(cx)
-                    .update(cx, |s, cx| s.update(|st| st.preview_pane = !on, cx));
-            }),
+            cx.listener(|_, _: &ClickEvent, _, cx| toggle_preview_pane(cx)),
         )
-        .tooltip_below(tip)
+        .tooltip_below(crate::commands::with_key(tip, "toggle_preview_pane", cx))
 }
 
 /// Split / unsplit. Folders let go on it open side by side (`place`).

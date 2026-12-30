@@ -101,7 +101,11 @@ impl Explorer {
                             .text_color(theme::text())
                             .hover(|s| s.bg(theme::wash_strong()))
                             .child(t!("compare.select").into_owned())
-                            .tooltip_below(t!("compare.select_tip").into_owned())
+                            .tooltip_below(crate::commands::with_key(
+                                t!("compare.select_tip"),
+                                "select_differences",
+                                cx,
+                            ))
                             .toolbar_button(
                                 "compare-select",
                                 cx.listener(|_, _: &ClickEvent, _, cx| {
