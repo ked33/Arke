@@ -399,7 +399,7 @@ dependencies = [
  "arke-formats",
  "crc32fast",
  "flate2",
- "hashbrown 0.16.1",
+ "hashbrown 0.17.1",
  "ignore",
  "image",
  "jiff",
