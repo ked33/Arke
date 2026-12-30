@@ -330,32 +330,21 @@ pub(in crate::workspace) fn toggle_tab_layout(horizontal: bool, from: &str, cx: 
     set_tab_layout(layout, from, cx);
 }
 
-pub(in crate::workspace) fn tab_layout_button(horizontal: bool, cx: &App) -> Stateful<Div> {
-    let tip = if horizontal {
-        t!("sidebar.tabs_to_side")
-    } else {
-        t!("sidebar.tabs_to_top")
-    }
-    .to_string();
-    IconButton::new(
-        "toggle-tab-layout",
-        if horizontal {
-            Icon::TabsSide
-        } else {
-            Icon::TabsTop
-        },
-        tip.clone(),
-    )
-    .size(IconButtonSize::Compact)
-    .icon_color(theme::text_subtle())
-    .into_div()
-    // Apart from the Workspaces button beside it (two overlapping windows, which reads as a
-    // split view): a click a little off it moved the tabs instead of opening the workspaces.
-    .ml(theme::s_6())
-    .on_click(move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
-        toggle_tab_layout(horizontal, "the tab layout button", cx);
-    })
-    .tooltip_below(crate::commands::with_key(tip, "toggle_tab_layout", cx))
+pub(super) fn tabs_to_top_button(cx: &App) -> Stateful<Div> {
+    let tip = t!("sidebar.tabs_to_top").into_owned();
+    IconButton::new("toggle-tab-layout", Icon::TabsTop, tip.clone())
+        .size(IconButtonSize::Compact)
+        .icon_color(theme::text_subtle())
+        .into_div()
+        .ml(theme::s_6())
+        .on_click(|_: &ClickEvent, _: &mut Window, cx: &mut App| {
+            set_tab_layout(
+                crate::settings::TabLayout::Horizontal,
+                "the tab layout button",
+                cx,
+            );
+        })
+        .tooltip_below(crate::commands::with_key(tip, "toggle_tab_layout", cx))
 }
 
 impl Workspace {

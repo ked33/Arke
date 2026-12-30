@@ -1074,6 +1074,8 @@ pub(crate) struct Settings {
     pub(crate) wrap_tabs: bool,
     /// Give the close button's space to the title and omit the truncation marker.
     pub(crate) hide_tab_close_button: bool,
+    /// Omit "+" from top tab strips, leaving the sidebar button and new tab command available.
+    pub(crate) hide_new_tab_button: bool,
     /// Opening a folder in a new tab switches to a tab already showing it instead.
     pub(crate) one_tab_per_folder: bool,
     /// A double click on a tab closes it, but for a pinned one (#471).
@@ -1514,6 +1516,7 @@ impl Default for Settings {
             tab_max_width: 0,
             wrap_tabs: true,
             hide_tab_close_button: true,
+            hide_new_tab_button: true,
             one_tab_per_folder: true,
             double_click_closes_tab: false,
             new_tab: NewTabAction::default(),
@@ -2476,11 +2479,13 @@ mod tests {
         assert_eq!(old.tab_max_width, 0);
         assert!(old.wrap_tabs);
         assert!(old.hide_tab_close_button);
+        assert!(old.hide_new_tab_button);
         for width in [0, 80, 123, 160, 200, 4096] {
             let settings = Settings {
                 tab_max_width: width,
                 wrap_tabs: false,
                 hide_tab_close_button: false,
+                hide_new_tab_button: false,
                 ..Settings::default()
             };
             let bytes = serde_json::to_vec(&settings).unwrap();
@@ -2489,6 +2494,7 @@ mod tests {
             assert_eq!(back.tab_max_width, width);
             assert!(!back.wrap_tabs);
             assert!(!back.hide_tab_close_button);
+            assert!(!back.hide_new_tab_button);
         }
         for value in ["-1", "79", "4097", "123.5", "false"] {
             let json = format!(r#"{{"tab_max_width":{value},"wrap_tabs":false}}"#);
@@ -2496,6 +2502,7 @@ mod tests {
             assert_eq!(unread, ["tab_max_width"]);
             assert_eq!(back.tab_max_width, 0);
             assert!(!back.wrap_tabs && back.hide_tab_close_button);
+            assert!(back.hide_new_tab_button);
         }
     }
 

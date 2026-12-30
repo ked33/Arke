@@ -63,7 +63,7 @@ pub(super) use layout::{SectionRuns, TABS_GIVE_WAY, scrolling};
 pub(super) use menu::{MenuFor, SidebarMenu, file_menu};
 pub(super) use sections::{section_hidden, section_label, section_menu};
 pub(super) use submenu::{OpenPlaceMenu, SubMenu};
-pub(super) use tabs::{tab_layout_button, toggle_tab_layout};
+pub(super) use tabs::toggle_tab_layout;
 pub(super) use tiles::TILE_LIFT;
 pub(super) use tree::{in_network_section, in_this_pc, place_default_name};
 pub(super) use tree_run::Run;
@@ -1301,13 +1301,19 @@ impl Sidebar {
     /// icons was (its right edge starting at the column's) while it fades in; it is in place and
     /// takes clicks from the first frame.
     fn render_full_sidebar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let ops = self
+            .props
+            .view
+            .as_ref()
+            .filter(|_| Workspace::ops_in_sidebar(cx))
+            .and_then(|view| view.update(cx, |e, cx| e.render_op_center(true, window, cx)));
         let body = div()
             .flex_1()
             .min_h_0()
             .w_full()
             .flex()
             .flex_col()
-            .children(self.render_brand_row(cx))
+            .children(self.render_brand_row(ops, cx))
             // Above the places while it is the first section (R-10); among them otherwise.
             .children(
                 Self::home_sticky(cx)

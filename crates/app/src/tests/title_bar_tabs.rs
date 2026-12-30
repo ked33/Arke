@@ -7,8 +7,9 @@ use std::sync::Arc;
 
 use gpui::{Modifiers, MouseButton, Pixels, Point, px, size};
 
-use super::kit::{bounds, drawn, searching, settle};
+use super::kit::{bounds, change_and_settle, click_and_settle, drawn, searching, settle};
 use super::*;
+use crate::op_center::OpCenter;
 use crate::settings::{NavPlace, TabLayout, TabStripPlace};
 use crate::theme;
 use gpui::Focusable as _;
@@ -105,7 +106,7 @@ fn open_tabs(ws: &Entity<Workspace>, cx: &mut VisualTestContext, count: usize) {
 
 // ───────────────────────── The rows of each layout ─────────────────────────
 
-/// Mockup Ⓐ: the title row holds the tabs, "+" right after them, the drag area and the window
+/// Mockup Ⓐ: the title row holds the tabs, the drag area right after them and the window
 /// buttons; the pane row comes right under it, its path box ending in a magnifier; no search box
 /// in the title row and no row of its own for the strip. The workspaces are in the sidebar's
 /// bottom row.
@@ -121,23 +122,16 @@ fn tabs_in_the_title_bar_share_its_row(cx: &mut TestAppContext) {
     );
     assert!(!drawn(cx, "open-workspaces") && drawn(cx, "foot-save-workspace"));
     let tab = bounds(cx, "tab-0");
-    let plus = bounds(cx, "strip-new-tab");
-    assert!(
-        plus.left() >= tab.right() - px(0.5) && plus.left() - tab.right() < theme::s_16(),
-        "+ right after the last tab: {tab:?}, {plus:?}"
-    );
+    assert!(!drawn(cx, "strip-new-tab"));
     let drag = bounds(cx, "title-drag");
-    assert!(drag.left() >= plus.right() - px(0.5), "then the drag area");
+    assert!(near(drag.left(), tab.right(), 1.), "no slot left for +");
     assert!(drag.size.width >= theme::scaled_px(48.) - px(0.5));
     assert!(
         near(bounds(cx, "title-end").right(), px(1500.), 1.),
         "the window buttons end the row"
     );
     assert!(!drawn(cx, "filter-box"), "no search box in the title row");
-    assert!(
-        drawn(cx, "toggle-tab-layout"),
-        "the tabs go back to the sidebar from the row, as from the strip's own row"
-    );
+    assert!(!drawn(cx, "toggle-tab-layout"));
     assert!(!drawn(cx, "all-tabs"), "one tab fits");
     let row = bounds(cx, "pane-row");
     assert!(
@@ -178,10 +172,102 @@ fn the_default_layouts_keep_the_search_in_the_title_row(cx: &mut TestAppContext)
             "the window's own title row isn't drawn"
         );
         assert_eq!(drawn(cx, "tab-strip"), strip_row);
+        assert_eq!(drawn(cx, "toggle-tab-layout"), !strip_row);
+        assert_eq!(drawn(cx, "new-tab"), !strip_row);
+        assert!(!drawn(cx, "strip-new-tab"));
         if strip_row {
             assert!(bounds(cx, "tab-strip").top() >= title.bottom() - px(0.5));
         }
     }
+}
+
+/// A job takes one slot beside Collapse, even at the sidebar's minimum width. It leaves the
+/// title row and the administrator shield in place. Clearing the list frees the slot.
+#[gpui::test]
+fn file_operations_share_the_sidebar_row_with_collapse(cx: &mut TestAppContext) {
+    let (_ws, _view, cx) = open_in_title(cx, 1200., NavPlace::SidebarTop);
+    cx.update(|_, cx| cx.set_global(crate::explorer::AdminAlone));
+    change_and_settle(cx, |s| s.sidebar_width = 180.);
+    let toggle = bounds(cx, "sidebar-toggle");
+    let drag = bounds(cx, "title-drag");
+    let shield = bounds(cx, "admin-mark");
+    assert!(bounds(cx, "title-row").contains(&shield.center()));
+    assert!(!drawn(cx, "op-center") && drawn(cx, "forward"));
+
+    let (id, _progress) = cx.update(|_, cx| OpCenter::begin(cx, "op.copy", None));
+    cx.run_until_parked();
+    let button = bounds(cx, "op-center");
+    assert_eq!(bounds(cx, "sidebar-toggle"), toggle);
+    assert!(near(button.right() + theme::s_2(), toggle.left(), 1.));
+    assert_eq!(button.center().y, toggle.center().y);
+    assert_eq!(button.size, toggle.size);
+    assert!(drawn(cx, "back") && !drawn(cx, "forward"));
+    assert_eq!(bounds(cx, "title-drag"), drag);
+    assert_eq!(bounds(cx, "admin-mark"), shield);
+
+    click(cx, button.center());
+    let panel = bounds(cx, "op-center-panel");
+    let viewport = cx.update(|window, _| window.viewport_size());
+    assert!(panel.top() >= button.bottom() && panel.bottom() <= viewport.height);
+    assert!(panel.left() >= px(0.) && panel.right() <= viewport.width);
+    cx.update(|_, cx| {
+        OpCenter::finish::<String>(cx, id, "op.copy", &Ok(crate::shell::OpOutcome::Done));
+    });
+    click_drawn(cx, "op-center-clear");
+    assert!(!drawn(cx, "op-center-panel") && !drawn(cx, "op-center"));
+    assert!(drawn(cx, "forward"));
+}
+
+/// The title row keeps a working entry when there is nowhere to put the ring beside Collapse.
+#[gpui::test]
+fn file_operations_follow_the_visible_sidebar(cx: &mut TestAppContext) {
+    use crate::settings::SidebarSection;
+    let (_ws, _view, cx) = open_in_title(cx, 1200., NavPlace::SidebarTop);
+    let _running = cx.update(|_, cx| OpCenter::begin(cx, "op.copy", None).1);
+    let in_title = |cx: &mut VisualTestContext| {
+        let button = bounds(cx, "op-center");
+        bounds(cx, "title-row").contains(&button.center())
+    };
+    change_and_settle(cx, |s| s.tab_strip_place = TabStripPlace::OwnRow);
+    assert!(in_title(cx));
+    change_and_settle(cx, |s| s.tab_strip_place = TabStripPlace::TitleBar);
+    assert!(!in_title(cx));
+    click_and_settle(cx, "sidebar-toggle");
+    assert!(drawn(cx, "sidebar-rail") && in_title(cx));
+    click_and_settle(cx, "op-center");
+    assert!(drawn(cx, "op-center-panel"));
+    click_and_settle(cx, "op-center");
+    click_and_settle(cx, "sidebar-toggle");
+    assert!(!in_title(cx));
+
+    cx.simulate_resize(size(px(360.), px(480.)));
+    settle(cx);
+    assert!(drawn(cx, "sidebar-rail") && in_title(cx));
+    click_and_settle(cx, "op-center");
+    let panel = bounds(cx, "op-center-panel");
+    assert!(panel.left() >= px(0.) && panel.right() <= px(360.));
+    click_and_settle(cx, "op-center");
+    cx.simulate_resize(size(px(1200.), px(650.)));
+    settle(cx);
+    assert!(!in_title(cx));
+    change_and_settle(cx, |s| {
+        crate::layout::set_hidden(s, crate::layout::Item::SidebarToggle, true);
+    });
+    assert!(!drawn(cx, "sidebar-toggle") && in_title(cx));
+    change_and_settle(cx, |s| {
+        crate::layout::set_hidden(s, crate::layout::Item::SidebarToggle, false);
+        for section in [
+            SidebarSection::Home,
+            SidebarSection::Favorites,
+            SidebarSection::RecycleBin,
+            SidebarSection::Shelf,
+            SidebarSection::ThisPc,
+            SidebarSection::Network,
+        ] {
+            s.set_hidden(section, true);
+        }
+    });
+    assert!(!drawn(cx, "sidebar-column") && in_title(cx));
 }
 
 // ───────────────────────── The search in the path box ─────────────────────────
@@ -550,6 +636,7 @@ fn the_pages_keep_their_search_in_the_title_row_otherwise(cx: &mut TestAppContex
 #[gpui::test]
 fn the_tabs_take_their_width_before_the_drag_area_does(cx: &mut TestAppContext) {
     let (ws, _view, cx) = open_in_title(cx, 1600., NavPlace::SidebarTop);
+    change_and_settle(cx, |s| s.hide_new_tab_button = false);
     open_tabs(&ws, cx, 2);
     assert_eq!(ws.update(cx, |ws, _| ws.tab_views().count()), 3);
     let first = bounds(cx, "tab-0");
@@ -574,7 +661,7 @@ fn the_tabs_take_their_width_before_the_drag_area_does(cx: &mut TestAppContext) 
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_narrow_window_keeps_the_drag_area(cx: &mut TestAppContext) {
     let (ws, _view, cx) = open_in_title(cx, 720., NavPlace::SidebarTop);
-    super::kit::change_and_settle(cx, |s| s.wrap_tabs = false);
+    change_and_settle(cx, |s| s.wrap_tabs = false);
     let width = bounds(cx, "tab-0").size.width;
     open_tabs(&ws, cx, 7);
     let check = |cx: &mut VisualTestContext| {
@@ -668,16 +755,44 @@ fn screen_readers_hear_the_switch(cx: &mut TestAppContext) {
     assert!(told(cx).contains(&address), "{:?}", told(cx));
 }
 
+/// The setting frees the button and its gap on both strips. The keyboard command stays live.
+#[gpui::test]
+fn hiding_the_plus_releases_its_space_and_keeps_ctrl_t(cx: &mut TestAppContext) {
+    let (ws, view, cx) = open_in_title(cx, 1500., NavPlace::SidebarTop);
+    view.update(cx, |_, cx| cx.emit(ExplorerEvent::ToggleSplit));
+    settle(cx);
+    for (strip, drag) in [
+        (TabStripPlace::OwnRow, "strip-drag"),
+        (TabStripPlace::TitleBar, "title-drag"),
+    ] {
+        place(cx, TabLayout::Horizontal, strip, NavPlace::SidebarTop);
+        let free = bounds(cx, drag).size.width;
+        assert!(drawn(cx, "tab-strip-right") && !drawn(cx, "strip-new-tab-right"));
+        assert!(!drawn(cx, "strip-new-tab") && !drawn(cx, "all-tabs"));
+        change_and_settle(cx, |s| s.hide_new_tab_button = false);
+        let plus = bounds(cx, "strip-new-tab");
+        assert!(drawn(cx, "strip-new-tab-right"));
+        let taken = free - bounds(cx, drag).size.width;
+        assert!(near(taken, plus.size.width + theme::s_4(), 1.));
+        change_and_settle(cx, |s| s.hide_new_tab_button = true);
+        assert_eq!(bounds(cx, drag).size.width, free);
+        assert!(!drawn(cx, "strip-new-tab") && !drawn(cx, "strip-new-tab-right"));
+        cx.simulate_keystrokes("ctrl-t");
+        settle(cx);
+        assert!(ws.update(cx, |ws, _| ws.palette.open.is_some()));
+        cx.simulate_keystrokes("escape");
+        settle(cx);
+    }
+}
+
 /// #1080: "+" does what Ctrl+T is set to, wherever the tabs are.
 #[gpui::test]
 fn the_plus_follows_the_new_tab_setting(cx: &mut TestAppContext) {
     let (ws, _view, cx) = open(cx, 1500.);
-    cx.update(|_, cx| {
-        crate::settings::SettingsStore::global(cx).update(cx, |store, cx| {
-            store.update(|s| s.new_tab = crate::settings::NewTabAction::Home, cx);
-        });
+    change_and_settle(cx, |s| {
+        s.hide_new_tab_button = false;
+        s.new_tab = crate::settings::NewTabAction::Home;
     });
-    settle(cx);
     let nav = NavPlace::SidebarTop;
     for (n, (layout, strip, plus)) in [
         (TabLayout::Vertical, TabStripPlace::OwnRow, "new-tab"),

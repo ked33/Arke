@@ -1,10 +1,10 @@
 //! The window's title row when the tab strip is placed in the title bar (tabs on top,
 //! `Settings::tab_strip_place`).
 //!
-//! Tabs in the title bar, the row reads, left to right: the Workspaces button, the tabs, "All tabs" once they don't fit, "+" right after them, the
-//! empty drag area (what the tabs at their own widths leave, never narrower than
-//! [`tabstrip::drag_min`]), the button that moves the tabs to the sidebar, the operations button
-//! and the window buttons. The tab strip's own row goes away, and the search moves into each
+//! The title row holds the tabs, "All tabs" once they don't fit, an optional "+", the drag area
+//! (never narrower than [`tabstrip::drag_min`]) and the window buttons. File operations sit
+//! beside the sidebar's collapse button when available, otherwise before the window buttons.
+//! The tab strip's own row goes away, and the search moves into each
 //! pane's path box (`explorer/top_bar.rs`). The command palette (Ctrl+Shift+P) is in a tab's menu
 //! instead of on the row.
 //!
@@ -59,7 +59,7 @@ impl Workspace {
         let ops = self
             .active_view()
             .clone()
-            .update(cx, |e, cx| e.render_title_ops(window, cx));
+            .update(cx, |e, cx| e.render_title_ops(true, window, cx));
         let buttons = crate::explorer::caption_buttons(window).into_any_element();
         ops.into_iter().chain([buttons]).collect()
     }
@@ -135,19 +135,6 @@ impl Workspace {
         }
     }
 
-    /// Which of the title row's buttons stay on the part of it `part` has, from where the row was
-    /// laid out last.
-    fn title_fold(&self, part: &tabstrip::StripPart) -> tabstrip::TitleFold {
-        let (row, tail) = self.title_part(part);
-        tabstrip::title_fold(
-            row,
-            tail + tabstrip::title_chrome() + self.title_lead_width(part),
-            theme::h_ctl(),
-            tabstrip::tab_min_width(),
-            tabstrip::drag_min(),
-        )
-    }
-
     /// The mark, Settings and Workspaces move here when the sidebar is hidden.
     fn title_lead_width(&self, part: &tabstrip::StripPart) -> gpui::Pixels {
         if theme::sidebar_gone() && !part.is_right() {
@@ -160,15 +147,21 @@ impl Workspace {
     /// How wide `part`'s share of the title row is, and what of it the window's own buttons at
     /// the row's end take. Two sides meet over the divider between the panes, or further left
     /// where the right one would have no room for a tab beside those buttons.
-    fn title_part(&self, part: &tabstrip::StripPart) -> (gpui::Pixels, gpui::Pixels) {
+    fn title_part(
+        &self,
+        part: &tabstrip::StripPart,
+        show_new: bool,
+    ) -> (gpui::Pixels, gpui::Pixels) {
         let cells = &self.title_cells;
         let (row, tail) = (cells.row.get(), cells.tail.get());
         if !part.two {
             return (row, tail);
         }
+        // The right strip can need "All tabs" and, if enabled, "+".
+        let controls = if show_new { 2. } else { 1. };
         let least = tail
             + tabstrip::title_chrome()
-            + theme::h_ctl() * 2.
+            + theme::h_ctl() * controls
             + tabstrip::drag_min()
             + tabstrip::tab_min_width();
         let left = self.divider_at().min(row - least).max(gpui::Pixels::ZERO);
@@ -185,10 +178,11 @@ impl Workspace {
     pub(super) fn render_title_tabs(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let cells = self.title_cells.clone();
         let (left, right) = self.strip_parts();
+        let show_ops = !Self::ops_in_sidebar(cx);
         let ops = self
             .active_view()
             .clone()
-            .update(cx, |e, cx| e.render_title_ops(window, cx));
+            .update(cx, |e, cx| e.render_title_ops(show_ops, window, cx));
         // The window buttons and the space after them, which the bands above and below the
         // controls leave alone (maximized, the buttons reach up to the screen edge).
         let caption_w = theme::h_ctl() * 3. + theme::s_2() * 2. + theme::s_8() * 2.;
@@ -212,8 +206,6 @@ impl Workspace {
                     .items_center()
                     .h(theme::h_bar())
                     .child(tabstrip::measure_width(&cells.tail))
-                    // Back to the sidebar, as at the end of the strip's own row.
-                    .child(super::sidebar::tab_layout_button(true, cx))
                     .children(ops)
                     .child(crate::explorer::caption_buttons(window))
                     .child(
@@ -233,7 +225,22 @@ impl Workspace {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let fold = self.title_fold(part);
+        let show_new = Self::show_new_tab_button(cx);
+        let (row, tail) = self.title_part(part, show_new);
+        // Only a visible button can be folded into "All tabs". Hiding "+" should never
+        // bring up the list by itself.
+        let fold = if show_new {
+            tabstrip::title_fold(
+                row,
+                tail + tabstrip::title_chrome() + self.title_lead_width(part),
+                theme::h_ctl(),
+                tabstrip::tab_min_width(),
+                tabstrip::drag_min(),
+            )
+        } else {
+            tabstrip::TitleFold::KEPT
+        };
+        let plus = show_new && fold.new_tab;
         let scroll = &self.strips[part.side].scroll;
         let overflow = if Self::wrap_tabs(cx) {
             tabstrip::wrapped_overflow(scroll, window)
@@ -253,7 +260,7 @@ impl Workspace {
                 if part.ends_row() {
                     d.flex_1()
                 } else {
-                    d.flex_none().w(self.title_part(part).0)
+                    d.flex_none().w(row)
                 }
             })
             // Dropping a tab on the row past the tabs moves it to the end, as on the strip.
@@ -275,16 +282,18 @@ impl Workspace {
             })
             .child(drag_area("title-start", cx).flex_none().w(theme::s_8()).h_full())
             .child(self.render_tab_strip(part, true, window, cx))
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .h(theme::h_bar())
-                    .ml(theme::s_4())
-                    .when(list, |d| d.child(Self::all_tabs_list(part, fold, cx)))
-                    .when(fold.new_tab, |d| d.child(Self::title_new_tab(part, cx))),
-            )
+            .when(list || plus, |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .h(theme::h_bar())
+                        .ml(theme::s_4())
+                        .when(list, |d| d.child(Self::all_tabs_list(part, fold, cx)))
+                        .when(plus, |d| d.child(Self::strip_new_tab(part, cx))),
+                )
+            })
             // The empty title bar: the window's drag area, never narrower than its minimum.
             .child(
                 drag_area("title-drag", cx)
@@ -360,11 +369,12 @@ impl Workspace {
     }
 
     /// "+" right after the last tab: a new tab, as Ctrl+T.
-    fn title_new_tab(part: &tabstrip::StripPart, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn strip_new_tab(part: &tabstrip::StripPart, cx: &mut Context<Self>) -> AnyElement {
         let side = part.two.then_some(part.is_right());
         let (name, command) = super::palette_overlay::new_tab_button_hint(cx);
         let tip = crate::commands::with_key(&name, command, cx);
         crate::components::IconButton::new("strip-new-tab", Icon::Plus, name)
+            .selector(part.selector("strip-new-tab"))
             .into_div()
             .when_some(crate::commands::key_now(command, cx), |d, key| {
                 d.aria_keyshortcuts(key)
