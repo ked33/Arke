@@ -32,13 +32,14 @@ pub(crate) fn item_list(
     list
 }
 
-/// `list` with an overlay scrollbar (drawn only when content exceeds one page).
+/// File lists jump to a press on the right-hand track.
 pub(crate) fn scrolled(
     list: impl IntoElement,
     handle: &UniformListScrollHandle,
     drag: &ScrollbarDrag,
 ) -> Div {
     div()
+        .debug_selector(|| "file-list-scroll".to_owned())
         .relative()
         .flex()
         .flex_col()
@@ -46,7 +47,7 @@ pub(crate) fn scrolled(
         .min_h_0()
         .min_w_0()
         .child(list)
-        .child(crate::scrollbar::scrollbar(
+        .child(crate::scrollbar::jump_scrollbar(
             handle.0.borrow().base_handle.clone(),
             Rc::clone(drag),
         ))
