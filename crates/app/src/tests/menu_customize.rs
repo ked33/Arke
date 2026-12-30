@@ -798,6 +798,37 @@ fn the_icon_rows_buttons_take_the_keyboard(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn editing_an_access_key_handles_conflicts_and_undo(cx: &mut TestAppContext) {
+    let cx = menu_order_page(cx);
+    on_row(cx, "menu-editor-access");
+    on_row(cx, "access-key-cut");
+    cx.simulate_keystrokes("8");
+    refresh(cx);
+    assert_eq!(settings(cx).menu_access_keys["cut"], "8");
+    on_row(cx, "access-key-copy");
+    cx.simulate_keystrokes("9");
+    refresh(cx);
+    assert_eq!(settings(cx).menu_access_keys["copy"], "9");
+    on_row(cx, "access-key-cut");
+    cx.simulate_keystrokes("9");
+    refresh(cx);
+    assert_eq!(settings(cx).menu_access_keys["cut"], "8");
+    on_row(cx, "access-swap");
+    let swapped = settings(cx).menu_access_keys;
+    assert_eq!(swapped["cut"], "9");
+    assert_eq!(swapped["copy"], "8");
+    on_row(cx, "access-key-copy");
+    cx.simulate_keystrokes("backspace");
+    refresh(cx);
+    assert_eq!(settings(cx).menu_access_keys["copy"], "");
+    cx.simulate_keystrokes("ctrl-z");
+    refresh(cx);
+    assert_eq!(settings(cx).menu_access_keys, swapped);
+    on_row(cx, "access-reset-copy");
+    assert!(!settings(cx).menu_access_keys.contains_key("copy"));
+}
+
+#[gpui::test]
 fn all_default_buttons_can_be_dragged_to_hidden_and_restored(cx: &mut TestAppContext) {
     let cx = menu_order_page(cx);
     let original = button_labels(cx);

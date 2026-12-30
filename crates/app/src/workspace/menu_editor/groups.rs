@@ -391,14 +391,6 @@ fn in_menu(shown: &[Shown], owner: &MenuOwner) -> Option<(Level, MenuOwner)> {
     Some((level_of(shown, &item)?, item))
 }
 
-/// What the pinned command `owner` is known by once it is unpinned.
-fn as_item(owner: &MenuOwner) -> Option<MenuOwner> {
-    match owner {
-        MenuOwner::Pin(text) => Some(MenuOwner::Item(text.clone(), None)),
-        _ => None,
-    }
-}
-
 /// Opens the group the row moving `owner` is in, if it is in one, so that it is seen.
 pub(super) fn reveal(weak: &WeakEntity<SettingsPanel>, owner: &MenuOwner, cx: &mut App) {
     if let Some((Some(key), _)) = in_menu(&shown_now(weak, cx), owner) {
@@ -551,7 +543,7 @@ pub(super) fn toggle_pin(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let Some(item) = as_item(owner) else {
+    let MenuOwner::Pin(_) = owner else {
         // Shown in the menu itself ("Show other programs' items"), it is pinned too.
         if level_of(&shown_now(weak, cx), owner) == Some(None) {
             edit(weak, cx, |s, _| {
@@ -573,10 +565,15 @@ pub(super) fn toggle_pin(
     edit(weak, cx, |s, kind| {
         unpin(s, kind, owner).then(|| said_in(s, Some(MORE)))
     });
-    keep_focus(weak, owner, &item, cx);
-    match in_menu(&shown_now(weak, cx), &item) {
-        Some((Some(key), _)) => open(weak, key, cx),
-        Some((None, _)) => {}
+    match in_menu(&shown_now(weak, cx), owner) {
+        Some((level, item)) => {
+            // A verified item has a distinct focus handle even if another
+            // command with the same title is already in the hidden tray.
+            keep_focus(weak, owner, &item, cx);
+            if let Some(key) = level {
+                open(weak, key, cx);
+            }
+        }
         None => {
             if let Some(near) = near.filter(|_| had) {
                 focus_row(weak, &owner_key(&near), window, cx);
