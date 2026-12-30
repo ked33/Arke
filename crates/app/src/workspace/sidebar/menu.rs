@@ -341,6 +341,25 @@ fn access_name(label: &str, action: &SidebarAction) -> Option<&'static str> {
     })
 }
 
+/// Settings use one identity across both states of a toggle. Localized default
+/// letters still come from each state's own name.
+pub(super) fn binding_name(label: &str, action: &SidebarAction) -> Option<&'static str> {
+    use SidebarAction as A;
+    match action {
+        A::TogglePin(_) => Some("fav_add"),
+        A::TogglePinFile(_) => Some("fav_file_add"),
+        A::ToggleSearchNetwork(_) => Some("search_network"),
+        A::RemoveRecent(_) => Some("remove_recent"),
+        A::NewTab => Some("new_tab"),
+        A::MoreWorkspaces => Some("more_ws"),
+        A::OpenCommandPalette => Some("command_palette"),
+        A::TabsToSide => Some("tabs_to_side"),
+        A::NewGroup(_) => Some("new_group"),
+        A::DeleteGroup(_) => Some("delete_group"),
+        _ => access_name(label, action),
+    }
+}
+
 /// The access keys of a menu's rows, one key to one row (`assign_access`).
 pub(super) fn menu_access(items: &[SidebarRow]) -> Vec<Option<Access>> {
     let rows: Vec<(Option<&'static str>, &str)> = items
@@ -697,6 +716,8 @@ pub(in crate::workspace) struct SidebarMenu {
     pub(super) highlighted: Option<usize>,
     /// The letter that picks each row (#795), and whether the underlines are drawn.
     access: Vec<Option<Access>>,
+    /// Index in this immutable popup only, discarded along with its history or tab rows.
+    recording: Option<usize>,
     pub(super) cues: Cues,
     /// While the pointer rests on a row: the short wait before a submenu opens or closes.
     pub(super) hover_wait: Option<HoverWait>,
@@ -1031,7 +1052,16 @@ impl Workspace {
         self.menu = Some(SidebarMenu {
             position,
             from: None,
-            access: menu_access(&items),
+            recording: None,
+            access: {
+                let mut access = menu_access(&items);
+                let names: Vec<_> = items.iter().map(|(label, action)| {
+                    (binding_name(label, action), &**label)
+                }).collect();
+                let keys = &crate::settings::SettingsStore::global(cx).read(cx).settings.menu_access_keys;
+                crate::explorer::menu_bindings::apply_named(&names, &mut access, keys);
+                access
+            },
             cues,
             items,
             tabs,
@@ -1243,6 +1273,47 @@ impl Workspace {
             self.run_sidebar_action(action, window, cx);
         }
         cx.notify();
+    }
+
+    pub(in crate::workspace) fn record_sidebar_access(
+        &mut self,
+        key: &gpui::Keystroke,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        use crate::explorer::menu_bindings::{TEMPORARY_KEY, letter, temporary_access};
+        let Some(menu) = self.menu.as_ref().filter(|m| m.focus.is_focused(window)) else {
+            return false;
+        };
+        if menu.recording.is_none() && (key.key != TEMPORARY_KEY || key.modifiers.modified()) {
+            return false;
+        }
+        let selected = menu.highlighted.filter(|&ix| {
+            menu.items.get(ix).is_some_and(|(_, action)| self.menu_row_enabled(action))
+        });
+        let Some(menu) = self.menu.as_mut() else { return false };
+        if let Some(ix) = menu.recording.take() {
+            if selected == Some(ix) && !key.modifiers.modified() {
+                if matches!(key.key.as_str(), "backspace" | "delete") {
+                    menu.access[ix] = None;
+                } else if let Some(c) = letter(key.key_char.as_deref().unwrap_or(&key.key)) {
+                    if menu.access.iter().enumerate().any(|(at, access)| {
+                        at != ix && access.is_some_and(|a| a.matches(c))
+                    }) {
+                        menu.recording = Some(ix);
+                    } else {
+                        menu.access[ix] = Some(temporary_access(c, &menu.items[ix].0));
+                    }
+                }
+            }
+        } else if let Some(ix) = selected {
+            menu.recording = Some(ix);
+            menu.cues.pressed();
+        } else {
+            return false;
+        }
+        cx.notify();
+        true
     }
 
     /// A letter or digit: runs the row with that access key (#795), as Windows does. Any key
@@ -1610,7 +1681,11 @@ impl Workspace {
                         div()
                             .when(history.is_some(), gpui::Styled::flex_none)
                             .when(history.is_none(), |d| d.flex_1().min_w_0().truncate())
-                            .child(access_text(label.clone(), access, menu.cues)),
+                            .child(if menu.recording == Some(ix) && highlighted {
+                                div().child(t!("shortcuts.press").into_owned()).into_any_element()
+                            } else {
+                                access_text(label.clone(), access, menu.cues)
+                            }),
                     )
                     .when_some(detail, |d, detail| {
                         d.child(

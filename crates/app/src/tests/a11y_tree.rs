@@ -2878,6 +2878,26 @@ fn the_tab_menu_rows_tell_their_access_keys(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("escape");
 }
 
+#[gpui::test]
+fn tab_menu_keys_are_local_and_follow_the_configured_action(cx: &mut TestAppContext) {
+    let (_ws, cx) = window(cx);
+    super::kit::change(cx, |s| {
+        s.menu_access_keys.insert("dup_tab".into(), "8".into());
+    });
+    super::side_menus::open_tab_menu(cx, 0);
+    let labels = ws_menu(cx).unwrap();
+    let index = labels.iter().position(|l| *l == t!("sidebar.duplicate_tab")).unwrap();
+    assert_eq!(told_access_keys(&tree(cx), &labels)[index], "8");
+    cx.simulate_keystrokes("home f2 7");
+    assert_eq!(told_access_keys(&tree(cx), &labels)[0], "7");
+    cx.simulate_keystrokes("escape");
+    super::side_menus::open_tab_menu(cx, 0);
+    let keys = told_access_keys(&tree(cx), &labels);
+    assert_ne!(keys[0], "7");
+    assert_eq!(keys[index], "8");
+    cx.simulate_keystrokes("escape");
+}
+
 /// Home's menus tell their access keys too, and the letter runs its row: the card's "Open in new
 /// tab" opens a tab, and a letter nothing has does nothing (#795).
 #[gpui::test]

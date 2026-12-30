@@ -252,7 +252,13 @@ fn row_view(row: Row, s: &Settings, editor: &Editor, panel: &Panel, cx: &App) ->
 
 pub(super) fn draw(editor: &Editor, s: &Settings, panel: &Panel, cx: &App) -> AnyElement {
     let mut body = div().flex().flex_col().px(theme::s_24()).pb(theme::s_16());
-    for section in sections(editor.kind, s) {
+    // Shared commands participate in every level's conflict checks, but need only one control.
+    let mut seen = std::collections::HashSet::new();
+    for mut section in sections(editor.kind, s) {
+        section.rows.retain(|row| seen.insert(row.id.clone()));
+        if section.rows.is_empty() {
+            continue;
+        }
         let title = section.title;
         body = body
             .child(

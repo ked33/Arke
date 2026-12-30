@@ -138,6 +138,7 @@ impl RecycleBin {
                 label: label.clone(),
                 command: MenuCommand::Side(ix, pick.access_name()),
                 access,
+                access_name: pick.access_name(),
                 icon: Some(pick.icon()),
                 checked: false,
                 danger: *pick == MenuPick::Purge,

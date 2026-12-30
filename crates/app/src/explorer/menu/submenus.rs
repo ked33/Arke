@@ -282,7 +282,7 @@ impl ContextMenu {
         }
         self.refresh_inline();
         self.sync_pin_buttons(pinned);
-        super::bindings::apply(&mut self.entries, &self.access_keys);
+        super::bindings::refresh(self);
     }
 
     /// Puts a button for each pinned command the layout has in the icon row (#2350) where it has

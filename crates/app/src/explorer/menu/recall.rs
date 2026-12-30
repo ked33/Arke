@@ -61,7 +61,7 @@ pub(super) struct Recall {
     /// The kind (`menu_rows.rs`).
     kind: String,
     /// Names that may be in the labels of this menu.
-    names: Vec<String>,
+    pub(super) names: Vec<String>,
     /// What was known as the menu was made.
     before: Option<Layout>,
     /// Nothing was known of this kind: `before` is what every file's menu has

@@ -349,7 +349,7 @@ pub(super) fn defaults(kind: MenuKind, settings: &Settings) -> Vec<Shown> {
 
 /// The other programs' items of a menu of `kind` as last seen, those pinned or hidden left out.
 fn others_items(kind: MenuKind, settings: &Settings, hidden: &[&str]) -> Inside {
-    let known = crate::menu_rows::known_items(|of| kind.has_items_of(of));
+    let (known, ambiguous) = crate::menu_rows::known_for_editor(|of| kind.has_items_of(of));
     let left = |row: &&crate::menu_rows::Row| {
         !settings.menu_pinned.contains(&row.text)
             && !hidden.contains(&row.text.as_str())
@@ -359,7 +359,13 @@ fn others_items(kind: MenuKind, settings: &Settings, hidden: &[&str]) -> Inside 
     };
     let rows = known.iter().filter(left);
     Inside {
-        rows: rows.map(|row| Shown::Row(item_row(row, settings.expand_more_options))).collect(),
+        rows: rows.map(|row| {
+            let mut shown = item_row(row, settings.expand_more_options);
+            if !ambiguous.contains(&row.text) {
+                shown.access_id = super::bindings::catalog::cached(kind, row);
+            }
+            Shown::Row(shown)
+        }).collect(),
         elsewhere: !known.is_empty(),
     }
 }

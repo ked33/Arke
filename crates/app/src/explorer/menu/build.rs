@@ -611,6 +611,12 @@ impl Explorer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if menu.shell_slot.is_none()
+            && let Some(store) = SettingsStore::try_global(cx)
+        {
+            menu.access_keys.clone_from(&store.read(cx).settings.menu_access_keys);
+            super::bindings::apply(&mut menu.entries, &menu.access_keys);
+        }
         menu.owner = Some(window.window_handle());
         menu.mark(super::SHOWN);
         // Asked once, as the menu opens.
@@ -1109,10 +1115,10 @@ impl Explorer {
         // in its "Open with" submenu (#821).
         if single && *is_dir {
             for (ix, app) in apps.iter().enumerate() {
-                entries.push(item(
-                    t!("menu.open_with", name = app.name.as_str()),
-                    None,
-                    C::OpenWith(ix),
+                entries.push(super::open_with::program_row(
+                    t!("menu.open_with", name = app.name.as_str()).into_owned(),
+                    app,
+                    ix,
                 ));
             }
         }

@@ -953,7 +953,11 @@ impl Explorer {
                     .min_w_0()
                     .truncate()
                     .when(bold, |d| d.font_weight(theme::FW_STRONG))
-                    .child(access_text(label, access, menu.cues)),
+                    .child(if highlighted && menu.temporary.recording(command) {
+                        div().child(t!("shortcuts.press").into_owned()).into_any_element()
+                    } else {
+                        access_text(label, access, menu.cues)
+                    }),
             )
             .children(shortcut.map(|s| {
                 div()

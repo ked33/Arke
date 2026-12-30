@@ -187,6 +187,105 @@ fn lazy(label: &str, index: u32) -> ShellMenuEntry {
     }
 }
 
+fn background_access(cx: &mut VisualTestContext, label: &str) -> crate::explorer::menu_bindings::Row {
+    use crate::explorer::{MenuKind, menu_bindings};
+    let mut rows = menu_bindings::sections(MenuKind::Background, &settings(cx))
+        .into_iter()
+        .flat_map(|s| s.rows)
+        .filter(|r| &*r.label == label);
+    let row = rows.next().unwrap_or_else(|| panic!("missing access row {label}"));
+    assert!(rows.next().is_none(), "duplicate access row {label}");
+    row
+}
+
+/// Discover an unpinned Windows submenu on empty space, then its lazy command.
+/// A parent and child can have the same key in both layouts.
+#[gpui::test]
+fn keys_open_give_access_to_and_run_only_its_loaded_command(cx: &mut TestAppContext) {
+    use crate::explorer::menu_bindings::Change;
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\p", vec![file("a.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    let mut share = item(31, "Specific people...");
+    if let ShellMenuEntry::Item { verb, .. } = &mut share {
+        *verb = Some("ShareWith".into());
+    }
+    *shell.lazy_submenus.lock() = vec![(
+        "Give access to".into(),
+        vec![item(30, "Remove access"), share],
+    )];
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\p");
+    wait_until(cx, &view, "load", loaded(r"C:\p"));
+    into_more_options(&view, cx);
+    let parent = background_access(cx, "Give access to");
+    assert!(parent.id.starts_with("windows:background:open:"));
+    assert!(shell.submenus_filled.lock().is_empty());
+    cx.simulate_keystrokes("end right");
+    let children = ["Remove access".to_owned(), "Specific people...".to_owned()];
+    wait_level(&view, cx, 2, &children);
+    let child = background_access(cx, "Specific people...");
+    assert!(child.id.starts_with("windows:background:run:sharewith:"));
+    cx.simulate_keystrokes("escape escape escape");
+    super::kit::change(cx, |s| {
+        for row in [parent, child] {
+            let change = Change::new(s, row, Some("8".into()));
+            assert!(change.taken.is_empty());
+            change.save(&mut s.menu_access_keys, false);
+        }
+    });
+    for expanded in [false, true] {
+        let session = if expanded {
+            super::kit::change(cx, |s| s.expand_more_options = true);
+            right_click(&view, cx, None);
+            wait_until(cx, &view, "expanded menu", |v| {
+                v.context_menu.open.as_ref().is_some_and(|m| m.shell_state().0)
+            });
+            view.update(cx, |v, _| v.context_menu.open.as_ref().unwrap().shell_state().1.unwrap())
+        } else {
+            into_more_options(&view, cx)
+        };
+        let depth = if expanded { 1 } else { 2 };
+        cx.simulate_keystrokes("8");
+        wait_level(&view, cx, depth, &children);
+        assert_eq!(level(&view, cx, depth).0, depth);
+        assert_eq!(shell.shell_invoked.lock().len(), usize::from(expanded));
+        assert_eq!(background_access(cx, "Specific people...").default, None);
+        cx.simulate_keystrokes("8");
+        wait_shell("ran only the selected child", || {
+            shell.shell_invoked.lock().contains(&(session, 31))
+        });
+        assert!(shell.shell_invoked.lock().iter().all(|(_, id)| *id == 31));
+    }
+    assert!(settings(cx).menu_pinned.is_empty());
+}
+
+#[gpui::test]
+fn an_unidentified_command_can_take_a_key_for_one_menu(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\p", vec![file("a.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    *shell.lazy_submenus.lock() = vec![("Give access to".into(), vec![
+        item(30, "Remove access"), item(31, "Specific people..."),
+    ])];
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\p");
+    wait_until(cx, &view, "load", loaded(r"C:\p"));
+    let children = ["Remove access".to_owned(), "Specific people...".to_owned()];
+    let first = into_more_options(&view, cx);
+    cx.simulate_keystrokes("end right");
+    wait_level(&view, cx, 2, &children);
+    cx.simulate_keystrokes("home f2 escape f2 7 down f2 7 escape 7");
+    wait_shell("temporary key", || !shell.shell_invoked.lock().is_empty());
+    assert_eq!(*shell.shell_invoked.lock(), [(first, 30)]);
+    assert!(settings(cx).menu_access_keys.is_empty());
+    into_more_options(&view, cx);
+    cx.simulate_keystrokes("end right");
+    wait_level(&view, cx, 2, &children);
+    cx.simulate_keystrokes("7 home f2 7 f2 backspace 7");
+    assert_eq!(level(&view, cx, 2).0, 2);
+    assert_eq!(*shell.shell_invoked.lock(), [(first, 30)]);
+    cx.simulate_keystrokes("escape escape escape");
+}
+
 /// "Outer" holds a submenu filled on opening too ("Inner", lazy 1), which holds a command.
 fn nested_shell() -> Arc<FakeShell> {
     let shell = Arc::new(FakeShell::default());
