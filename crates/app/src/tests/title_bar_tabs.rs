@@ -546,37 +546,36 @@ fn the_pages_keep_their_search_in_the_title_row_otherwise(cx: &mut TestAppContex
 
 // ───────────────────────── Narrow windows and the empty title bar ─────────────────────────
 
-/// With room to spare the tabs are drawn at their own width, and the empty drag area is what the
-/// row has left, not a wide gap with the tabs shrunk.
+/// Short labels stay compact and leave the rest of the row free to drag.
 #[gpui::test]
 fn the_tabs_take_their_width_before_the_drag_area_does(cx: &mut TestAppContext) {
     let (ws, _view, cx) = open_in_title(cx, 1600., NavPlace::SidebarTop);
     open_tabs(&ws, cx, 2);
     assert_eq!(ws.update(cx, |ws, _| ws.tab_views().count()), 3);
-    let full = theme::scaled_px(200.);
-    for selector in ["tab-0", "tab-1", "tab-2"] {
-        let tab = bounds(cx, selector);
-        assert!(
-            near(tab.size.width, full, 1.),
-            "{selector} keeps its full width: {tab:?}"
-        );
-    }
-    let row = bounds(cx, "title-row");
+    let first = bounds(cx, "tab-0");
+    let last = bounds(cx, "tab-2");
+    assert!(first.size.width >= last.size.width);
+    assert!(near(last.size.width, theme::scaled_px(80.), 1.));
+    let plus = bounds(cx, "strip-new-tab");
     let drag = bounds(cx, "title-drag");
-    assert!(
-        drag.size.width < row.size.width * 0.45,
-        "the drag area is what is left, not the bulk of the row: {drag:?} in {row:?}"
-    );
+    assert!(near(plus.left(), last.right() + theme::s_4(), 1.));
+    assert!(near(drag.left(), plus.right(), 1.));
+    cx.simulate_resize(size(px(1160.), px(650.)));
+    settle(cx);
+    assert_eq!(bounds(cx, "tab-0").size.width, first.size.width);
+    assert_eq!(bounds(cx, "tab-2").size.width, last.size.width);
+    assert!(bounds(cx, "title-drag").size.width < drag.size.width);
     assert!(!drawn(cx, "all-tabs"), "everything fits");
 }
 
-/// U-2-4: in a 720 px window the tabs shrink, then "All tabs" lists them; the drag area keeps
-/// its minimum and the window buttons stay at the end. With the navigation group there too, what
-/// the row can't hold goes into that list.
+/// With wrapping off, a narrow window scrolls and offers the list while keeping the
+/// drag area and window buttons in place.
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_narrow_window_keeps_the_drag_area(cx: &mut TestAppContext) {
     let (ws, _view, cx) = open_in_title(cx, 720., NavPlace::SidebarTop);
+    super::kit::change_and_settle(cx, |s| s.wrap_tabs = false);
+    let width = bounds(cx, "tab-0").size.width;
     open_tabs(&ws, cx, 7);
     let check = |cx: &mut VisualTestContext| {
         assert!(
@@ -590,11 +589,8 @@ fn a_narrow_window_keeps_the_drag_area(cx: &mut TestAppContext) {
         );
     };
     check(cx);
-    let tab = bounds(cx, "tab-0");
-    assert!(
-        tab.size.width < theme::scaled_px(200.),
-        "the tabs shrank first: {tab:?}"
-    );
+    assert_eq!(bounds(cx, "tab-0").size.width, width);
+    assert_eq!(bounds(cx, "tab-0").top(), bounds(cx, "tab-7").top());
 
     let at = bounds(cx, "all-tabs").center();
     click(cx, at);

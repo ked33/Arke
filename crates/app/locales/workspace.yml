@@ -6842,23 +6842,23 @@ layout.place_title_bar:
   sk: Záhlavie
   cs: Záhlaví okna
 layout.place_own_row:
-  en: "Row of their own"
-  zh-TW: "獨立一列"
-  zh-CN: "独立一行"
-  de: "Eigene Zeile"
-  es: "Fila propia"
-  pt-BR: "Linha própria"
-  ja: "専用の行"
-  ru: "Отдельная строка"
-  fr: "Ligne dédiée"
-  ko: "별도의 줄"
-  th: "แถวแยกต่างหาก"
-  vi: Hàng riêng
-  it: Riga propria
-  pl: Osobny wiersz
-  uk: Окремий рядок
-  sk: Vlastný riadok
-  cs: Samostatný řádek
+  en: "Below title bar"
+  zh-TW: "標題列下方"
+  zh-CN: "标题栏下方"
+  de: "Unter der Titelleiste"
+  es: "Debajo de la barra de título"
+  pt-BR: "Abaixo da barra de título"
+  ja: "タイトルバーの下"
+  ru: "Под строкой заголовка"
+  fr: "Sous la barre de titre"
+  ko: "제목 표시줄 아래"
+  th: "ใต้แถบชื่อเรื่อง"
+  vi: "Dưới thanh tiêu đề"
+  it: "Sotto la barra del titolo"
+  pl: "Pod paskiem tytułu"
+  uk: "Під рядком заголовка"
+  sk: "Pod záhlavím okna"
+  cs: "Pod záhlavím okna"
 layout.peer:
   en: "Copy to and Move to the other side"
   zh-TW: "複製到、移動到另一側"

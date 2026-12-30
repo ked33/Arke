@@ -50,14 +50,17 @@ pub(super) fn width_label(width: u16) -> Cow<'static, str> {
 pub(super) fn tab_max_width(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
     // A width from an imported file can fall between the presets. Keep it selectable.
     let current = p.s.tab_max_width;
-    let mut widths = vec![80, 100, 120, 140, 160, 180, 200, 240, 280, 320, 400];
+    let mut widths = vec![
+        crate::settings::TAB_MIN_WIDTH, 100, 120, 140, 160, 180, 200, 240, 280, 320, 400,
+    ];
     if current != 0 && let Err(at) = widths.binary_search(&current) {
         widths.insert(at, current);
     }
     widths.push(0);
     let options: Vec<_> = widths.into_iter().map(|w| (w, width_label(w))).collect();
-    sub_row(
+    sub_row_with(
         t!("settings.tab_max_width"),
+        Some(t!("settings.tab_max_width_desc")),
         choice(
             "tab-max-width",
             &options,

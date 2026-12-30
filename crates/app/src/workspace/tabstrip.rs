@@ -1,13 +1,6 @@
-//! Tabs on top when they don't all fit (#533, #541): how narrow a tab gets before the strip
-//! scrolls, the close button that only takes room from the title where it shows, and the scroll
-//! buttons at the ends of the strip that show there are more tabs and step to them. With the tabs
-//! in the title bar (`workspace/title_bar.rs`) they shrink further, to their icon, and an "All
-//! tabs" list takes the place of the scroll buttons; what else the row leaves out to keep its
-//! drag area is [`title_fold`]'s.
-//!
-//! Everything here reads what the strip's scroll handle already holds from the last layout (its
-//! bounds, offset, largest offset and the tabs' places); the title row only measures the parts
-//! of it that don't depend on the tabs ([`TitleCells`]).
+//! Tabs on top use their measured widths on either strip. GPUI places equal-height slots
+//! in rows or scrolls them horizontally. The scroll handle supplies the last layout for
+//! the shared height, overflow controls, hover and hit testing.
 
 use std::ops::Range;
 use std::rc::Rc;
@@ -20,25 +13,15 @@ use gpui::{
 use super::Workspace;
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
-use crate::settings::{DEFAULT_TAB_WIDTH, SettingsStore};
+use crate::settings::{SettingsStore, TAB_MIN_WIDTH};
 use crate::theme;
 
-/// The narrowest an unpinned tab on top gets (logical pixels at 100%) before the strip scrolls
-/// instead. It leaves 122 px of title on an inactive tab and 98 px on the active or hovered one
-/// (its close button takes the rest): about 7 and 6 CJK characters at the 14 px UI size, about 16
-/// and 12 Latin ones, so tabs on similar folders still read apart.
-pub(super) const TAB_MIN_W: f32 = 160.;
+/// Minimum width of a top tab, before clipping to a very narrow viewport.
+pub(super) fn tab_min_width() -> Pixels {
+    theme::scaled_px(f32::from(TAB_MIN_WIDTH))
+}
 
-/// The narrowest a tab in the title bar gets (logical pixels at 100%) before the "All tabs"
-/// button shows (U-2-4): its icon and, on the active one, its close button.
-pub(super) const TITLE_TAB_MIN_W: f32 = 56.;
-
-/// The width of a pinned tab on top (logical pixels at 100%).
-pub(super) const PINNED_TAB_W: f32 = 132.;
-
-/// The least room the title bar keeps empty to drag the window by, with the tabs in it: about a
-/// button and a half, enough to grab the window. The tabs take the rest at their normal width
-/// before they shrink.
+/// Keep enough empty title bar to drag the window.
 pub(super) fn drag_min() -> Pixels {
     theme::scaled_px(48.)
 }
@@ -46,7 +29,7 @@ pub(super) fn drag_min() -> Pixels {
 /// The title row's room besides its controls, with the tabs in it: the drag spaces at its start
 /// and between its groups.
 pub(super) fn title_chrome() -> Pixels {
-    theme::s_8() + theme::s_4() * 2.
+    theme::s_8() + theme::s_4()
 }
 
 /// What rounding may leave of an offset at either end.
@@ -59,6 +42,8 @@ const EDGE: Pixels = px(0.5);
 pub(super) struct TitleCells {
     /// The whole row.
     pub(super) row: Rc<std::cell::Cell<Pixels>>,
+    /// Mark, Settings and Workspaces when the sidebar is hidden.
+    pub(super) lead: Rc<std::cell::Cell<Pixels>>,
     /// The operations button, the window buttons and the space after them.
     pub(super) tail: Rc<std::cell::Cell<Pixels>>,
 }
@@ -77,19 +62,17 @@ impl TitleFold {
     pub(super) const KEPT: Self = Self { new_tab: true };
 }
 
-/// What the title row keeps (`row` wide; `fixed`: its controls that always stay, the navigation
-/// group and the operations and window buttons, with the spaces between). The tabs give way
-/// first, down to nothing beside the "All tabs" button (`list`); then "+" (`new_tab`) goes into
-/// that list, so the drag area keeps `drag`. Before the row was laid out (`row` zero) it stays.
+/// When the controls, drag area and one minimum-width tab no longer fit, replace "+"
+/// with the list. Its menu still offers a new tab. Keep "+" until the first measurement.
 pub(super) fn title_fold(
     row: Pixels,
     fixed: Pixels,
     new_tab: Pixels,
-    list: Pixels,
+    minimum: Pixels,
     drag: Pixels,
 ) -> TitleFold {
     TitleFold {
-        new_tab: row <= Pixels::ZERO || fixed + list + drag + new_tab <= row,
+        new_tab: row <= Pixels::ZERO || fixed + minimum + drag + new_tab <= row,
     }
 }
 
@@ -165,9 +148,8 @@ pub(super) struct Strip {
     /// The tab on top the pointer rests on (its place), as the strip was last laid out: its
     /// close button shows and takes its room from the title.
     pub(super) hovered: Rc<std::cell::Cell<Option<usize>>>,
-    /// Slot widths before the first mouse close, held until the pointer leaves (#488).
-    /// The next tab takes the closed tab's slot, keeping its close button under the pointer.
-    pub(super) hold: Option<Vec<Pixels>>,
+    /// Only the slot under the pointer stays the same width across mouse closes (#488).
+    pub(super) hold: Option<(usize, Pixels)>,
 }
 
 /// Whether the tabs overflow the strip and which ways it can scroll, as last laid out.
@@ -268,9 +250,14 @@ fn extra_limit(window: &Window) -> Pixels {
     pitch * extra
 }
 
+/// Use the final height limit, even during the frame before the strip has grown.
+pub(super) fn wrapped_overflow(scroll: &ScrollHandle, window: &Window) -> bool {
+    wrapped_extra(scroll) > extra_limit(window) + EDGE
+}
+
 impl Workspace {
     pub(super) fn wrap_tabs(cx: &App) -> bool {
-        Self::strip_own_row(cx)
+        Self::horizontal_tabs(cx)
             && SettingsStore::try_global(cx).is_some_and(|s| s.read(cx).settings.wrap_tabs)
     }
 
@@ -443,107 +430,102 @@ impl Workspace {
         .into_any_element()
     }
 
-    /// Preferred width before the row distributes space. Ordinary tabs keep their usual
-    /// width unless the cap is smaller or a long name can use a larger allowance.
-    /// When close buttons are enabled, include their width even before hover.
+    /// Measure the same labels and fixed parts drawn by Sidebar::render_tab. The width
+    /// stays stable across hover and selection, even when the close button is enabled.
     pub(super) fn tab_width(
         &self,
         part: &StripPart,
         ix: usize,
-        in_title: bool,
         window: &Window,
         cx: &mut App,
     ) -> Pixels {
         let store = SettingsStore::global(cx);
         let settings = &store.read(cx).settings;
-        let max = settings.tab_max_width;
-        let limit = if max == 0 {
-            Pixels::MAX
-        } else {
-            theme::scaled_px(f32::from(max))
+        let snap = |width| window.pixel_snap(width);
+        let minimum = snap(tab_min_width());
+        let limit = match settings.tab_max_width {
+            0 => Pixels::MAX,
+            max => snap(theme::scaled_px(f32::from(max))),
         };
-        let normal = theme::scaled_px(f32::from(DEFAULT_TAB_WIDTH)).min(limit);
-        let pinned = self.tabs[ix].pinned;
-        if pinned && in_title {
-            return theme::scaled_px(PINNED_TAB_W).min(limit);
-        }
-        if !pinned {
-            if let Some(&held) = self.strips[part.side]
-                .hold
-                .as_ref()
-                .and_then(|widths| widths.get(ix - part.tabs.start))
-            {
-                return held.min(limit);
-            }
-            if normal == limit {
-                return normal;
-            }
-        }
         let sidebar = self.sidebar.read(cx);
         let Some(row) = sidebar.props.tabs.rows.get(ix) else {
-            return normal;
+            return minimum;
         };
-        if sidebar.tab_rename_input(row.id).is_some() || (row.is_split() && normal == limit) {
-            return normal;
-        }
-        let title = row.full_title();
-        let text = if title.is_empty() {
-            Pixels::ZERO
-        } else {
-            let run = gpui::TextRun {
-                len: title.len(),
-                font: theme::ui_font_at(gpui::FontWeight::NORMAL),
-                color: gpui::Hsla::default(),
-                background_color: None,
-                underline: None,
-                strikethrough: None,
-            };
-            let size = if pinned {
-                theme::fs_13()
+        if !row.pinned
+            && let Some((slot, width)) = self.strips[part.side].hold
+            && slot == ix - part.tabs.start
+        {
+            // The first right-hand slot on a combined strip includes the divider.
+            // The renderer adds this padding outside the tab's own width.
+            let divider = if part.line_at == Some(ix) {
+                snap(theme::s_8())
             } else {
-                theme::fs_14()
+                Pixels::ZERO
             };
-            window
-                .text_system()
-                .shape_line(title, size, &[run], None)
-                .width
+            return (width - divider).clamp(minimum, limit);
+        }
+
+        // A split tab gives both panes equal space. Each needs room for the wider
+        // label, its own icon, padding and gap. The separator in full_title isn't drawn.
+        let mut label = row
+            .titles
+            .iter()
+            .map(|title| tab_label_width(title.clone(), window))
+            .max()
+            .unwrap_or_default();
+        if let Some(input) = sidebar.tab_rename_input(row.id) {
+            let value = input.read(cx).text().to_owned();
+            label = label
+                .max(tab_label_width(value.into(), window) + theme::s_16())
+                .max(theme::scaled_px(96.));
+        }
+        // Taffy snaps the individual lengths to device pixels before laying out a row.
+        let label = (label * window.scale_factor()).ceil() / window.scale_factor();
+        let icon = snap(theme::icon());
+        let gap = if row.is_split() {
+            snap(theme::s_4())
+        } else {
+            snap(theme::s_8())
         };
-        // Pinned tabs fit their title and pin (#1513). A split tab has two folder icons.
-        let chrome = theme::s_8() * 2. + theme::icon() + theme::s_6();
-        let (least, end) = if pinned {
-            (
-                theme::scaled_px(TITLE_TAB_MIN_W),
-                theme::s_8() + theme::s_20() + theme::s_2(),
-            )
+        let content = if row.is_split() {
+            let half = snap(theme::s_4()) + icon + snap(theme::s_6()) * 2. + label;
+            gap + half * 2. + gap
+        } else {
+            gap + icon + gap + label
+        };
+        let end = if row.pinned {
+            gap + snap(theme::s_20()) + snap(theme::s_6())
         } else if settings.hide_tab_close_button {
-            (normal, Pixels::ZERO)
+            snap(theme::s_6())
         } else {
-            (normal, close_room())
+            snap(theme::s_6() + close_room())
         };
-        let second = if row.is_split() {
-            theme::icon() + theme::s_8()
-        } else {
-            Pixels::ZERO
-        };
-        (text + chrome + end + second).max(least).min(limit)
+        snap(content + end).clamp(minimum, limit)
     }
 
-    /// Keep each slot in place across consecutive closes, even for mixed title widths.
+    /// A mouse close holds only the vacated slot, and only on a single line.
     pub(super) fn hold_tab_widths(&mut self, ix: usize) {
-        let side = usize::from(self.two_strips() && self.is_right(ix));
-        let strip = &mut self.strips[side];
+        let (strip, at) = self.strip_of(ix);
         let scroll = &strip.scroll;
-        if strip.hold.is_some() || scroll.children_count() == 0 {
-            return;
+        let hold = if ix + 1 < self.side_range(self.is_right(ix)).end
+            && wrapped_extra(scroll) == Pixels::ZERO
+        {
+            scroll.bounds_for_item(at).map(|b| (at, b.size.width))
+        } else {
+            None
+        };
+        let side = usize::from(self.two_strips() && self.is_right(ix));
+        self.release_tab_widths();
+        self.strips[side].hold = hold;
+    }
+
+    /// A resize can wrap a strip while the pointer is still on it.
+    pub(super) fn release_wrapped_widths(&mut self) {
+        for strip in &mut self.strips {
+            if strip.hold.is_some() && wrapped_extra(&strip.scroll) > Pixels::ZERO {
+                strip.hold = None;
+            }
         }
-        strip.hold = (0..scroll.children_count())
-            .map(|at| {
-                scroll
-                    .bounds_for_item(at)
-                    .map(|b| b.size.width)
-                    .filter(|w| *w > Pixels::ZERO)
-            })
-            .collect();
     }
 
     /// The tabs take their normal widths again. Whether they were held.
@@ -574,19 +556,21 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let places: Vec<(Pixels, Pixels)> = (0..self.tabs.len())
-            .map(|ix| {
-                let (strip, at) = self.strip_of(ix);
-                let view = strip.scroll.bounds();
-                let dx = strip.scroll.offset().x;
-                strip.scroll.bounds_for_item(at).map_or(
-                    (Pixels::ZERO, Pixels::ZERO),
-                    |b| ((b.left() + dx).max(view.left()), (b.right() + dx).min(view.right())),
-                )
-            })
-            .collect();
-        if let Some(ix) = tab_in_column(&places, x) {
-            self.activate(ix, window, cx);
+        let (left, right) = self.strip_parts();
+        for part in [Some(left), right].into_iter().flatten() {
+            let scroll = &self.strips[part.side].scroll;
+            let view = scroll.bounds();
+            if x < view.left() || x >= view.right() {
+                continue;
+            }
+            let slots = part.tabs.enumerate().filter_map(|(at, ix)| {
+                scroll.bounds_for_item(at).map(|bounds| (ix, bounds))
+            });
+            let at = point(x, view.top()) - scroll.offset();
+            if let Some(ix) = tab_in_column(slots, at) {
+                self.activate(ix, window, cx);
+            }
+            return;
         }
     }
 }
@@ -598,12 +582,39 @@ pub(super) fn top_edge_reach() -> Pixels {
     ((theme::h_bar() - theme::h_row()) / 2.).max(Pixels::ZERO)
 }
 
-/// The tab whose column (its left and right, in the order of the tabs) holds `x`. A tab with no
-/// place yet (empty) holds nothing.
-fn tab_in_column(places: &[(Pixels, Pixels)], x: Pixels) -> Option<usize> {
-    places
-        .iter()
-        .position(|&(left, right)| left < right && left <= x && x < right)
+/// Project only the first visible row onto the screen edge, even when the viewport
+/// starts inside a gap. Both the point and the slots are in unscrolled coordinates.
+fn tab_in_column(
+    slots: impl Iterator<Item = (usize, gpui::Bounds<Pixels>)>,
+    at: Point<Pixels>,
+) -> Option<usize> {
+    let mut visible = slots
+        .skip_while(|(_, bounds)| bounds.bottom() <= at.y)
+        .peekable();
+    let top = visible.peek()?.1.top();
+    visible
+        .take_while(|(_, bounds)| bounds.top() == top)
+        .find(|(_, bounds)| bounds.left() <= at.x && at.x < bounds.right())
+        .map(|(ix, _)| ix)
+}
+
+/// Top tabs inherit the workspace's regular 14 px UI font, including pinned tabs.
+fn tab_label_width(title: gpui::SharedString, window: &Window) -> Pixels {
+    if title.is_empty() {
+        return Pixels::ZERO;
+    }
+    let run = gpui::TextRun {
+        len: title.len(),
+        font: theme::ui_font_at(gpui::FontWeight::NORMAL),
+        color: gpui::Hsla::default(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    window
+        .text_system()
+        .shape_line(title, theme::fs_14(), &[run], None)
+        .width
 }
 
 #[cfg(test)]
@@ -641,17 +652,20 @@ mod tests {
     }
 
     #[test]
-    fn the_edge_click_finds_the_tab_in_its_column() {
-        let items = tabs(3, 100.);
-        assert_eq!(tab_in_column(&items, px(0.)), Some(0));
-        assert_eq!(tab_in_column(&items, px(99.)), Some(0));
-        assert_eq!(tab_in_column(&items, px(100.)), Some(1));
-        assert_eq!(tab_in_column(&items, px(299.)), Some(2));
-        assert_eq!(tab_in_column(&items, px(300.)), None, "after the last");
-        assert_eq!(tab_in_column(&items, px(-1.)), None, "before the first");
-        // A tab not laid out yet holds no column.
-        let unplaced = [(px(0.), px(0.)), (px(0.), px(80.))];
-        assert_eq!(tab_in_column(&unplaced, px(10.)), Some(1));
+    fn the_edge_click_uses_only_the_first_visible_row() {
+        let slot = |x, y| gpui::Bounds::new(point(px(x), px(y)), gpui::size(px(100.), px(30.)));
+        let slots = [slot(0., 0.), slot(100., 0.), slot(0., 34.)];
+        let hit = |x, y| tab_in_column(slots.iter().copied().enumerate(), point(px(x), px(y)));
+        assert_eq!(hit(0., 0.), Some(0));
+        assert_eq!(hit(99., 0.), Some(0));
+        assert_eq!(hit(100., 0.), Some(1));
+        assert_eq!(hit(200., 0.), None);
+        assert_eq!(hit(-1., 0.), None);
+        assert_eq!(hit(50., 29.), Some(0));
+        assert_eq!(hit(50., 31.), Some(2));
+        assert_eq!(hit(50., 34.), Some(2));
+        assert_eq!(hit(150., 34.), None);
+        assert_eq!(hit(50., 64.), None);
     }
 
     #[test]
@@ -690,22 +704,12 @@ mod tests {
         assert_eq!(x, px(0.), "then the first");
     }
 
-    /// The title row at 720 px with the full sidebar (248): 472 px, with the window buttons and
-    /// the space around them (132), the list button (32) and the drag area (160).
     #[test]
     fn the_title_row_keeps_its_drag_area() {
-        let fold =
-            |row: f32, nav: f32| title_fold(px(row), px(132. + nav), px(32.), px(32.), px(160.));
-        let all = TitleFold::KEPT;
-        // Navigation in the sidebar: room for everything (the tabs shrink beside them).
-        assert_eq!(fold(472., 0.), all);
-        // The navigation group in the title bar too (three buttons, 100 px) still leaves "+" its
-        // place; with a fourth button it goes into the list.
-        assert_eq!(fold(472., 100.), all);
-        assert_eq!(fold(472., 134.), TitleFold { new_tab: false });
-        // A wide window keeps them; one not laid out yet too.
-        assert_eq!(fold(1252., 134.), all);
-        assert_eq!(fold(0., 134.), all);
+        let fold = |row| title_fold(px(row), px(152.), px(32.), px(80.), px(48.));
+        assert_eq!(fold(312.), TitleFold::KEPT);
+        assert_eq!(fold(311.), TitleFold { new_tab: false });
+        assert_eq!(fold(0.), TitleFold::KEPT);
     }
 
     #[test]

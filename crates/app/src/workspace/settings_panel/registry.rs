@@ -1905,7 +1905,7 @@ mod tests {
             theme: crate::settings::ThemeMode::Dark,
             show_created: true,
             tab_max_width: 120,
-            wrap_tabs: true,
+            wrap_tabs: false,
             hide_tab_close_button: false,
             external_copy: "copy.exe".to_owned(),
             ..Settings::default()
