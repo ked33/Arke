@@ -18,8 +18,17 @@ use crate::settings::Settings;
 const MAX_ROWS: usize = 512;
 const SEP: &str = " › ";
 
+fn digest(text: &str) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(64);
+    for byte in Sha256::digest(text.as_bytes()).iter() {
+        write!(&mut out, "{byte:02x}").expect("writing to a String");
+    }
+    out
+}
+
 pub(in crate::explorer::menu) fn app_id(program: &str) -> String {
-    format!("app:{:x}", Sha256::digest(program.to_lowercase().as_bytes()))
+    format!("app:{}", digest(&program.to_lowercase()))
 }
 
 fn scope(kind: MenuKind) -> &'static str {
@@ -36,7 +45,7 @@ fn scope(kind: MenuKind) -> &'static str {
 
 fn id(kind: MenuKind, path: &str, verb: Option<&str>) -> String {
     let role = verb.map_or_else(|| "open".to_owned(), |v| format!("run:{v}"));
-    format!("windows:{}:{role}:{:x}", scope(kind), Sha256::digest(path.as_bytes()))
+    format!("windows:{}:{role}:{}", scope(kind), digest(path))
 }
 
 pub(in crate::explorer::menu) fn cached(kind: MenuKind, row: &menu_rows::Row) -> Option<String> {
