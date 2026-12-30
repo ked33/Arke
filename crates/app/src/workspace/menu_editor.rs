@@ -1498,7 +1498,8 @@ fn kind_bar(editor: &Editor, ui: &Ui, weak: &WeakEntity<SettingsPanel>) -> AnyEl
                     theme::text_muted()
                 })
                 .child(if editor.access_mode {
-                    t!("menuorder.access_hint").into_owned()
+                    let key = crate::explorer::menu_bindings::TEMPORARY_KEY.to_ascii_uppercase();
+                    t!("menuorder.access_hint", key = key).into_owned()
                 } else if refused {
                     t!("menuorder.no_line").into_owned()
                 } else {

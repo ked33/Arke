@@ -1112,6 +1112,11 @@ const SHARED_STATE: &[(&str, &str)] = &[
     ("explorer/dnd/hold.rs NEXT", "id counter; never drawn"),
     ("explorer/menu/archive.rs NEXT", "id counter; never drawn"),
     (
+        "explorer/menu/bindings/catalog.rs KNOWN",
+        "bounded discovery history on the UI thread, copied when the access editor opens; \
+         open menus resolve keys from their own rows, never from this history",
+    ),
+    (
         "explorer/menu/parts.rs ABSENT",
         "owners found gone, read only as a menu opens to decide what to draw ahead; the open menu itself is changed by the `Coming` event, which redraws it, and no other view follows it",
     ),

@@ -42,7 +42,7 @@ pub(super) fn open_with_submenu(apps: &[OpenWithApp]) -> MenuEntry {
     children.extend(
         apps.iter()
             .enumerate()
-            .map(|(ix, app)| item(app.name.clone(), None, C::OpenWith(ix))),
+            .map(|(ix, app)| program_row(app.name.clone(), app, ix)),
     );
     children.push(MenuEntry::Separator);
     children.push(item(
@@ -69,8 +69,16 @@ pub(super) fn open_with_submenu(apps: &[OpenWithApp]) -> MenuEntry {
     }
 }
 
-/// The row of the `ix`th app Windows offers: its name, with its icon (Arke's "Open with" icon
-/// for a packaged app, whose icon isn't in a file).
+/// An app added in Settings. Folder and file menus share the program's access key.
+pub(super) fn program_row(label: String, app: &OpenWithApp, ix: usize) -> MenuEntry {
+    let mut entry = item(label, None, MenuCommand::OpenWith(ix));
+    if let MenuEntry::Item(row) = &mut entry {
+        row.dynamic_id = app.exe.to_str().map(super::bindings::catalog::app_id);
+    }
+    entry
+}
+
+/// An app Windows offers, with a fallback icon for packaged apps.
 fn type_app_row(ix: usize, app: &TypeApp) -> MenuEntry {
     let icon = app
         .icon
@@ -79,6 +87,7 @@ fn type_app_row(ix: usize, app: &TypeApp) -> MenuEntry {
         .map(MenuIcon::new);
     match item(app.name.clone(), None, MenuCommand::OpenWithType(ix)) {
         MenuEntry::Item(row) => MenuEntry::Item(MenuItem {
+            dynamic_id: (!app.id.is_empty()).then(|| super::bindings::catalog::app_id(&app.id)),
             glyph: icon.is_none().then_some(Icon::OpenWith),
             icon,
             ..row
@@ -269,6 +278,7 @@ impl Explorer {
             .enumerate()
             .map(|(ix, app)| type_app_row(ix, app))
             .collect();
+        super::bindings::catalog::remember_apps(&rows);
         menu.type_apps = apps;
         let is_open = menu.open == path;
         let Some(children) = menu.rows_at_mut(&path) else {
@@ -290,6 +300,8 @@ impl Explorer {
             children.remove(0);
         }
         let after = children.len();
+        let keys = &SettingsStore::global(cx).read(cx).settings.menu_access_keys;
+        super::bindings::apply(children, keys);
         let first_now = children.iter().position(MenuEntry::selectable);
         // Rows came or went at the top only: the ones below keep their distance from the end.
         if is_open {
@@ -383,5 +395,26 @@ mod tests {
         ];
         let kept: Vec<String> = not_added(apps, &added).into_iter().map(|a| a.id).collect();
         assert_eq!(kept, [r"C:\Windows\notepad.exe"]);
+    }
+
+    #[test]
+    fn the_key_follows_the_application_after_a_reorder() {
+        use crate::explorer::menu::{bindings, MenuEntry};
+        let target = app(r"C:\tools\app.exe");
+        let old = super::type_app_row(0, &target);
+        let MenuEntry::Item(row) = &old else { unreachable!() };
+        let id = bindings::item_id(row).unwrap();
+        assert!(!id.contains("tools"));
+        let mut rows = [
+            super::type_app_row(0, &app("Another.App")),
+            super::type_app_row(1, &target),
+        ];
+        bindings::catalog::remember_apps(&rows);
+        let settings = crate::settings::Settings::default();
+        assert!(bindings::sections(crate::explorer::MenuKind::File, &settings)
+            .iter().flat_map(|s| &s.rows).any(|r| r.id == id));
+        bindings::apply(&mut rows, &bindings::Overrides::from([(id, "9".into())]));
+        assert!(matches!(&rows[0], MenuEntry::Item(r) if r.access.is_none()));
+        assert!(matches!(&rows[1], MenuEntry::Item(r) if r.access.is_some_and(|a| a.key == '9')));
     }
 }

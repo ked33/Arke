@@ -71,6 +71,7 @@ fn side_rows(
             label: label.clone(),
             command: command(ix, action),
             access,
+            access_name: super::menu::binding_name(label, action),
             icon: menu_glyph(action),
             checked: menu_checked(action),
             danger: false,

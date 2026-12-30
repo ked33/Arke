@@ -101,6 +101,9 @@ pub(super) fn new_rows(list: &NewList) -> Vec<MenuEntry> {
         };
         if let MenuEntry::Item(entry) = &mut entry {
             entry.icon.clone_from(&row.icon);
+            if matches!(entry.command, C::NewOfType(_)) && !row.kind.ext.is_empty() {
+                entry.dynamic_id = Some(format!("new:{}", row.kind.ext.to_lowercase()));
+            }
         }
         rows.push(entry);
     }
@@ -116,7 +119,35 @@ pub(super) fn new_rows(list: &NewList) -> Vec<MenuEntry> {
         );
     }
     decorate(&mut rows);
+    super::bindings::catalog::remember_types(&rows);
     rows
+}
+
+#[cfg(test)]
+#[test]
+fn file_type_access_follows_the_extension() {
+    use super::{MenuKind, bindings};
+    let list = NewList {
+        types: Arc::from([NewRow {
+            kind: NewType {
+                ext: ".example".into(),
+                label: "Example".into(),
+                item_name: None,
+                fill: crate::shell::NewFill::Empty,
+                rename: true,
+                icon: None,
+            },
+            icon: None,
+        }]),
+        shortcut: None,
+    };
+    let mut rows = new_rows(&list);
+    let settings = crate::settings::Settings::default();
+    assert!(bindings::sections(MenuKind::Background, &settings)
+        .iter().flat_map(|s| &s.rows).any(|r| r.id == "new:.example"));
+    bindings::apply(&mut rows, &bindings::Overrides::from([("new:.example".into(), "7".into())]));
+    assert!(rows.iter().any(|row| matches!(row, MenuEntry::Item(item)
+        if item.command == MenuCommand::NewOfType(0) && item.access.is_some_and(|a| a.key == '7'))));
 }
 
 impl ContextMenu {

@@ -643,6 +643,10 @@ impl Workspace {
                     cx.stop_propagation();
                     return;
                 }
+                if this.record_sidebar_access(&event.keystroke, window, cx) {
+                    cx.stop_propagation();
+                    return;
+                }
                 if own_key && this.menu_has_keys(window, cx) {
                     return;
                 }

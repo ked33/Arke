@@ -94,6 +94,7 @@ pub(crate) struct SideRow {
     /// the window's own.
     pub(crate) command: MenuCommand,
     pub(crate) access: Option<Access>,
+    pub(crate) access_name: Option<&'static str>,
     /// The icon of a row of the window's own.
     pub(crate) icon: Option<Icon>,
     /// It shows a check.
@@ -127,10 +128,7 @@ fn entry_of(row: SideRow) -> MenuEntry {
         let shortcut = row.shortcut.as_deref().map(kept);
         return MenuEntry::Item(MenuItem {
             access: row.access,
-            access_name: match row.command {
-                MenuCommand::RevealInExplorer => Some("open_explorer"),
-                _ => None,
-            },
+            access_name: row.access_name,
             glyph: row.icon,
             checked: row.checked,
             danger: row.danger,
@@ -144,7 +142,7 @@ fn entry_of(row: SideRow) -> MenuEntry {
     MenuEntry::Submenu {
         label: row.label,
         access: row.access,
-        access_name: key,
+        access_name: row.access_name.or(key),
         enabled: true,
         icon: None,
         glyph: row.icon,

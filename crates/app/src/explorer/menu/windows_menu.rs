@@ -361,7 +361,7 @@ impl ContextMenu {
         let new_len = rows.len();
         self.entries.splice(slot..old_end, rows);
         self.inline_len = new_len;
-        super::bindings::apply(&mut self.entries, &self.access_keys);
+        super::bindings::refresh(self);
         // The rows it opened with stay where they are (`recall.rs`), also one whose name is
         // another now; only a pin makes them fewer.
         let in_place = self.rows_stay() && new_len >= before.len();
@@ -1711,6 +1711,7 @@ fn coming_row(key: &str, ix: usize) -> Option<MenuEntry> {
         access,
         access_name: None,
         access_skip: None,
+        dynamic_id: None,
         shortcut: None,
         command: MenuCommand::PinPending(ix),
         enabled: true,

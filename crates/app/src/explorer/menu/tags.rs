@@ -56,6 +56,10 @@ pub(super) struct TagMenu {
 }
 
 impl TagMenu {
+    pub(super) fn empty(&self, cx: &App) -> bool {
+        self.find.typed(cx).is_empty()
+    }
+
     /// Reads what all of `targets` have.
     fn read(&mut self, targets: &[(PathBuf, bool)], cx: &App) {
         self.has = shared(targets, cx);
@@ -197,7 +201,8 @@ impl ContextMenu {
         let level = self.tag_level()?;
         let rows = self.tags.find.rows(cx);
         let typed = self.tags.find.current(&rows, cx);
-        let entries = self.tags.entries(rows, cx);
+        let mut entries = self.tags.entries(rows, cx);
+        super::bindings::apply(&mut entries, &self.access_keys);
         if let Some(children) = self.level_mut(level) {
             *children = entries;
         }
@@ -274,7 +279,8 @@ impl Explorer {
             return;
         };
         menu.tags.find.clear(cx);
-        let rows = menu.tags.entries(menu.tags.find.rows(cx), cx);
+        let mut rows = menu.tags.entries(menu.tags.find.rows(cx), cx);
+        super::bindings::apply(&mut rows, &menu.access_keys);
         if let Some(MenuEntry::Submenu { children, .. }) =
             super::submenus::main_rows_mut(&mut menu.entries).find(|entry| is_tags(entry))
         {

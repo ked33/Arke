@@ -505,6 +505,8 @@ pub(crate) struct MenuItem {
     /// The access.* name belongs to the individual row, not the entry moved by a drag.
     access_name: Option<&'static str>,
     access_skip: Option<String>,
+    /// For programs and file types, the identity of the target, never its list index.
+    dynamic_id: Option<String>,
     shortcut: Option<&'static str>,
     pub(crate) command: MenuCommand,
     pub(crate) enabled: bool,
@@ -610,6 +612,7 @@ impl MenuEntry {
                     access,
                     access_name: None,
                     access_skip: None,
+                    dynamic_id: None,
                     shortcut: None,
                     command: match session {
                         Some(session) => MenuCommand::ShellPart { session, id },
@@ -735,6 +738,7 @@ const fn text_row(
         access: None,
         access_name: None,
         access_skip: None,
+        dynamic_id: None,
         shortcut,
         command,
         enabled,
@@ -889,6 +893,7 @@ pub(crate) struct ContextMenu {
     /// Top-level row index of the "Show more options" submenu.
     shell_slot: Option<usize>,
     access_keys: bindings::Overrides,
+    temporary: bindings::Temporary,
     more: more::Filter,
     /// The Windows menu's items are in the main menu instead of under "More options": its rows
     /// are kept in `source`, and `entries[shell_slot..][..inline_len]` are copies of them
@@ -1109,6 +1114,7 @@ impl ContextMenu {
             left_filling: Vec::new(),
             shell_slot: None,
             access_keys: bindings::Overrides::new(),
+            temporary: bindings::Temporary::default(),
             more: more::Filter::default(),
             expanded: false,
             source: Vec::new(),

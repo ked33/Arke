@@ -342,12 +342,22 @@ pub(crate) fn learn(kind: &str, places: Vec<Place>) {
 
 /// The items known of the kinds `of` picks, each once, the kinds used last first: what Settings
 /// shows of the other programs' items, to be placed among Arke's own (#1431).
-pub(crate) fn known_items(of: impl Fn(&str) -> bool) -> Vec<Row> {
+pub(crate) fn known_for_editor(of: impl Fn(&str) -> bool) -> (Vec<Row>, HashSet<String>) {
     let memory = MEMORY.lock();
-    merged_items(memory.kinds.iter().filter(|(kind, _)| of(kind)).map(|(_, layout)| layout))
+    merge_for_editor(memory.kinds.iter().filter(|(kind, _)| of(kind)).map(|(_, layout)| layout))
 }
 
+#[cfg(test)]
+fn known_items(of: impl Fn(&str) -> bool) -> Vec<Row> {
+    known_for_editor(of).0
+}
+
+#[cfg(test)]
 fn merged_items<'a>(layouts: impl Iterator<Item = &'a Layout>) -> Vec<Row> {
+    merge_for_editor(layouts).0
+}
+
+fn merge_for_editor<'a>(layouts: impl Iterator<Item = &'a Layout>) -> (Vec<Row>, HashSet<String>) {
     let mut rows: Vec<Row> = Vec::new();
     let mut ambiguous = HashSet::new();
     for layout in layouts {
@@ -378,7 +388,7 @@ fn merged_items<'a>(layouts: impl Iterator<Item = &'a Layout>) -> Vec<Row> {
             row.identity = None;
         }
     }
-    rows
+    (rows, ambiguous.into_iter().map(str::to_owned).collect())
 }
 
 /// The icon the item known by `text` had in the last menu with it.

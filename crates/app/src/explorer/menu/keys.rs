@@ -74,8 +74,34 @@ impl Explorer {
         let this = cx.weak_entity();
         cx.intercept_keystrokes(move |event, window, cx| {
             let held = this.upgrade().is_some_and(|this| {
-                this.read(cx)
-                    .menu_keeps_from_others(&event.keystroke, window, cx)
+                let key = &event.keystroke;
+                let view = this.read(cx);
+                let Some(menu) = view.context_menu.open.as_ref() else { return false };
+                if menu.focus.is_focused(window)
+                    && (key.key == super::bindings::TEMPORARY_KEY || menu.temporary.pending.is_some())
+                {
+                    return this.update(cx, |view, cx| {
+                        if let Some(menu) = view.context_menu.open.as_mut()
+                            && menu.record_temporary(key)
+                        {
+                            cx.notify();
+                            true
+                        } else {
+                            view.menu_keeps_from_others(key, window, cx)
+                        }
+                    });
+                }
+                if view.menu_tags_typing(window, cx)
+                    && !key.modifiers.modified()
+                    && menu.tags.empty(cx)
+                    && let Some(c) = super::bindings::letter(key.key_char.as_deref().unwrap_or(&key.key))
+                    && let AccessHit::Run(command @ super::MenuCommand::ToggleTag(_)) =
+                        access_hit(menu.level(menu.open.len()), menu.highlighted, c)
+                {
+                    this.update(cx, |view, cx| view.run_tag_row(command, cx));
+                    return true;
+                }
+                view.menu_keeps_from_others(key, window, cx)
             });
             if held {
                 cx.stop_propagation();
