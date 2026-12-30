@@ -21,7 +21,18 @@ pub(super) struct Recording {
     _keys: Subscription,
 }
 
-fn cancel(panel: &Panel, cx: &mut App) {
+// Conflict controls disappear when a choice is made. Return focus before the redraw.
+fn focus_page(panel: &Panel, window: &mut Window, cx: &mut App) {
+    if let Some(panel) = panel.upgrade()
+        && let Some(editor) = &panel.read(cx).menu_editor
+    {
+        let page = editor.page.clone();
+        window.focus(&page, cx);
+    }
+}
+
+fn cancel(panel: &Panel, window: &mut Window, cx: &mut App) {
+    focus_page(panel, window, cx);
     let _ = panel.update(cx, |panel, cx| {
         if let Some(editor) = &mut panel.menu_editor {
             editor.recording = None;
@@ -41,6 +52,7 @@ fn save(panel: &Panel, change: &Change, swap: bool, cx: &mut App) {
 }
 
 fn propose(panel: &Panel, row: Row, value: Option<String>, window: &mut Window, cx: &mut App) {
+    focus_page(panel, window, cx);
     let settings = &SettingsStore::global(cx).read(cx).settings;
     let change = Change::new(settings, row, value);
     if change.taken.is_empty() {
@@ -74,10 +86,10 @@ fn record(panel: &Panel, row: Row, conflict: Option<Change>, window: &mut Window
         let key = &event.keystroke;
         if key.key == "escape" {
             cx.stop_propagation();
-            cancel(&weak, cx);
+            cancel(&weak, window, cx);
         } else if !choosing {
             if key.key == "tab" {
-                cancel(&weak, cx);
+                cancel(&weak, window, cx);
                 return;
             }
             cx.stop_propagation();
@@ -124,6 +136,7 @@ fn conflict_row(panel: &Panel, change: &Change) -> AnyElement {
             let settings = &SettingsStore::global(cx).read(cx).settings;
             let now = Change::new(settings, pending.row.clone(), pending.value.clone());
             if now.taken == pending.taken && now.swap == pending.swap {
+                focus_page(&panel, window, cx);
                 save(&panel, &now, swap, cx);
             } else {
                 propose(&panel, now.row, now.value, window, cx);
@@ -155,7 +168,7 @@ fn conflict_row(panel: &Panel, change: &Change) -> AnyElement {
         .child(
             Button::new("access-cancel", t!("shortcuts.cancel").into_owned())
                 .key_stop()
-                .on_click(move |_, _, cx| cancel(&cancel_panel, cx)),
+                .on_click(move |_, window, cx| cancel(&cancel_panel, window, cx)),
         )
         .into_any_element()
 }
@@ -187,7 +200,7 @@ fn row_view(row: Row, s: &Settings, editor: &Editor, panel: &Panel, cx: &App) ->
             .tooltip(crate::workspace::tooltip(tip))
             .on_click(move |_, window, cx| {
                 if listening {
-                    cancel(&panel, cx);
+                    cancel(&panel, window, cx);
                 } else {
                     record(&panel, row.clone(), None, window, cx);
                 }

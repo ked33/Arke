@@ -44,7 +44,8 @@ impl MenuPick {
             Self::Restore => "restore",
             Self::Origin => "open_from",
             Self::Cut => "recycle_cut",
-            Self::CopyName | Self::CopyStem => return None,
+            Self::CopyName => "copy_file_name",
+            Self::CopyStem => "copy_file_name_without_extension",
             Self::Purge => "purge",
         })
     }
@@ -55,7 +56,7 @@ impl MenuPick {
             Self::Origin => "open_original_location",
             Self::CopyName => "copy_file_name",
             Self::CopyStem => "copy_file_name_without_extension",
-            Self::Cut => return Some("Ctrl+X".into()),
+            Self::Cut => "cut",
             Self::Purge => "delete",
         };
         crate::commands::key_now(id, cx).map(SharedString::from)
@@ -131,7 +132,7 @@ impl RecycleBin {
             .zip(labels.iter().zip(access))
             .map(|((ix, pick), (label, access))| SideRow {
                 label: label.clone(),
-                command: MenuCommand::Side(ix, None),
+                command: MenuCommand::Side(ix, pick.access_name()),
                 access,
                 icon: Some(pick.icon()),
                 checked: false,

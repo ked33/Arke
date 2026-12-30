@@ -898,7 +898,9 @@ fn tree_copy_relative_path(cx: &mut TestAppContext) {
         .iter()
         .position(|l| *l == tr("menu.copy_path"))
         .unwrap();
-    assert_eq!(labels[copy + 1], tr("menu.copy_relative_path"));
+    assert_eq!(labels[copy + 1], tr("cmd.copy_file_name"));
+    assert_eq!(labels[copy + 2], tr("cmd.copy_file_name_without_extension"));
+    assert_eq!(labels[copy + 3], tr("menu.copy_relative_path"));
     run_command(&view, cx, MenuCommand::CopyRelativePath);
     wait_shell("relative path", || shell.clipboard_text.lock().is_some());
     assert_eq!(

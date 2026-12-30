@@ -1047,7 +1047,14 @@ fn the_bin_menu_works_from_the_keyboard(cx: &mut TestAppContext) {
         let (role, _) = bin_reads(cx);
         assert_eq!(role, "Menu", "{keys} opens the menu, which has the keys");
         let rows = Screen::read(cx).labels("MenuItem");
-        let all = [&restore, &origin, &t!("menu.cut").into_owned(), &purge].map(String::clone);
+        let all = [
+            restore.clone(),
+            origin.clone(),
+            t!("menu.cut").into_owned(),
+            t!("cmd.copy_file_name").into_owned(),
+            t!("cmd.copy_file_name_without_extension").into_owned(),
+            purge.clone(),
+        ];
         for row in &all {
             assert!(rows.contains(row), "{keys}: {row} in {rows:?}");
         }

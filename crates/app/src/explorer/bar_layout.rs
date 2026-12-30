@@ -11,6 +11,8 @@ use gpui::{
     prelude::*,
 };
 
+use super::toolbar::ToolbarStop as _;
+use crate::workspace::TooltipBelowExt as _;
 use super::view::buttons::{ghost_button, ghost_button_signal};
 use super::{Explorer, ExplorerEvent, GoBack, GoForward, Refresh};
 use crate::assets::Icon;
@@ -130,32 +132,32 @@ impl Explorer {
             })
         };
         let el = match item {
-            Item::Back => self
-                .mark_here(div(), Mark::Item(Item::Back))
-                .on_mouse_down(MouseButton::Right, history(true))
-                .child(ghost_button(
-                    "back",
-                    Icon::ArrowLeft,
-                    can_back,
-                    crate::commands::with_key(t!("nav.back"), "go_back", cx),
-                    cx.listener(|this, _: &ClickEvent, window, cx| {
+            Item::Back | Item::Forward => {
+                let back = item == Item::Back;
+                let (id, icon, enabled, name, command) = if back {
+                    ("back", Icon::ArrowLeft, can_back, t!("nav.back"), "go_back")
+                } else {
+                    ("forward", Icon::ArrowRight, can_forward, t!("nav.forward"), "go_forward")
+                };
+                let tip = crate::commands::with_key(&name, command, cx);
+                let click = cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    if back {
                         this.go_back(&GoBack, window, cx);
-                    }),
-                ))
-                .into_any_element(),
-            Item::Forward => self
-                .mark_here(div(), Mark::Item(Item::Forward))
-                .on_mouse_down(MouseButton::Right, history(false))
-                .child(ghost_button(
-                    "forward",
-                    Icon::ArrowRight,
-                    can_forward,
-                    crate::commands::with_key(t!("nav.forward"), "go_forward", cx),
-                    cx.listener(|this, _: &ClickEvent, window, cx| {
+                    } else {
                         this.go_forward(&GoForward, window, cx);
-                    }),
-                ))
-                .into_any_element(),
+                    }
+                });
+                let button = crate::components::IconButton::new(id, icon, tip.clone())
+                    .disabled(!enabled)
+                    .into_div()
+                    .when_some(crate::commands::key_now(command, cx), |d, key| d.aria_keyshortcuts(key))
+                    .when(enabled, |d| d.toolbar_button(id, click))
+                    .tooltip_below(tip);
+                self.mark_here(div(), Mark::Item(item))
+                    .on_mouse_down(MouseButton::Right, history(back))
+                    .child(button)
+                    .into_any_element()
+            }
             Item::Refresh => self.bar_item(
                 Item::Refresh,
                 ghost_button_signal(
@@ -187,7 +189,7 @@ impl Explorer {
     ) -> Option<AnyElement> {
         let buttons: Vec<_> = self.pane_buttons(window, cx)
             .into_iter()
-            .filter_map(|item| self.header_button(item, super::OpButton::Sidebar, window, cx))
+            .filter_map(|item| self.render_header_item(item, super::OpButton::Sidebar, window, cx))
             .collect();
         if buttons.is_empty() {
             return None;

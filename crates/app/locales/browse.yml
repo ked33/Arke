@@ -494,41 +494,41 @@ scope.search_in_hint:
   sk: "„%{name}“ a všetko v ňom"
   cs: "„%{name}“ a vše v ní"
 scope.chip_tip:
-  en: Search options (Alt+↓)
-  zh-TW: 搜尋選項（Alt+↓）
-  zh-CN: 搜索选项（Alt+↓）
-  de: Suchoptionen (Alt+↓)
-  es: Opciones de búsqueda (Alt+↓)
-  pt-BR: Opções de pesquisa (Alt+↓)
-  ja: 検索オプション (Alt+↓)
-  ru: "Параметры поиска (Alt+↓)"
-  fr: "Options de recherche (Alt+↓)"
-  ko: "검색 옵션 (Alt+↓)"
-  th: "ตัวเลือกการค้นหา (Alt+↓)"
-  vi: Tùy chọn tìm kiếm (Alt+↓)
-  it: Opzioni di ricerca (Alt+↓)
-  pl: Opcje wyszukiwania (Alt+↓)
-  uk: Параметри пошуку (Alt+↓)
-  sk: Možnosti vyhľadávania (Alt+↓)
-  cs: Možnosti hledání (Alt+↓)
+  en: "Search options (%{key})"
+  zh-TW: "搜尋選項（%{key}）"
+  zh-CN: "搜索选项（%{key}）"
+  de: "Suchoptionen (%{key})"
+  es: "Opciones de búsqueda (%{key})"
+  pt-BR: "Opções de pesquisa (%{key})"
+  ja: "検索オプション (%{key})"
+  ru: "Параметры поиска (%{key})"
+  fr: "Options de recherche (%{key})"
+  ko: "검색 옵션 (%{key})"
+  th: "ตัวเลือกการค้นหา (%{key})"
+  vi: "Tùy chọn tìm kiếm (%{key})"
+  it: "Opzioni di ricerca (%{key})"
+  pl: "Opcje wyszukiwania (%{key})"
+  uk: "Параметри пошуку (%{key})"
+  sk: "Možnosti vyhľadávania (%{key})"
+  cs: "Možnosti hledání (%{key})"
 scope.open_hint:
-  en: Alt+↓ for options
-  zh-TW: 按 Alt+↓ 調整選項
-  zh-CN: 按 Alt+↓ 调整选项
-  de: Alt+↓ für Optionen
-  es: Alt+↓ para ver opciones
-  pt-BR: Alt+↓ para opções
-  ja: Alt+↓ でオプション
-  ru: "Alt+↓ — параметры"
-  fr: "Alt+↓ pour les options"
-  ko: "Alt+↓: 옵션"
-  th: "กด Alt+↓ เพื่อดูตัวเลือก"
-  vi: Nhấn Alt+↓ để xem tùy chọn
-  it: Alt+↓ per le opzioni
-  pl: Alt+↓ — opcje
-  uk: Alt+↓ — параметри
-  sk: Alt+↓ – možnosti
-  cs: Alt+↓ pro možnosti
+  en: "%{key} for options"
+  zh-TW: "按 %{key} 調整選項"
+  zh-CN: "按 %{key} 调整选项"
+  de: "%{key} für Optionen"
+  es: "%{key} para ver opciones"
+  pt-BR: "%{key} para opções"
+  ja: "%{key} でオプション"
+  ru: "%{key} — параметры"
+  fr: "%{key} pour les options"
+  ko: "%{key}: 옵션"
+  th: "กด %{key} เพื่อดูตัวเลือก"
+  vi: "Nhấn %{key} để xem tùy chọn"
+  it: "%{key} per le opzioni"
+  pl: "%{key} — opcje"
+  uk: "%{key} — параметри"
+  sk: "%{key} – možnosti"
+  cs: "%{key} pro možnosti"
 scope.keys_hint:
   en: "Arrows to move · Enter to choose · Esc to close"
   zh-TW: "方向鍵移動 · Enter 選擇 · Esc 關閉"
