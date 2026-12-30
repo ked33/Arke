@@ -412,6 +412,7 @@ struct Snapshot {
     hidden: Vec<String>,
     pinned: Vec<String>,
     access: std::collections::BTreeMap<String, String>,
+    shortcuts: crate::settings::MenuShortcuts,
     /// What is known of the pinned commands, forgotten as they are unpinned.
     known: crate::settings::KnownPins,
 }
@@ -424,6 +425,7 @@ impl Snapshot {
             pinned: s.menu_pinned.clone(),
             known: s.known_pins(),
             access: s.menu_access_keys.clone(),
+            shortcuts: s.menu_shortcuts.clone(),
         }
     }
 
@@ -433,6 +435,7 @@ impl Snapshot {
         s.menu_pinned = self.pinned;
         s.set_known_pins(self.known);
         s.menu_access_keys = self.access;
+        s.menu_shortcuts = self.shortcuts;
     }
 }
 
@@ -1533,7 +1536,7 @@ fn title_row(
     cx: &mut Context<SettingsPanel>,
 ) -> AnyElement {
     let changed = if access_mode {
-        !s.menu_access_keys.is_empty()
+        !s.menu_access_keys.is_empty() || !s.menu_shortcuts.is_empty()
     } else {
         !(s.menu_layout.is_empty() && s.menu_hidden.is_empty())
     };
@@ -1549,10 +1552,12 @@ fn title_row(
                 edit(&weak, cx, |s, _| {
                     if access_mode {
                         s.menu_access_keys.clear();
+                        s.menu_shortcuts.clear();
                     } else {
                         s.menu_layout.clear();
                         s.menu_hidden.clear();
                         s.menu_access_keys.retain(|id, _| !menu_layout::is_submenu_key(id));
+                        s.menu_shortcuts.retain(|id, _| !menu_layout::is_submenu_key(id));
                     }
                     None
                 });

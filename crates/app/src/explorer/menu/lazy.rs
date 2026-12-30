@@ -280,6 +280,7 @@ fn put_filled(
         names.push(label.to_string());
         if depth + 1 == path.len() {
             let own = lazy.and_then(|l| l.session);
+            *lazy = None;
             let parent: Vec<&str> = names.iter().map(String::as_str).collect();
             *children = match result {
                 Ok(rows) if rows.is_empty() => vec![placeholder(t!("menu.submenu_empty"))],
@@ -301,6 +302,13 @@ impl Explorer {
     pub(super) fn fill_lazy_submenu(&mut self, level: usize, ix: usize) {
         // Arke's own submenu filled as it opens: a file's "Open with" (#821).
         self.read_type_apps(level, ix);
+        let Some(menu) = self.context_menu.open.as_ref() else { return };
+        let parent: Vec<_> = menu.open.iter().take(level).copied().collect();
+        self.fill_lazy_at(&parent, ix);
+    }
+
+    /// A shortcut can ask for a branch without changing the visible submenu stack.
+    pub(super) fn fill_lazy_at(&mut self, parent: &[usize], ix: usize) {
         let Some(menu) = self.context_menu.open.as_mut() else {
             return;
         };
@@ -308,7 +316,7 @@ impl Explorer {
         let Some(MenuEntry::Submenu {
             lazy: Some(lazy), ..
         }) = menu
-            .level_mut(level)
+            .rows_at_mut(parent)
             .and_then(|entries| entries.get_mut(ix))
         else {
             return;

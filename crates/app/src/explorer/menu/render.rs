@@ -195,7 +195,7 @@ impl Explorer {
                 .id("context-menu-keys")
                 .role(gpui::Role::Menu)
                 .aria_label(menu_a11y_label(menu))
-                .children(menu_a11y_items(menu))
+                .children(menu_a11y_items(menu, cx))
                 .absolute()
                 .size_0()
                 .key_context("ContextMenu")
@@ -603,10 +603,12 @@ impl Explorer {
                 let command = item.command;
                 let enabled = item.enabled;
                 let soon = menu.item_runs_soon(item);
+                let chord = menu.action_chord(item, cx);
                 div()
                     .id(("menu-action", ix))
                     .debug_selector(move || format!("menu-action-{command:?}"))
                     .a11y_menu_item(item.label.clone(), enabled, item.checked, lit == Some(ix))
+                    .when_some(chord.clone(), gpui::StatefulInteractiveElement::aria_keyshortcuts)
                     .flex_1()
                     .px(action_room())
                     .py(theme::s_6())
@@ -642,8 +644,10 @@ impl Explorer {
                     .when(lit == Some(ix) || soon, |d| {
                         d.bg(theme::wash_strong()).text_color(theme::text())
                     })
-                    .when(!named, |d| {
-                        d.tooltip(crate::workspace::tooltip(item.label.clone()))
+                    .when(!named || chord.is_some(), |d| {
+                        let tip = chord.map_or_else(|| item.label.to_string(),
+                            |key| format!("{}  {key}", item.label));
+                        d.tooltip(crate::workspace::tooltip(tip))
                     })
                     .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                         if *hovered {
@@ -833,6 +837,7 @@ impl Explorer {
                 .bg(theme::line())
                 .into_any_element();
         };
+        let shortcut = menu.chord_label(entry, cx).or_else(|| shortcut.map(SharedString::from));
         let key = level * LEVEL_STRIDE + ix;
         let geometry = Rc::clone(&menu.geometry);
         let popups = menu.group.clone();
@@ -880,7 +885,7 @@ impl Explorer {
                     move |this, _, cx| this.a11y_toggle_submenu(level, ix, cx),
                 )
             })
-            .when_some(shortcut, gpui::StatefulInteractiveElement::aria_keyshortcuts)
+            .when_some(shortcut.clone(), gpui::StatefulInteractiveElement::aria_keyshortcuts)
             .group(group)
             .relative()
             .h(theme::h_ctl_sm() + theme::s_4())
@@ -1033,7 +1038,7 @@ fn menu_a11y_label(menu: &ContextMenu) -> SharedString {
 /// as UI Automation's `AcceleratorKey` and `AccessKey`, and the screen reader decides whether to
 /// read them (#795). They come in the order they are drawn in: the icon buttons first when their
 /// row is at the top (#671).
-fn menu_a11y_items(menu: &ContextMenu) -> Vec<AnyElement> {
+fn menu_a11y_items(menu: &ContextMenu, cx: &App) -> Vec<AnyElement> {
     let level = menu.open.len();
     let mut items = Vec::new();
     let mut buttons = Vec::new();
@@ -1049,7 +1054,10 @@ fn menu_a11y_items(menu: &ContextMenu) -> Vec<AnyElement> {
                             item.checked,
                             menu.highlighted == Some(ix) && menu.action == ax,
                         )
-                        .when_some(item.shortcut, StatefulInteractiveElement::aria_keyshortcuts)
+                        .when_some(
+                            menu.action_chord(item, cx).or_else(|| item.shortcut.map(SharedString::from)),
+                            StatefulInteractiveElement::aria_keyshortcuts,
+                        )
                         .when_some(item.access, |d, access| {
                             d.aria_access_key(access_key_text(access))
                         })
@@ -1068,7 +1076,7 @@ fn menu_a11y_items(menu: &ContextMenu) -> Vec<AnyElement> {
                     )
                     .when(parts.submenu, |d| d.aria_expanded(false))
                     .when_some(
-                        parts.shortcut,
+                        menu.chord_label(entry, cx).or_else(|| parts.shortcut.map(SharedString::from)),
                         StatefulInteractiveElement::aria_keyshortcuts,
                     )
                     .when_some(parts.access, |d, access| {

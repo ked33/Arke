@@ -65,6 +65,7 @@ mod parts;
 mod recall;
 mod render;
 mod sample;
+mod shortcuts;
 mod side;
 mod submenus;
 mod tags;
@@ -897,6 +898,9 @@ pub(crate) struct ContextMenu {
     /// Top-level row index of the "Show more options" submenu.
     shell_slot: Option<usize>,
     access_keys: bindings::Overrides,
+    live: bindings::catalog::Live,
+    shortcut: Option<shortcuts::Pending>,
+    opened_in: Option<PathBuf>,
     temporary: bindings::Temporary,
     more: more::Filter,
     /// The Windows menu's items are in the main menu instead of under "More options": its rows
@@ -1118,6 +1122,9 @@ impl ContextMenu {
             left_filling: Vec::new(),
             shell_slot: None,
             access_keys: bindings::Overrides::new(),
+            live: bindings::catalog::Live::default(),
+            shortcut: None,
+            opened_in: None,
             temporary: bindings::Temporary::default(),
             more: more::Filter::default(),
             expanded: false,

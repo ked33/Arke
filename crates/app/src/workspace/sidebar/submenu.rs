@@ -387,7 +387,7 @@ impl Workspace {
     /// What a row that opens a submenu lists in it: the hidden items of an area, or the default
     /// folders that aren't favorites now, where picking one puts it back; or the groups a favorite
     /// can go to.
-    fn listed_rows(&self, action: &SidebarAction, cx: &gpui::App) -> Vec<SidebarRow> {
+    pub(super) fn listed_rows(&self, action: &SidebarAction, cx: &gpui::App) -> Vec<SidebarRow> {
         let Some(store) = SettingsStore::try_global(cx) else {
             return Vec::new();
         };

@@ -73,6 +73,10 @@ struct Known {
 
 impl Global for Known {}
 
+pub(super) fn reading(cx: &gpui::App) -> bool {
+    cx.try_global::<Known>().is_some_and(|known| known.reading)
+}
+
 /// The rows of a folder's "New": Folder (F), Shortcut (S), then the types by name. The text
 /// document is Arke's own command (its name, its key T); without a registration for it (or before
 /// the first read) it is Arke's own row.
@@ -161,7 +165,7 @@ impl ContextMenu {
         if self.new_list.is_none() {
             return;
         }
-        let Some(at) = self.entries.iter().position(|e| {
+        let Some(path) = self.main_row(|e| {
             matches!(
                 e,
                 MenuEntry::Submenu {
@@ -177,11 +181,11 @@ impl ContextMenu {
         super::show_keys(&mut rows, cx);
         super::bindings::apply(&mut rows, &self.access_keys);
         let count = rows.len();
-        if let Some(MenuEntry::Submenu { children, .. }) = self.entries.get_mut(at) {
+        if let Some(children) = self.rows_at_mut(&path) {
             *children = rows;
         }
         self.new_list = Some(list.clone());
-        if self.open.as_slice() == [at] && self.highlighted.is_some_and(|h| h >= count) {
+        if self.open == path && self.highlighted.is_some_and(|h| h >= count) {
             self.highlighted = None;
         }
     }

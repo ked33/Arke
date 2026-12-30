@@ -618,6 +618,7 @@ impl Explorer {
             super::bindings::apply(&mut menu.entries, &menu.access_keys);
         }
         menu.owner = Some(window.window_handle());
+        menu.opened_in = self.current_path().map(std::path::Path::to_path_buf);
         menu.mark(super::SHOWN);
         // Asked once, as the menu opens.
         if crate::platform::sys::keyboard_cues_always() {
@@ -626,6 +627,11 @@ impl Explorer {
         menu.at = crate::popup::to_screen(window, menu.position);
         menu.watch = crate::popup::close_with_window(window, cx, Self::close_menu);
         menu.watch.push(Self::hold_menu_keys(cx));
+        menu.watch.push(cx.on_blur(&menu.focus, window, |this, _, _| {
+            if let Some(menu) = this.context_menu.open.as_mut() {
+                menu.shortcut = None;
+            }
+        }));
         self.context_menu.open = Some(menu);
         // Icons of the apps added in Settings come in after the menu is shown.
         self.request_added_app_icons(cx);

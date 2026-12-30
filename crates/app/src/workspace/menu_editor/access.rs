@@ -13,7 +13,7 @@ use gpui::{
 use super::{Editor, SettingsPanel, edit};
 use crate::a11y::A11yExt as _;
 use crate::components::{Button, ButtonVariant};
-use crate::explorer::menu_bindings::{Change, Row, letter, sections};
+use crate::explorer::menu_bindings::{Change, Row, chord, letter, sections};
 use crate::settings::{Settings, SettingsStore};
 use crate::theme;
 
@@ -21,6 +21,7 @@ type Panel = WeakEntity<SettingsPanel>;
 
 pub(super) struct Recording {
     id: String,
+    combo: bool,
     conflict: Option<Change>,
     _keys: Subscription,
 }
@@ -45,24 +46,30 @@ fn cancel(panel: &Panel, window: &mut Window, cx: &mut App) {
     });
 }
 
+fn display(change: &Change, cx: &App) -> String {
+    if change.combo {
+        change.value.as_deref().map(|key| crate::commands::display(key, cx))
+    } else {
+        change.key().map(|c| c.to_string())
+    }.unwrap_or_else(|| t!("shortcuts.none").into_owned())
+}
+
 fn save(panel: &Panel, change: &Change, swap: bool, cx: &mut App) {
+    let key = display(change, cx);
     edit(panel, cx, |s, _| {
-        change.save(&mut s.menu_access_keys, swap);
-        let key = change
-            .key()
-            .map_or_else(|| t!("shortcuts.none").into_owned(), |c| c.to_string());
+        change.save_into(s, swap);
         Some(format!("{}  {key}", change.row.label))
     });
 }
 
-fn propose(panel: &Panel, row: Row, value: Option<String>, window: &mut Window, cx: &mut App) {
+fn propose(panel: &Panel, row: Row, value: Option<String>, combo: bool, window: &mut Window, cx: &mut App) {
     focus_page(panel, window, cx);
     let settings = &SettingsStore::global(cx).read(cx).settings;
-    let change = Change::new(settings, row, value);
+    let change = Change::for_key(settings, row, value, combo);
     if change.taken.is_empty() {
         save(panel, &change, false, cx);
     } else {
-        record(panel, change.row.clone(), Some(change), window, cx);
+        record(panel, change.row.clone(), combo, Some(change), window, cx);
     }
 }
 
@@ -78,7 +85,7 @@ fn pressed(key: &Keystroke) -> Option<String> {
     }
 }
 
-fn record(panel: &Panel, row: Row, conflict: Option<Change>, window: &mut Window, cx: &mut App) {
+fn record(panel: &Panel, row: Row, combo: bool, conflict: Option<Change>, window: &mut Window, cx: &mut App) {
     let id = row.id.clone();
     let choosing = conflict.is_some();
     let owner = window.window_handle().window_id();
@@ -92,13 +99,22 @@ fn record(panel: &Panel, row: Row, conflict: Option<Change>, window: &mut Window
             cx.stop_propagation();
             cancel(&weak, window, cx);
         } else if !choosing {
-            if key.key == "tab" {
+            if key.key == "tab" && !key.modifiers.control && !key.modifiers.alt {
                 cancel(&weak, window, cx);
                 return;
             }
             cx.stop_propagation();
-            if let Some(value) = pressed(key) {
-                propose(&weak, row.clone(), Some(value), window, cx);
+            let value = if combo {
+                if !key.modifiers.modified() && matches!(key.key.as_str(), "delete" | "backspace") {
+                    Some(String::new())
+                } else {
+                    chord(key)
+                }
+            } else {
+                pressed(key)
+            };
+            if let Some(value) = value {
+                propose(&weak, row.clone(), Some(value), combo, window, cx);
             }
         }
     });
@@ -107,11 +123,12 @@ fn record(panel: &Panel, row: Row, conflict: Option<Change>, window: &mut Window
             editor.said = Some(
                 conflict
                     .as_ref()
-                    .map_or_else(|| t!("shortcuts.press").into_owned(), conflict_text),
+                    .map_or_else(|| t!("shortcuts.press").into_owned(), |c| conflict_text(c, cx)),
             );
             editor.turn = editor.turn.wrapping_add(1);
             editor.recording = Some(Recording {
                 id,
+                combo,
                 conflict,
                 _keys: keys,
             });
@@ -120,43 +137,46 @@ fn record(panel: &Panel, row: Row, conflict: Option<Change>, window: &mut Window
     });
 }
 
-fn conflict_text(change: &Change) -> String {
+fn conflict_text(change: &Change, cx: &App) -> String {
     let names = change
         .taken
         .values()
         .map(ToString::to_string)
         .collect::<Vec<_>>()
         .join(", ");
-    let key = change.key().map(|c| c.to_string()).unwrap_or_default();
+    let key = display(change, cx);
     t!("shortcuts.taken", key = key, command = names).into_owned()
 }
 
-fn conflict_row(panel: &Panel, change: &Change) -> AnyElement {
+fn conflict_row(panel: &Panel, change: &Change, cx: &App) -> AnyElement {
     let take = |swap| {
         let panel = panel.clone();
         let pending = change.clone();
         move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
             // Re-check in case another window changed the layout or a binding in the meantime.
             let settings = &SettingsStore::global(cx).read(cx).settings;
-            let now = Change::new(settings, pending.row.clone(), pending.value.clone());
-            if now.taken == pending.taken && now.swap == pending.swap {
+            let now = Change::for_key(settings, pending.row.clone(), pending.value.clone(), pending.combo);
+            if now.taken == pending.taken && now.swap == pending.swap && now.swap_chord == pending.swap_chord {
                 focus_page(&panel, window, cx);
                 save(&panel, &now, swap, cx);
             } else {
-                propose(&panel, now.row, now.value, window, cx);
+                propose(&panel, now.row, now.value, now.combo, window, cx);
             }
         }
     };
     let cancel_panel = panel.clone();
+    let old = change.swap.map(|c| c.to_string()).or_else(|| {
+        change.swap_chord.as_deref().map(|key| crate::commands::display(key, cx))
+    });
     div()
         .flex()
         .flex_wrap()
         .items_center()
         .gap(theme::s_8())
         .py(theme::s_8())
-        .child(conflict_text(change))
-        .when_some(change.swap, |d, old| {
-            let key = change.key().unwrap_or_default();
+        .child(conflict_text(change, cx))
+        .when_some(old, |d, old| {
+            let key = display(change, cx);
             let text = format!("{}  {old} ↔ {key}", t!("shortcuts.swap"));
             d.child(
                 Button::new("access-swap", text)
@@ -180,7 +200,8 @@ fn conflict_row(panel: &Panel, change: &Change) -> AnyElement {
 fn row_view(row: Row, s: &Settings, editor: &Editor, panel: &Panel, cx: &App) -> AnyElement {
     let recording = editor.recording.as_ref().filter(|r| r.id == row.id);
     let conflict = recording.and_then(|r| r.conflict.as_ref());
-    let listening = recording.is_some() && conflict.is_none();
+    let listening = recording.is_some_and(|r| !r.combo) && conflict.is_none();
+    let capturing = recording.is_some_and(|r| r.combo) && conflict.is_none();
     let current = row.current(&s.menu_access_keys);
     let cap = if listening {
         t!("shortcuts.press").into_owned()
@@ -189,7 +210,32 @@ fn row_view(row: Row, s: &Settings, editor: &Editor, panel: &Panel, cx: &App) ->
     };
     let shortcut = row
         .shortcut
-        .and_then(|id| crate::commands::key_static(id, cx));
+        .and_then(|id| crate::commands::key_now(id, cx));
+    let combo = s.menu_shortcuts.get(&row.id);
+    let combo_button = {
+        let panel = panel.clone();
+        let row = row.clone();
+        let text = if capturing {
+            t!("shortcuts.press").into_owned()
+        } else {
+            combo.map_or_else(|| "+".to_owned(), |b| crate::commands::display(&b.chord, cx))
+        };
+        let title = t!("menuorder.shortcut");
+        let name = format!("{}  {title}  {text}", row.label);
+        Button::new(SharedString::from(format!("menu-chord-{}", row.id)), text)
+            .key_stop()
+            .tooltip(crate::workspace::tooltip(title.into_owned()))
+            .on_click(move |_, window, cx| {
+                if capturing {
+                    cancel(&panel, window, cx);
+                } else {
+                    record(&panel, row.clone(), true, None, window, cx);
+                }
+            })
+            .into_div()
+            .a11y_button(name)
+            .min_w(crate::theme::scaled_px(96.))
+    };
     let default = row
         .default
         .map_or_else(|| t!("shortcuts.none").into_owned(), |c| c.to_string());
@@ -206,7 +252,7 @@ fn row_view(row: Row, s: &Settings, editor: &Editor, panel: &Panel, cx: &App) ->
                 if listening {
                     cancel(&panel, window, cx);
                 } else {
-                    record(&panel, row.clone(), None, window, cx);
+                    record(&panel, row.clone(), false, None, window, cx);
                 }
             })
             .into_div()
@@ -224,7 +270,7 @@ fn row_view(row: Row, s: &Settings, editor: &Editor, panel: &Panel, cx: &App) ->
         .variant(ButtonVariant::Quiet)
         .disabled(!reset)
         .key_stop()
-        .on_click(move |_, window, cx| propose(&panel, row.clone(), None, window, cx))
+        .on_click(move |_, window, cx| propose(&panel, row.clone(), None, false, window, cx))
         .into_div()
         .a11y_button(name)
     };
@@ -239,19 +285,34 @@ fn row_view(row: Row, s: &Settings, editor: &Editor, panel: &Panel, cx: &App) ->
                 .flex()
                 .items_center()
                 .gap(theme::s_8())
-                .child(div().flex_1().min_w_0().truncate().child(row.label))
+                .child(div().flex_1().min_w_0().truncate().child(row.label.clone()))
                 .when_some(shortcut, |d, text| {
                     d.child(div().text_color(theme::text_muted()).child(text))
+                })
+                .child(combo_button)
+                .when(combo.is_some(), |d| {
+                    let panel = panel.clone();
+                    let name = format!("{}  {}  {}", row.label, t!("menuorder.shortcut"), t!("menupref.reset"));
+                    d.child(
+                        Button::new(SharedString::from(format!("menu-chord-reset-{}", row.id)), "×")
+                            .variant(ButtonVariant::Quiet)
+                            .key_stop()
+                            .on_click(move |_, window, cx| propose(&panel, row.clone(), None, true, window, cx))
+                            .into_div()
+                            .a11y_button(name),
+                    )
                 })
                 .child(button)
                 .child(reset_button),
         )
-        .children(conflict.map(|change| conflict_row(panel, change)))
+        .children(conflict.map(|change| conflict_row(panel, change, cx)))
         .into_any_element()
 }
 
 pub(super) fn draw(editor: &Editor, s: &Settings, panel: &Panel, cx: &App) -> AnyElement {
-    let mut body = div().flex().flex_col().px(theme::s_24()).pb(theme::s_16());
+    let mut body = div().flex().flex_col().px(theme::s_24()).pb(theme::s_16())
+        .child(div().text_size(theme::fs_12()).text_color(theme::text_muted())
+            .child(t!("menuorder.shortcut_hint").into_owned()));
     // Shared commands participate in every level's conflict checks, but need only one control.
     let mut seen = std::collections::HashSet::new();
     for mut section in sections(editor.kind, s) {

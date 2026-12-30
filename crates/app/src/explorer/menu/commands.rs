@@ -39,6 +39,9 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) {
         use MenuCommand as C;
+        if let Some(menu) = self.context_menu.open.as_mut() {
+            menu.shortcut = None;
+        }
         if self.run_tag_row(command, cx) {
             return;
         }

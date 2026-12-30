@@ -1275,6 +1275,61 @@ impl Workspace {
         cx.notify();
     }
 
+    pub(in crate::workspace) fn sidebar_shortcut(
+        &mut self,
+        key: &gpui::Keystroke,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        use crate::explorer::menu_bindings::{chord, shortcut_id};
+        if self.menu.is_none() || !self.menu_has_keys(window, cx) {
+            return false;
+        }
+        let Some(chord) = chord(key) else { return false };
+        self.drop_stale_menu();
+        let Some(menu) = self.menu.as_ref() else { return true };
+        let s = &crate::settings::SettingsStore::global(cx).read(cx).settings;
+        let Some(id) = shortcut_id(s, &chord) else { return false };
+        let mut hits = Vec::new();
+        for (ix, (label, action)) in menu.items.iter().enumerate() {
+            if binding_name(label, action) == Some(id) {
+                hits.push((ix, None));
+            }
+            if opens_submenu(action) && self.menu_row_enabled(action) {
+                for (name, child) in self.listed_rows(action, cx) {
+                    if binding_name(&name, &child) == Some(id) {
+                        hits.push((ix, Some(child)));
+                    }
+                }
+            }
+        }
+        if hits.is_empty() {
+            return false;
+        }
+        if hits.len() == 1 && let Some((ix, child)) = hits.pop() {
+            self.close_sub_menu(window, cx);
+            if let Some(action) = child {
+                if self.menu_row_enabled(&action) {
+                    self.run_sidebar_action(action, window, cx);
+                }
+            } else if let Some(menu) = self.menu.as_mut() {
+                menu.highlighted = Some(ix);
+                self.sidebar_menu_confirm(window, cx);
+            }
+        }
+        true
+    }
+
+    fn row_shortcut(&self, label: &str, action: &SidebarAction, cx: &App) -> Option<SharedString> {
+        if let Some(id) = binding_name(label, action)
+            && let Some(store) = crate::settings::SettingsStore::try_global(cx)
+            && let Some(binding) = store.read(cx).settings.menu_shortcuts.get(id)
+        {
+            return Some(crate::commands::display(&binding.chord, cx).into());
+        }
+        self.menu_shortcut(action, cx)
+    }
+
     pub(in crate::workspace) fn record_sidebar_access(
         &mut self,
         key: &gpui::Keystroke,
@@ -1384,7 +1439,7 @@ impl Workspace {
                     )
                     .when(opens_submenu(action), |d| d.aria_expanded(false))
                     .when_some(
-                        self.menu_shortcut(action, cx),
+                        self.row_shortcut(label, action, cx),
                         gpui::StatefulInteractiveElement::aria_keyshortcuts,
                     )
                     .when_some(menu.access.get(ix).copied().flatten(), |d, access| {
@@ -1604,7 +1659,7 @@ impl Workspace {
             };
             // Where a history folder is, so two folders of the same name tell apart.
             let detail = menu_detail(&action);
-            let shortcut = self.menu_shortcut(&action, cx);
+            let shortcut = self.row_shortcut(label, &action, cx);
             let enabled = self.menu_row_enabled(&action);
             // "Expand to open folder" in the menu of the sidebar's empty space has its check, and
             // "Show all as list" in the Favorites heading's.

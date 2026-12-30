@@ -6,6 +6,8 @@
 //! Command accelerators (the right column) never participate in this lookup.
 
 pub(super) mod catalog;
+mod shortcuts;
+pub(crate) use shortcuts::{chord, shortcut_id};
 
 use std::collections::BTreeMap;
 
@@ -237,6 +239,7 @@ impl super::ContextMenu {
 pub(super) fn refresh(menu: &mut super::ContextMenu) {
     let live = catalog::Live::read(menu);
     apply_level(&mut menu.entries, &menu.access_keys, &live);
+    menu.live = live;
     menu.temporary.apply(&mut menu.entries);
 }
 
@@ -295,6 +298,7 @@ pub(crate) struct Row {
     pub(crate) label: SharedString,
     pub(crate) default: Option<char>,
     pub(crate) shortcut: Option<&'static str>,
+    parents: Vec<String>,
 }
 
 impl Row {
@@ -304,6 +308,7 @@ impl Row {
             label: label.to_owned().into(),
             default: access.and_then(|a| letter(&a.key.to_string())),
             shortcut: None,
+            parents: Vec::new(),
         }
     }
 
@@ -594,6 +599,8 @@ pub(crate) struct Change {
     pub(crate) value: Option<String>,
     pub(crate) taken: BTreeMap<String, SharedString>,
     pub(crate) swap: Option<char>,
+    pub(crate) combo: bool,
+    pub(crate) swap_chord: Option<String>,
 }
 
 impl Change {
@@ -603,6 +610,8 @@ impl Change {
             value,
             taken: BTreeMap::new(),
             swap: None,
+            combo: false,
+            swap_chord: None,
         };
         // Reset removes just this override. Native ties are legal, and Level already
         // gives any explicit override on a neighbouring row priority over a default.

@@ -233,6 +233,14 @@ impl Explorer {
         if menu.type_apps_asked || !menu.level(level).get(ix).is_some_and(is_open_with) {
             return;
         }
+        self.request_type_apps();
+    }
+
+    pub(super) fn request_type_apps(&mut self) {
+        let Some(menu) = self.context_menu.open.as_mut() else { return };
+        if menu.type_apps_asked || menu.main_row(is_open_with).is_none() {
+            return;
+        }
         let Some((path, false)) = menu.targets.first().cloned() else {
             return;
         };

@@ -462,6 +462,7 @@ struct FakeShell {
     partial_extensions: Mutex<Vec<String>>,
     /// Whether the whole Windows menu comes back only partly read.
     partial_menu: std::sync::atomic::AtomicBool,
+    menu_on_demand: std::sync::atomic::AtomicBool,
     /// Submenus added to the end of the whole Windows menu empty, filled only when opened
     /// (lazy index is the position here): label and what filling it gives.
     lazy_submenus: Mutex<Vec<(String, Vec<crate::shell::ShellMenuEntry>)>>,
@@ -1721,6 +1722,10 @@ impl Shell for FakeShell {
             partial: self.partial_menu.load(std::sync::atomic::Ordering::Relaxed),
             filling: self.filling_menu.lock().clone(),
         })
+    }
+
+    fn shell_menu_prefetch(&self) -> bool {
+        !self.menu_on_demand.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     fn fill_shell_submenu(

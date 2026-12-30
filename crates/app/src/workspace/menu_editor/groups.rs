@@ -228,6 +228,7 @@ fn take_apart(s: &mut Settings, kind: MenuKind, key: &'static str) {
     let mut change = Change::of(s, kind);
     change.layout = menu_layout::taken_apart(&change.layout, key);
     s.menu_access_keys.remove(key);
+    s.menu_shortcuts.remove(key);
     let hidden = hidden_key(&MenuOwner::Entry(key));
     change.hidden.retain(|k| Some(k) != hidden.as_ref());
     change.save(s);

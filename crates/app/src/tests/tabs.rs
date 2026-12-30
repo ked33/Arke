@@ -158,6 +158,27 @@ fn recent_tab_toggles_after_background_opens_reorders_and_closes(cx: &mut TestAp
 }
 
 #[gpui::test]
+fn the_tab_popup_owns_its_chord_only_until_it_closes(cx: &mut TestAppContext) {
+    let paths = [r"C:\a", r"C:\b"];
+    let (ws, cx) = setup_workspace(cx, folders(&paths), paths[0]);
+    open_tabs(&ws, cx, &paths[1..]);
+    change(cx, |s| {
+        s.menu_shortcuts.insert("dup_tab".into(), crate::settings::MenuShortcut {
+            chord: "ctrl-w".into(), ..Default::default()
+        });
+    });
+    super::side_menus::open_tab_menu(cx, 0);
+    cx.simulate_keystrokes("ctrl-w");
+    settle(cx);
+    let tabs = ws.update(cx, |ws, cx| tab_paths(ws, cx));
+    assert_eq!(tabs.len(), 3);
+    assert_eq!(tabs.iter().filter(|path| **path == Some(p(paths[0]))).count(), 2);
+    cx.simulate_keystrokes("ctrl-w");
+    settle(cx);
+    assert_eq!(ws.update(cx, |ws, cx| tab_paths(ws, cx)).len(), 2);
+}
+
+#[gpui::test]
 fn tab_menu_shortcuts_keep_pins_and_act_on_the_current_tab(cx: &mut TestAppContext) {
     let paths = [r"C:\a", r"C:\b", r"C:\c", r"C:\d"];
     let (ws, cx) = setup_workspace(cx, folders(&paths), paths[0]);
