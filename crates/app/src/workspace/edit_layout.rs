@@ -72,7 +72,6 @@ use crate::reorder::Reorder;
 use crate::settings::{NavPlace, Settings, SettingsStore, TabLayout, TabStripPlace};
 use crate::theme;
 
-mod buttons;
 mod places;
 
 use places::{DraggedPlace, LastPlace, PlacePiece};
@@ -84,6 +83,11 @@ pub(in crate::workspace) const fn item_icon(item: Item) -> Icon {
         Item::Forward => Icon::ArrowRight,
         Item::Refresh => Icon::Refresh,
         Item::EditLayout | Item::Rename => Icon::Rename,
+        Item::ArkeLogo => Icon::KfHome,
+        Item::FileOperations => Icon::History,
+        Item::NewTab => Icon::Plus,
+        Item::TabsToSide => Icon::TabsSide,
+        Item::CloseTab => Icon::Close,
         Item::SidebarToggle => Icon::Sidebar,
         Item::Paste => Icon::Paste,
         Item::NewFolder => Icon::FolderPlus,
@@ -171,8 +175,6 @@ enum Stop {
     Scene(Scene),
     /// A choice of where the tabs go.
     Tabs(TabsAt),
-    /// The header buttons and mark, including ones not currently drawn in the window.
-    Button(buttons::Choice),
     /// "Reset all".
     Reset,
     Cancel,
@@ -242,6 +244,7 @@ struct DraggedPiece {
 /// What follows the pointer: a copy of the item as the window draws it, lifted: a button, or a
 /// row of the sidebar.
 struct PieceGhost {
+    logo: bool,
     icon: Icon,
     /// A row of the sidebar's name; `None` for a button.
     row: Option<SharedString>,
@@ -250,6 +253,7 @@ struct PieceGhost {
 impl PieceGhost {
     fn of(item: Item) -> Self {
         Self {
+            logo: item == Item::ArkeLogo,
             icon: item_icon(item),
             row: (item.region() == Region::Sidebar).then(|| item.name().into()),
         }
@@ -258,6 +262,7 @@ impl PieceGhost {
     /// A row of the sidebar named `name`.
     const fn row(icon: Icon, name: SharedString) -> Self {
         Self {
+            logo: false,
             icon,
             row: Some(name),
         }
@@ -294,7 +299,11 @@ impl Render for PieceGhost {
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(icon)
+                .child(if self.logo {
+                    crate::brand::drawn_mark(theme::icon()).into_any_element()
+                } else {
+                    icon.into_any_element()
+                })
         }
     }
 }
@@ -368,6 +377,8 @@ type Drawn = HashMap<Mark, Bounds<Pixels>>;
 struct Arrangement {
     /// The navigation group's buttons in the sidebar's top row, in their order, hidden ones too.
     nav_top: Vec<Item>,
+    /// Buttons beside Collapse, after the tabs and ahead of the window controls.
+    header: Vec<Item>,
     /// The navigation group's buttons at the start of the panes' bars.
     nav_pane: Vec<Item>,
     /// Where the tabs are.
@@ -392,7 +403,7 @@ struct Arrangement {
 fn drawn_among(item: Item, s: &Settings, scene: Scene) -> Vec<Item> {
     let region = item.region();
     if region == Region::Nav {
-        return layout::active_nav_order(layout::nav_item_place(item, s), s);
+        return layout::Navigation::of(s).active(layout::nav_item_place(item, s), s);
     }
     if layout::foot(s).contains(&item) {
         return vec![item];
@@ -425,9 +436,20 @@ impl Arrangement {
                 .filter(|i| scene.shows(*i))
                 .collect()
         };
+        let nav = layout::Navigation::of(s);
+        let header = [
+            NavPlace::SidebarEnd,
+            NavPlace::AfterTabs,
+            NavPlace::StripEnd,
+            NavPlace::TitleEnd,
+        ]
+        .into_iter()
+        .flat_map(|place| nav.active(place, s))
+        .collect();
         Self {
-            nav_top: layout::active_nav_order(NavPlace::SidebarTop, s),
-            nav_pane: layout::active_nav_order(NavPlace::PaneBar, s),
+            nav_top: nav.active(NavPlace::SidebarTop, s),
+            header,
+            nav_pane: nav.active(NavPlace::PaneBar, s),
             tabs: TabsAt::of(s),
             sections,
             foot: layout::foot(s),
@@ -454,6 +476,8 @@ impl Arrangement {
         // The sidebar's button (#948), which only hides: after the sections, so they keep
         // their places after the navigation group's.
         stops.push(Stop::Piece(Item::SidebarToggle));
+        stops.push(Stop::Piece(Item::CloseTab));
+        stops.extend(self.header.iter().copied().map(Stop::Piece));
         stops.extend(self.nav_pane.iter().map(|i| Stop::Piece(*i)));
         stops.extend(
             self.actions
@@ -463,7 +487,6 @@ impl Arrangement {
         );
         stops.extend(Scene::ALL.map(Stop::Scene));
         stops.extend(TabsAt::ALL.map(Stop::Tabs));
-        stops.extend(buttons::stops());
         stops.extend([Stop::Reset, Stop::Cancel, Stop::Done]);
         stops
     }
@@ -480,7 +503,7 @@ impl Arrangement {
             // On the editor's own bar, drawn over the pane's.
             Stop::Piece(_) => drawn.contains_key(&Mark::PaneBar),
             Stop::Place(key) => drawn.contains_key(&Mark::Place(*key)),
-            Stop::Scene(_) | Stop::Tabs(_) | Stop::Button(_) | Stop::Reset | Stop::Cancel
+            Stop::Scene(_) | Stop::Tabs(_) | Stop::Reset | Stop::Cancel
             | Stop::Done => true,
         });
         stops
@@ -491,10 +514,11 @@ impl Arrangement {
     fn window_pieces(&self) -> impl Iterator<Item = Item> + '_ {
         self.nav_top
             .iter()
+            .chain(&self.header)
             .chain(&self.sections)
             .chain(&self.foot)
             .copied()
-            .chain(std::iter::once(Item::SidebarToggle))
+            .chain([Item::SidebarToggle, Item::CloseTab])
     }
 }
 
@@ -514,7 +538,9 @@ fn placed_text(name: &str, place: Cow<'static, str>) -> String {
 /// The locale key of a place of the navigation group's name.
 const fn nav_place_name(place: NavPlace) -> &'static str {
     match place {
-        NavPlace::SidebarTop => "layout.place_sidebar_top",
+        NavPlace::SidebarTop | NavPlace::SidebarEnd => "layout.place_sidebar_top",
+        NavPlace::AfterTabs | NavPlace::StripEnd => "sidebar.tabs",
+        NavPlace::TitleEnd => "layout.place_title_bar",
         NavPlace::PaneBar => "layout.place_pane_bar",
     }
 }
@@ -563,6 +589,9 @@ fn place_tabs(s: &mut Settings, at: TabsAt) -> Option<String> {
 /// is before the panes' bars), and so does a section the sidebar's bottom row has room for, past
 /// the last one of the list. What screen readers are told.
 fn shift(s: &mut Settings, item: Item, to: KeyMove, scene: Scene) -> Option<String> {
+    if !item.orderable() {
+        return None;
+    }
     let shown = drawn_among(item, s, scene);
     if let Some((place, count)) = layout::move_among(s, item, &shown, to) {
         return Some(layout::moved_text(item, place, count));
@@ -575,13 +604,30 @@ fn shift(s: &mut Settings, item: Item, to: KeyMove, scene: Scene) -> Option<Stri
         return None;
     }
     let earlier = matches!(to, KeyMove::Earlier | KeyMove::Above | KeyMove::First);
-    match (layout::nav_item_place(item, s), earlier) {
-        (NavPlace::PaneBar, true) => place_nav(s, item, NavPlace::SidebarTop, None),
-        (NavPlace::SidebarTop, false) => {
-            let first = layout::active_nav_order(NavPlace::PaneBar, s).first().copied();
-            place_nav(s, item, NavPlace::PaneBar, first)
+    let places = [
+        NavPlace::SidebarTop,
+        NavPlace::PaneBar,
+        NavPlace::SidebarEnd,
+        NavPlace::AfterTabs,
+        NavPlace::StripEnd,
+        NavPlace::TitleEnd,
+    ];
+    let here = layout::nav_item_place(item, s);
+    let mut ix = places.iter().position(|p| *p == here)?;
+    loop {
+        ix = if earlier { ix.checked_sub(1)? } else { ix + 1 };
+        let place = *places.get(ix)?;
+        if s.tab_layout == TabLayout::Vertical
+            && matches!(place, NavPlace::AfterTabs | NavPlace::StripEnd)
+        {
+            continue;
         }
-        _ => None,
+        let first = if earlier {
+            None
+        } else {
+            layout::Navigation::of(s).active(place, s).first().copied()
+        };
+        return place_nav(s, item, place, first);
     }
 }
 
@@ -616,8 +662,10 @@ fn on_pane_bar(target: Target) -> bool {
 
 /// Whether `target` takes `item`: what a drag over it lights up for.
 fn takes(target: Target, item: Item) -> bool {
-    // The sidebar's button stays where it is: only the bin takes it.
-    let nav = item.region() == Region::Nav && item.orderable();
+    if !item.orderable() {
+        return false;
+    }
+    let nav = item.region() == Region::Nav;
     if nav && on_pane_bar(target) {
         return true;
     }
@@ -626,7 +674,7 @@ fn takes(target: Target, item: Item) -> bool {
         Target::Nav(_) => nav,
         Target::Foot => layout::fits_foot(item),
         Target::Region(region) => item.region() == region,
-        Target::Item(other) => item.region() == other.region(),
+        Target::Item(other) => other.orderable() && item.region() == other.region(),
     }
 }
 
@@ -635,6 +683,9 @@ fn takes(target: Target, item: Item) -> bool {
 /// region is where the drag left it. What screen readers are told, or `None` when nothing
 /// changed.
 fn land(s: &mut Settings, target: Target, item: Item, scene: Scene) -> Option<String> {
+    if !takes(target, item) {
+        return None;
+    }
     let nav = item.region() == Region::Nav && item.orderable();
     if nav && on_pane_bar(target) {
         return place_nav(s, item, NavPlace::PaneBar, None);
@@ -653,6 +704,14 @@ fn land(s: &mut Settings, target: Target, item: Item, scene: Scene) -> Option<St
         Target::Item(other) if layout::foot(s).contains(&other) => place_foot(s, item, true),
         Target::Item(_) | Target::Region(Region::Sidebar) if layout::foot(s).contains(&item) => {
             place_foot(s, item, false)
+        }
+        Target::Item(other) if nav && exchanges(item, other) => {
+            if !layout::swap_nav(s, item, other) {
+                return None;
+            }
+            let shown = drawn_among(item, s, scene);
+            let ix = shown.iter().position(|i| *i == item)?;
+            Some(layout::moved_text(item, ix, shown.len()))
         }
         Target::Item(other)
             if nav
@@ -674,6 +733,13 @@ fn land(s: &mut Settings, target: Target, item: Item, scene: Scene) -> Option<St
     }
 }
 
+/// A direct drop exchanges exactly two slots. Do not shuffle intervening controls
+/// on the way across the window. The original navigation buttons still slide live.
+fn exchanges(item: Item, target: Item) -> bool {
+    item.region() == Region::Nav && target.region() == Region::Nav
+        && (item.window_button() || target.window_button())
+}
+
 /// The sidebar's rows sliding with their sections (`Sidebar::sections_flip`).
 type SectionsFlip = crate::motion::Flip<super::sidebar::SectionRow>;
 
@@ -691,6 +757,7 @@ fn over_slot(
         || item.region() != target.region()
         || !item.orderable()
         || !target.orderable()
+        || exchanges(item, target)
         || !bounds.contains(&e.event.position)
     {
         return;
@@ -1419,9 +1486,9 @@ impl Paint {
                     this.point_layout_cursor(stop, cx);
                 }),
             )
-            .when(hidden, |d| {
+            .when(hidden || item == Item::CloseTab, |d| {
                 d.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.show_layout_item(item, cx);
+                    this.activate_layout_item(item, cx);
                 }))
             })
             .on_hover(cx.listener(move |this, over: &bool, _, cx| {
@@ -1462,11 +1529,16 @@ impl Paint {
         let rows = Rc::clone(&self.rows);
         let last = Rc::clone(&self.last_swap);
         let scene = self.scene;
-        el.on_drop(
-            cx.listener(move |this, dragged: &DraggedPiece, window, cx| {
-                this.drop_layout_piece(target, dragged.item, window, cx);
-            }),
-        )
+        el.drag_over::<DraggedPiece>(move |style, dragged, _, _| {
+            if dragged.item != item && exchanges(dragged.item, item) {
+                style.border_color(theme::signal()).bg(theme::signal_wash())
+            } else {
+                style
+            }
+        })
+        .on_drop(cx.listener(move |this, dragged: &DraggedPiece, window, cx| {
+            this.drop_layout_piece(target, dragged.item, window, cx);
+        }))
         .on_drag_move(move |e: &DragMoveEvent<DraggedPiece>, _, cx| {
             over_slot((item, e.bounds), e, (&reorder, &rows, scene, &last), cx);
         })
@@ -1531,6 +1603,9 @@ impl Paint {
             bounds,
         );
         let el = piece_look(el, hidden, lifted, across);
+        if !item.orderable() {
+            return el.into_any_element();
+        }
         self.drops(el, item, own_target(item), cx)
     }
 
@@ -1574,36 +1649,37 @@ impl Paint {
         self.reorder.item(item, el)
     }
 
-    /// While a button of the navigation group is dragged, the places it can go that hold none
-    /// of the group now: a dashed slot at the row's start ("Drop here"), the whole row taking
-    /// the drop and lighting while it is over it. Nothing otherwise, so no empty box asks what
-    /// it is for.
+    /// Only show empty drop targets while a navigation control is being dragged.
     fn places(&self, arrangement: &Arrangement, cx: &Context<Workspace>) -> Vec<AnyElement> {
         let dragging_nav = self
             .dragging
             .is_some_and(|item| item.region() == Region::Nav);
-        if !dragging_nav || !arrangement.nav_top.is_empty() {
+        if !dragging_nav {
             return Vec::new();
         }
-        // The sidebar's top row, after its mark (the pane bar's place is the editor's bar's own,
-        // `Self::pane_bar`).
-        let Some(row) = self.drawn.get(&Mark::SidebarTop) else {
-            return Vec::new();
-        };
-        let id = "layout-place-sidebar-top";
-        let slot = drop_slot()
-            .absolute()
-            .left(theme::s_12() + theme::s_32())
-            .top((row.size.height - theme::h_ctl()) / 2.);
-        let name: SharedString = t!(nav_place_name(NavPlace::SidebarTop)).into();
-        vec![
-            over(
-                target_box(id, name, Target::Nav(NavPlace::SidebarTop), cx),
-                *row,
-            )
-            .child(slot)
-            .into_any_element(),
+        use NavPlace::{AfterTabs, SidebarEnd, SidebarTop, StripEnd, TitleEnd};
+        [
+            (SidebarTop, "layout-place-sidebar-top"),
+            (SidebarEnd, "layout-place-sidebar-end"),
+            (AfterTabs, "layout-place-after-tabs"),
+            (StripEnd, "layout-place-strip-end"),
+            (TitleEnd, "layout-place-title-end"),
         ]
+        .into_iter()
+        .filter_map(|(place, id)| {
+            let bounds = if place == SidebarTop && arrangement.nav_top.is_empty() {
+                let row = self.drawn.get(&Mark::SidebarTop)?;
+                Bounds::new(
+                    row.origin + gpui::point(theme::s_12(), (row.size.height - theme::h_ctl()) / 2.),
+                    gpui::size(theme::h_ctl(), theme::h_ctl()),
+                )
+            } else {
+                *self.drawn.get(&Mark::EmptyNav(place))?
+            };
+            let name = t!(nav_place_name(place)).into();
+            Some(dashed(over(target_box(id, name, Target::Nav(place), cx), bounds)).into_any_element())
+        })
+        .collect()
     }
 
     /// Each region's outline, around its items where the window draws them: what an item let
@@ -1855,7 +1931,7 @@ impl Paint {
                 .items_center()
                 .gap(theme::s_2())
                 .p(theme::s_2())
-                .children(items.iter().map(|item| {
+                .children(items.iter().filter(|item| !item.window_button()).map(|item| {
                     let hidden = arrangement.is_hidden(*item);
                     let tag = (!hidden && self.scene == Scene::All)
                         .then(|| context(*item))
@@ -1972,7 +2048,10 @@ fn bar_button(item: Item, hidden: bool, state: bool) -> Div {
         .when(hidden, |d| {
             d.border_dashed().border_color(theme::signal_line())
         })
-        .child(
+        .when(item == Item::ArkeLogo, |d| {
+            d.when(hidden, |d| d.opacity(0.35)).child(crate::brand::drawn_mark(theme::icon()))
+        })
+        .when(item != Item::ArkeLogo, |d| d.child(
             svg()
                 .path(item_icon(item).path())
                 .size(theme::icon())
@@ -1983,7 +2062,7 @@ fn bar_button(item: Item, hidden: bool, state: bool) -> Div {
                 } else {
                     theme::text()
                 }),
-        )
+        ))
 }
 
 /// The editor's bar's frame over a pane's bar (`area`): the region's look on solid paper, so
@@ -2053,6 +2132,7 @@ impl Workspace {
             });
         }
         self.menu = None;
+        self.release_tab_widths();
         let back = self.keys_before_menu(window, cx);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -2215,6 +2295,13 @@ impl Workspace {
             || Arrangement::of(&Settings::default(), scene),
             |store| Arrangement::of(&store.read(cx).settings, scene),
         );
+        if self.title_owns_pane_buttons() {
+            for item in arrangement.nav_pane.drain(..) {
+                if item.window_button() {
+                    arrangement.header.push(item);
+                }
+            }
+        }
         arrangement.places = self.layout_places(cx);
         arrangement
     }
@@ -2301,7 +2388,6 @@ impl Workspace {
         let item = match self.layout_cursor(cx) {
             Some(Stop::Piece(item)) => item,
             Some(Stop::Place(key)) => return self.hide_layout_place(key, true, cx),
-            Some(Stop::Button(choice)) => return self.choose_layout_button(choice, true, cx),
             _ => return,
         };
         if !hideable(item) {
@@ -2318,12 +2404,14 @@ impl Workspace {
         self.layout_said(said, cx);
     }
 
-    /// A hidden item shows again (a click, or Enter on it).
-    fn show_layout_item(&mut self, item: Item, cx: &mut Context<Self>) {
+    /// Click or Enter restores a hidden slot. The per-tab close button has no
+    /// drag gesture, so the same action also hides it when visible.
+    fn activate_layout_item(&mut self, item: Item, cx: &mut Context<Self>) {
         let said = change(cx, |s| {
-            layout::is_hidden(item, s).then(|| {
-                layout::set_hidden(s, item, false);
-                layout::hidden_text(item, false)
+            let hidden = layout::is_hidden(item, s);
+            (hidden || item == Item::CloseTab).then(|| {
+                layout::set_hidden(s, item, !hidden);
+                layout::hidden_text(item, !hidden)
             })
         })
         .flatten();
@@ -2338,10 +2426,9 @@ impl Workspace {
     /// the editor.
     fn press_layout_cursor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.layout_cursor(cx) {
-            Some(Stop::Piece(item)) => self.show_layout_item(item, cx),
+            Some(Stop::Piece(item)) => self.activate_layout_item(item, cx),
             Some(Stop::Place(key)) => self.hide_layout_place(key, false, cx),
             Some(Stop::Scene(scene)) => self.set_layout_scene(scene, cx),
-            Some(Stop::Button(choice)) => self.choose_layout_button(choice, false, cx),
             Some(Stop::Tabs(place)) => {
                 let said = change(cx, |s| place_tabs(s, place)).flatten();
                 self.layout_said(said, cx);
@@ -2361,13 +2448,24 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(editor) = self.edit.as_mut() {
-            editor.reorder.settle(item, window.mouse_position(), 1.);
-            editor.drag_origin = None;
-            editor.cursor = Some(Stop::Piece(item));
-        }
-        let scene = self.layout_scene();
-        let said = change(cx, |s| land(s, target, item, scene)).flatten();
+        let Some(editor) = self.edit.as_mut() else {
+            return;
+        };
+        editor.reorder.settle(item, window.mouse_position(), 1.);
+        let origin = editor.drag_origin.take();
+        editor.cursor = Some(Stop::Piece(item));
+        let scene = editor.scene;
+        let said = change(cx, |s| {
+            // A navigation button may have crossed other slots on its way to a
+            // window control. Exchange from its original position on release.
+            if matches!(target, Target::Item(other) if exchanges(item, other))
+                && let Some(origin) = origin
+            {
+                origin.restore(s);
+            }
+            land(s, target, item, scene)
+        })
+        .flatten();
         // Let go on the bin, what can't be hidden says why.
         let said = said.or_else(|| {
             (target == Target::Tray && !takes(target, item)).then(|| cant_hide_text(item))
@@ -2538,8 +2636,7 @@ impl Workspace {
                     .flex_wrap()
                     .gap(theme::s_12())
                     .child(preview)
-                    .child(tabs)
-                    .children(buttons::groups(&paint, cx)),
+                    .child(tabs),
             )
             .child(layout_bin(paint.dragging, cx));
         let dock = div()
@@ -2719,7 +2816,7 @@ mod tests {
         );
         assert_eq!(
             layout::nav_order(NavPlace::SidebarTop, &s),
-            [Item::Forward, Item::EditLayout]
+            [Item::ArkeLogo, Item::Forward, Item::EditLayout]
         );
         // On a place, at its end.
         assert!(
@@ -2784,7 +2881,7 @@ mod tests {
         // Forward before Back in the sidebar's top row.
         assert!(shift(&mut s, Item::Forward, KeyMove::Earlier, all).is_some());
         assert_eq!(
-            layout::nav_order(NavPlace::SidebarTop, &s)[..2],
+            layout::nav_order(NavPlace::SidebarTop, &s)[1..3],
             [Item::Forward, Item::Back]
         );
         // The pen, last there, on to the panes' bars.
@@ -2825,8 +2922,9 @@ mod tests {
         let mut s = Settings::default();
         layout::set_hidden(&mut s, Item::Network, true);
         let stops = Arrangement::of(&s, Scene::All).stops();
-        assert_eq!(stops[0], Stop::Piece(Item::Back));
-        assert_eq!(stops[4], Stop::Piece(Item::Home));
+        assert_eq!(stops[0], Stop::Piece(Item::ArkeLogo));
+        assert_eq!(stops[1], Stop::Piece(Item::Back));
+        assert_eq!(stops[5], Stop::Piece(Item::Home));
         assert!(stops.contains(&Stop::Piece(Item::Shelf)));
         assert!(stops.contains(&Stop::Piece(Item::Network)), "in its place");
         assert!(
@@ -2840,7 +2938,7 @@ mod tests {
         layout::put_nav_at(&mut s, NavPlace::PaneBar);
         s.tab_layout = TabLayout::Horizontal;
         let stops = Arrangement::of(&s, Scene::All).stops();
-        assert_eq!(stops[0], Stop::Piece(Item::Home));
+        assert_eq!(stops[1], Stop::Piece(Item::Home));
         assert!(!stops.contains(&Stop::Piece(Item::Tabs)));
         let back = stops.iter().position(|s| *s == Stop::Piece(Item::Back));
         let paste = stops.iter().position(|s| *s == Stop::Piece(Item::Paste));

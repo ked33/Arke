@@ -56,7 +56,7 @@ gpui::actions!(
 /// items" treat it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Area {
-    /// Back, Forward, Refresh and Edit layout, wherever they are.
+    /// Window buttons and navigation controls, wherever they are.
     Nav,
     /// Each pane's bar (both segments).
     PaneBar,
@@ -67,7 +67,7 @@ pub(crate) enum Area {
 /// A run of items ordered among themselves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Region {
-    /// The navigation group: its order is fixed.
+    /// Ordered controls of the window and pane navigation groups.
     Nav,
     /// The pane bar's actions, after the path bar.
     PaneActions,
@@ -85,6 +85,12 @@ pub(crate) enum Item {
     Refresh,
     /// The pen that opens the layout editor.
     EditLayout,
+    ArkeLogo,
+    FileOperations,
+    NewTab,
+    TabsToSide,
+    /// A shared visibility preference. The button stays inside each unpinned tab.
+    CloseTab,
     /// The button that collapses and expands the sidebar, at the right of the sidebar's top row
     /// (#948): it can be hidden (Ctrl+B still works) but stays where it is, so it is in no
     /// region's order.
@@ -125,7 +131,16 @@ impl Region {
     /// Its items in their built-in order.
     pub(crate) const fn items(self) -> &'static [Item] {
         match self {
-            Self::Nav => &[Item::Back, Item::Forward, Item::Refresh, Item::EditLayout],
+            Self::Nav => &[
+                Item::ArkeLogo,
+                Item::Back,
+                Item::Forward,
+                Item::Refresh,
+                Item::EditLayout,
+                Item::FileOperations,
+                Item::NewTab,
+                Item::TabsToSide,
+            ],
             Self::PaneActions => &[
                 Item::Paste,
                 Item::NewFolder,
@@ -180,7 +195,9 @@ impl Area {
             .iter()
             .flat_map(|r| r.items().iter().copied())
             .chain(toggle)
-            .filter(|item| item.hideable())
+            // The optional tab buttons start off. Their placeholders in the editor
+            // control visibility without populating "Show hidden items" on a fresh install.
+            .filter(|item| item.hideable() && !matches!(item, Item::NewTab | Item::TabsToSide))
     }
 
     /// "Reset …" in its menu.
@@ -204,11 +221,16 @@ impl Area {
 
 impl Item {
     /// Every item.
-    pub(crate) const ALL: [Self; 26] = [
+    pub(crate) const ALL: [Self; 31] = [
         Self::Back,
         Self::Forward,
         Self::Refresh,
         Self::EditLayout,
+        Self::ArkeLogo,
+        Self::FileOperations,
+        Self::NewTab,
+        Self::TabsToSide,
+        Self::CloseTab,
         Self::SidebarToggle,
         Self::Paste,
         Self::NewFolder,
@@ -240,6 +262,11 @@ impl Item {
             Self::Forward => "forward",
             Self::Refresh => "refresh",
             Self::EditLayout => "edit_layout",
+            Self::ArkeLogo => "arke_logo",
+            Self::FileOperations => "file_operations",
+            Self::NewTab => "new_tab",
+            Self::TabsToSide => "tabs_to_side",
+            Self::CloseTab => "close_tab",
             Self::SidebarToggle => "sidebar_toggle",
             Self::Paste => "paste",
             Self::NewFolder => "new_folder",
@@ -268,9 +295,16 @@ impl Item {
     /// The region it is in.
     pub(crate) const fn region(self) -> Region {
         match self {
-            Self::Back | Self::Forward | Self::Refresh | Self::EditLayout | Self::SidebarToggle => {
-                Region::Nav
-            }
+            Self::Back
+            | Self::Forward
+            | Self::Refresh
+            | Self::EditLayout
+            | Self::ArkeLogo
+            | Self::FileOperations
+            | Self::NewTab
+            | Self::TabsToSide
+            | Self::CloseTab
+            | Self::SidebarToggle => Region::Nav,
             Self::Paste
             | Self::NewFolder
             | Self::Peer
@@ -300,11 +334,14 @@ impl Item {
         !matches!(self, Self::Tabs)
     }
 
-    /// Whether it moves among the others of its region (for the navigation group's buttons,
-    /// among those at its place): all but the sidebar's button, which stays at the right of the
-    /// sidebar's top row.
+    /// The sidebar toggle and per-tab close button have fixed positions.
     pub(crate) const fn orderable(self) -> bool {
-        !matches!(self, Self::SidebarToggle)
+        !matches!(self, Self::SidebarToggle | Self::CloseTab)
+    }
+
+    /// These controls are shared by the whole window, even in split view.
+    pub(crate) const fn window_button(self) -> bool {
+        matches!(self, Self::ArkeLogo | Self::FileOperations | Self::NewTab | Self::TabsToSide)
     }
 
     /// Its name in menus and in what screen readers are told.
@@ -314,6 +351,11 @@ impl Item {
             Self::Forward => t!("layout.forward"),
             Self::Refresh => t!("layout.refresh"),
             Self::EditLayout => t!("layout.edit"),
+            Self::ArkeLogo => t!("layout.arke_logo"),
+            Self::FileOperations => t!("ops.center_title"),
+            Self::NewTab => t!("sidebar.new_tab"),
+            Self::TabsToSide => t!("sidebar.tabs_to_side"),
+            Self::CloseTab => t!("sidebar.close_tab"),
             Self::SidebarToggle => t!("layout.sidebar_toggle"),
             Self::Paste => t!("ctx.paste"),
             Self::NewFolder => t!("ctx.new_folder"),
@@ -560,6 +602,14 @@ pub(crate) fn move_foot(s: &mut Settings, item: Item, to_foot: bool) -> bool {
 
 /// Whether `item` was taken off.
 pub(crate) fn is_hidden(item: Item, s: &Settings) -> bool {
+    match item {
+        Item::ArkeLogo => return s.hide_arke_logo,
+        Item::FileOperations => return s.hide_file_operations_button,
+        Item::NewTab => return s.hide_new_tab_button,
+        Item::TabsToSide => return s.hide_tabs_to_side_button,
+        Item::CloseTab => return s.hide_tab_close_button,
+        _ => {}
+    }
     match item.region() {
         Region::Nav => s.nav_hidden.iter().any(|k| k == item.key()),
         Region::PaneActions | Region::PaneTools => {
@@ -569,127 +619,26 @@ pub(crate) fn is_hidden(item: Item, s: &Settings) -> bool {
     }
 }
 
-/// The navigation group's buttons at `place` in their order, hidden ones too: those listed for
-/// the panes' bars there (`Settings::nav_pane_bar`), every other one in the sidebar's top row
-/// (`Settings::nav_sidebar_top`, an unlisted one after the one before it in the built-in
-/// order). Both lists empty: all four in the sidebar's top row, as built.
-pub(crate) fn nav_order(place: NavPlace, s: &Settings) -> Vec<Item> {
-    let builtin = Region::Nav.items();
-    let mut pane: Vec<Item> = Vec::new();
-    for key in &s.nav_pane_bar {
-        if let Some(item) = builtin.iter().copied().find(|i| i.key() == key.as_str())
-            && !pane.contains(&item)
-        {
-            pane.push(item);
-        }
-    }
-    match place {
-        NavPlace::PaneBar => pane,
-        NavPlace::SidebarTop => {
-            let rest: Vec<Item> = builtin
-                .iter()
-                .copied()
-                .filter(|i| !pane.contains(i))
-                .collect();
-            resolve(&rest, &s.nav_sidebar_top)
-        }
-    }
-}
-
-/// Vertical tabs keep their own "Move to top" button. Remember a swap with the reverse
-/// direction until there is a top strip again.
-pub(crate) fn edit_swap(s: &Settings) -> EditLayoutSwap {
-    match (s.edit_layout_swap, s.tab_layout) {
-        (EditLayoutSwap::TabsToSide, TabLayout::Vertical) => EditLayoutSwap::None,
-        (swap, _) => swap,
-    }
-}
-
-/// A swapped pen is a single window control. Keep its saved navigation slot for swapping
-/// back, but leave it out of the panes and the editor's navigation handles.
-pub(crate) fn active_nav_order(place: NavPlace, s: &Settings) -> Vec<Item> {
-    let mut order = nav_order(place, s);
-    if edit_swap(s) != EditLayoutSwap::None {
-        order.retain(|i| *i != Item::EditLayout);
-    }
-    order
-}
-
-/// Where `item` of the navigation group is drawn.
-pub(crate) fn nav_item_place(item: Item, s: &Settings) -> NavPlace {
-    if nav_order(NavPlace::PaneBar, s).contains(&item) {
-        NavPlace::PaneBar
-    } else {
-        NavPlace::SidebarTop
-    }
-}
-
-/// The navigation group's buttons drawn at `place`, in their order, hidden ones left out.
-pub(crate) fn nav_at(place: NavPlace, s: &Settings) -> Vec<Item> {
-    active_nav_order(place, s)
-        .into_iter()
-        .filter(|item| !is_hidden(*item, s))
-        .collect()
-}
-
-/// Puts `item` of the navigation group at `place`, just before `before` (one of the buttons
-/// there) or at its end. Returns whether anything moved. Each of the four goes on its own.
-pub(crate) fn move_nav(
-    s: &mut Settings,
-    item: Item,
-    place: NavPlace,
-    before: Option<Item>,
-) -> bool {
-    if item.region() != Region::Nav || !item.orderable() || before == Some(item) {
-        return false;
-    }
-    let was = (
-        nav_order(NavPlace::SidebarTop, s),
-        nav_order(NavPlace::PaneBar, s),
-    );
-    let (mut top, mut pane) = was.clone();
-    top.retain(|i| *i != item);
-    pane.retain(|i| *i != item);
-    let list = match place {
-        NavPlace::SidebarTop => &mut top,
-        NavPlace::PaneBar => &mut pane,
-    };
-    let at = before
-        .and_then(|b| list.iter().position(|i| *i == b))
-        .unwrap_or(list.len());
-    list.insert(at, item);
-    if (top.clone(), pane.clone()) == was {
-        return false;
-    }
-    let keys =
-        |items: &[Item]| -> Vec<String> { items.iter().map(|i| i.key().to_owned()).collect() };
-    if top == Region::Nav.items() && pane.is_empty() {
-        s.nav_sidebar_top.clear();
-        s.nav_pane_bar.clear();
-    } else {
-        s.nav_sidebar_top = keys(&top);
-        s.nav_pane_bar = keys(&pane);
-    }
-    true
-}
-
-/// Puts the whole navigation group at `place`, in its order there (tests).
+mod navigation;
+pub(crate) use navigation::{Navigation, move_nav, nav_at, nav_item_place, nav_order, swap_nav};
 #[cfg(test)]
-pub(crate) fn put_nav_at(s: &mut Settings, place: NavPlace) {
-    let all: Vec<Item> = nav_order(NavPlace::SidebarTop, s)
-        .into_iter()
-        .chain(nav_order(NavPlace::PaneBar, s))
-        .collect();
-    let mut ordered: Vec<Item> = Region::Nav.items().to_vec();
-    ordered.sort_by_key(|i| all.iter().position(|a| a == i));
-    for item in ordered {
-        move_nav(s, item, place, None);
-    }
-}
+pub(crate) use navigation::put_nav_at;
 
 /// Takes `item` off (`true`) or puts it back. Items that can't be hidden stay.
 pub(crate) fn set_hidden(s: &mut Settings, item: Item, hidden: bool) {
     if hidden && !item.hideable() {
+        return;
+    }
+    let setting = match item {
+        Item::ArkeLogo => Some(&mut s.hide_arke_logo),
+        Item::FileOperations => Some(&mut s.hide_file_operations_button),
+        Item::NewTab => Some(&mut s.hide_new_tab_button),
+        Item::TabsToSide => Some(&mut s.hide_tabs_to_side_button),
+        Item::CloseTab => Some(&mut s.hide_tab_close_button),
+        _ => None,
+    };
+    if let Some(setting) = setting {
+        *setting = hidden;
         return;
     }
     let list = match item.region() {
@@ -806,7 +755,10 @@ pub(crate) fn hidden_items(area: Area, s: &Settings) -> Vec<Item> {
 pub(crate) fn is_builtin(area: Area, s: &Settings) -> bool {
     match area {
         Area::Nav => {
-            s.nav_hidden.is_empty() && s.nav_sidebar_top.is_empty() && s.nav_pane_bar.is_empty()
+            s.nav_hidden.is_empty()
+                && s.nav_sidebar_top.is_empty()
+                && s.nav_pane_bar.is_empty()
+                && HeaderSettings::of(s) == HeaderSettings::default()
         }
         Area::PaneBar => s.pane_bar_order.is_empty() && s.pane_bar_hidden.is_empty(),
         Area::Sidebar => {
@@ -828,6 +780,7 @@ pub(crate) struct Saved {
     order: Vec<String>,
     /// The navigation group's order at the start of the panes' bars.
     pane: Vec<String>,
+    header: Option<HeaderSettings>,
     hidden: Vec<String>,
     sections: Vec<SidebarSection>,
     /// The sidebar's Recycle Bin is shown (`Settings::recycle_pinned`), a section since 0.13.
@@ -848,6 +801,9 @@ impl Saved {
                 s.nav_hidden.clone_from(&self.hidden);
                 s.nav_sidebar_top.clone_from(&self.order);
                 s.nav_pane_bar.clone_from(&self.pane);
+                if let Some(header) = &self.header {
+                    header.restore(s);
+                }
             }
             Area::PaneBar => {
                 s.pane_bar_order.clone_from(&self.order);
@@ -874,6 +830,7 @@ pub(crate) fn reset(s: &mut Settings, area: Area) -> Saved {
         area,
         order: Vec::new(),
         pane: Vec::new(),
+        header: (area == Area::Nav).then(HeaderSettings::default),
         hidden: Vec::new(),
         sections: Vec::new(),
         recycle: true,
@@ -894,6 +851,7 @@ fn save(s: &Settings, area: Area) -> Saved {
             Area::PaneBar => s.pane_bar_order.clone(),
             Area::Sidebar => s.sidebar_order.clone(),
         },
+        header: (area == Area::Nav).then(|| HeaderSettings::of(s)),
         pane: if area == Area::Nav {
             s.nav_pane_bar.clone()
         } else {
@@ -932,6 +890,11 @@ fn save(s: &Settings, area: Area) -> Saved {
 pub(crate) struct Snapshot {
     areas: [Saved; 3],
     strip: TabStripPlace,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct HeaderSettings {
+    order: Vec<(NavPlace, String)>,
     hide_new_tab: bool,
     hide_tab_close: bool,
     hide_tabs_to_side: bool,
@@ -941,12 +904,43 @@ pub(crate) struct Snapshot {
     logo: LogoPlace,
 }
 
+impl Default for HeaderSettings {
+    fn default() -> Self {
+        Self {
+            order: Vec::new(),
+            hide_new_tab: true,
+            hide_tab_close: true,
+            hide_tabs_to_side: true,
+            hide_operations: false,
+            swap: EditLayoutSwap::None,
+            hide_logo: false,
+            logo: LogoPlace::BeforeNavigation,
+        }
+    }
+}
+
 impl Snapshot {
     /// The arrangement in `s`.
     pub(crate) fn of(s: &Settings) -> Self {
         Self {
             areas: [Area::Nav, Area::PaneBar, Area::Sidebar].map(|area| save(s, area)),
             strip: s.tab_strip_place,
+        }
+    }
+
+    /// Puts the arrangement back as it was.
+    pub(crate) fn restore(&self, s: &mut Settings) {
+        for saved in &self.areas {
+            saved.restore(s);
+        }
+        s.tab_strip_place = self.strip;
+    }
+}
+
+impl HeaderSettings {
+    fn of(s: &Settings) -> Self {
+        Self {
+            order: s.nav_header.clone(),
             hide_new_tab: s.hide_new_tab_button,
             hide_tab_close: s.hide_tab_close_button,
             hide_tabs_to_side: s.hide_tabs_to_side_button,
@@ -957,12 +951,8 @@ impl Snapshot {
         }
     }
 
-    /// Puts the arrangement back as it was.
-    pub(crate) fn restore(&self, s: &mut Settings) {
-        for saved in &self.areas {
-            saved.restore(s);
-        }
-        s.tab_strip_place = self.strip;
+    fn restore(&self, s: &mut Settings) {
+        s.nav_header.clone_from(&self.order);
         s.hide_new_tab_button = self.hide_new_tab;
         s.hide_tab_close_button = self.hide_tab_close;
         s.hide_tabs_to_side_button = self.hide_tabs_to_side;
@@ -1008,6 +998,7 @@ pub(crate) struct Bar {
 impl Bar {
     /// The arrangement in `s`.
     pub(crate) fn of(s: &Settings) -> Self {
+        let nav = Navigation::of(s);
         Self {
             actions: order(Region::PaneActions, s),
             tools: order(Region::PaneTools, s),
@@ -1015,8 +1006,12 @@ impl Bar {
                 .into_iter()
                 .filter(|item| !matches!(item.region(), Region::Sidebar) && is_hidden(*item, s))
                 .collect(),
-            nav: active_nav_order(NavPlace::PaneBar, s),
-            top: active_nav_order(NavPlace::SidebarTop, s),
+            nav: nav.active(NavPlace::PaneBar, s),
+            top: nav.at(NavPlace::SidebarTop)
+                .iter()
+                .copied()
+                .filter(|i| !i.window_button())
+                .collect(),
         }
     }
 
@@ -1042,6 +1037,7 @@ impl Bar {
     }
 
     /// Some of the navigation group is drawn at the start of each pane's bar.
+    #[cfg(test)]
     pub(crate) fn nav_in_pane(&self, editing: bool) -> bool {
         !self.nav_drawn(editing).is_empty()
     }
@@ -1368,7 +1364,7 @@ mod tests {
             hidden_items(Area::Nav, &s),
             [Item::Back, Item::SidebarToggle]
         );
-        assert_eq!(nav_at(NavPlace::SidebarTop, &s)[0], Item::Forward);
+        assert_eq!(nav_at(NavPlace::SidebarTop, &s)[1], Item::Forward);
         assert!(!move_nav(
             &mut s,
             Item::SidebarToggle,
@@ -1420,7 +1416,7 @@ mod tests {
     #[test]
     fn each_navigation_button_goes_on_its_own() {
         let mut s = Settings::default();
-        let all = [Item::Back, Item::Forward, Item::Refresh, Item::EditLayout];
+        let all = [Item::ArkeLogo, Item::Back, Item::Forward, Item::Refresh, Item::EditLayout];
         assert_eq!(nav_at(NavPlace::SidebarTop, &s), all);
         assert!(move_nav(&mut s, Item::Refresh, NavPlace::PaneBar, None));
         assert_eq!(nav_at(NavPlace::PaneBar, &s), [Item::Refresh]);
@@ -1438,7 +1434,7 @@ mod tests {
         );
         assert_eq!(
             nav_at(NavPlace::SidebarTop, &s),
-            [Item::Back, Item::EditLayout]
+            [Item::ArkeLogo, Item::Back, Item::EditLayout]
         );
         // Moved among the buttons beside it.
         let shown = nav_at(NavPlace::PaneBar, &s);
@@ -1452,10 +1448,10 @@ mod tests {
         );
         // Hidden: in its place, not drawn.
         set_hidden(&mut s, Item::EditLayout, true);
-        assert_eq!(nav_at(NavPlace::SidebarTop, &s), [Item::Back]);
+        assert_eq!(nav_at(NavPlace::SidebarTop, &s), [Item::ArkeLogo, Item::Back]);
         assert_eq!(
             nav_order(NavPlace::SidebarTop, &s),
-            [Item::Back, Item::EditLayout]
+            [Item::ArkeLogo, Item::Back, Item::EditLayout]
         );
         let bar = Bar::of(&s);
         assert!(bar.nav_in_pane(false));
@@ -1493,6 +1489,42 @@ mod tests {
         s.nav_pane_bar = vec!["someday".to_owned(), "refresh".to_owned()];
         assert_eq!(nav_item_place(Item::Refresh, &s), NavPlace::PaneBar);
         assert_eq!(nav_order(NavPlace::PaneBar, &s), [Item::Refresh]);
+    }
+
+    #[test]
+    fn header_order_survives_serialization_reset_and_undo() {
+        use NavPlace::{AfterTabs, PaneBar, SidebarTop, StripEnd, TitleEnd};
+        let mut s = Settings {
+            tab_layout: TabLayout::Horizontal,
+            edit_layout_swap: EditLayoutSwap::FileOperations,
+            arke_logo_place: LogoPlace::TitleBarRight,
+            ..Settings::default()
+        };
+        assert_eq!(nav_order(TitleEnd, &s), [Item::EditLayout, Item::ArkeLogo]);
+        assert_eq!(nav_item_place(Item::FileOperations, &s), SidebarTop);
+        assert!(swap_nav(&mut s, Item::ArkeLogo, Item::Forward));
+        assert!(swap_nav(&mut s, Item::NewTab, Item::FileOperations));
+        assert_eq!(nav_order(AfterTabs, &s), [Item::FileOperations]);
+        assert_eq!(nav_order(TitleEnd, &s), [Item::EditLayout, Item::Forward]);
+        assert!(is_hidden(Item::NewTab, &s));
+        assert!(!swap_nav(&mut s, Item::CloseTab, Item::Forward));
+        assert!(!move_nav(&mut s, Item::CloseTab, PaneBar, None));
+        set_hidden(&mut s, Item::CloseTab, false);
+        set_hidden(&mut s, Item::ArkeLogo, true);
+        let saved = Snapshot::of(&s);
+        let bytes = serde_json::to_vec(&s).unwrap();
+        let mut read: Settings = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(Snapshot::of(&read), saved);
+        let undo = reset(&mut read, Area::Nav);
+        assert!(is_builtin(Area::Nav, &read));
+        undo.restore(&mut read);
+        assert_eq!(Snapshot::of(&read), saved);
+        read.nav_header.push((SidebarTop, "unknown".into()));
+        read.nav_header.push((PaneBar, "new_tab".into()));
+        read.nav_header.retain(|(_, key)| key != "tabs_to_side");
+        assert_eq!(nav_order(StripEnd, &read), [Item::TabsToSide]);
+        assert_eq!(nav_item_place(Item::NewTab, &read), SidebarTop);
+        assert!(nav_order(PaneBar, &read).is_empty());
     }
 
     /// "Reset layout" puts every area and both places back as built; what it returns puts the

@@ -230,10 +230,8 @@ pub(crate) enum TabLayout {
 /// Minimum width of a top tab in logical pixels, also the smallest selectable cap.
 pub(crate) const TAB_MIN_WIDTH: u16 = 80;
 
-/// Where the navigation group (back, forward, refresh, edit layout) is drawn (#707). Not in the
-/// title bar: there it would take the tabs' room, and the sidebar's top row is in that band
-/// already.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Ordered groups of controls around the tabs, sidebar and panes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum NavPlace {
     /// The sidebar's top row, beside the logo.
@@ -241,6 +239,14 @@ pub(crate) enum NavPlace {
     SidebarTop,
     /// The start of each pane's bar, before "Up".
     PaneBar,
+    /// Between the sidebar's drag area and its collapse button.
+    SidebarEnd,
+    /// Immediately after the tabs, before the drag area.
+    AfterTabs,
+    /// At the end of the last tab strip.
+    StripEnd,
+    /// Before the window buttons.
+    TitleEnd,
 }
 
 /// Where the tab strip is drawn while the tabs are on top ([`TabLayout::Horizontal`]).
@@ -1238,6 +1244,8 @@ pub(crate) struct Settings {
     pub(crate) nav_sidebar_top: Vec<String>,
     /// The navigation group's buttons at the start of each pane's bar, in their order.
     pub(crate) nav_pane_bar: Vec<String>,
+    /// Complete order once a control has left the legacy navigation arrangement.
+    pub(crate) nav_header: Vec<(NavPlace, String)>,
     /// The layout editor has shown, once, the tip on how it works (`workspace/edit_layout.rs`).
     pub(crate) layout_tip_seen: bool,
     pub(crate) accent: Accent,
@@ -1606,6 +1614,7 @@ impl Default for Settings {
             nav_hidden: Vec::new(),
             nav_sidebar_top: Vec::new(),
             nav_pane_bar: Vec::new(),
+            nav_header: Vec::new(),
             layout_tip_seen: false,
             font: String::new(),
             font_weight: 400,

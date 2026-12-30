@@ -439,7 +439,7 @@ impl Render for Workspace {
             .child(body)
             // A progress notification can open the operations panel without a visible
             // button. Anchor it below the title row without taking any tab or sidebar space.
-            .when(SettingsStore::global(cx).read(cx).settings.hide_file_operations_button, |d| {
+            .when(self.edit.is_none() && SettingsStore::global(cx).read(cx).settings.hide_file_operations_button, |d| {
                 let panel = self.active_view().update(cx, |e, cx| {
                     e.render_op_center(crate::explorer::OpButton::Hidden, window, cx)
                 });
@@ -942,19 +942,19 @@ impl Workspace {
                 d.child(Self::all_tabs_list(part, tabstrip::TitleFold::KEPT, cx))
             })
             .when(!in_title, |d| {
-                d.when(Self::show_new_tab_button(cx), |d| {
-                    d.child(Self::strip_new_tab(part, cx))
-                })
-                .child(
-                    strip_drag_area(cx)
-                        .debug_selector(|| part.selector("strip-drag"))
-                        .flex_1()
-                        .min_w(theme::s_32())
-                        .h_full(),
-                )
-                .when(part.ends_row(), |d| {
-                    d.children(super::header::Header::get(cx).strip_buttons(cx))
-                })
+                use crate::settings::NavPlace;
+                let header = super::header::Header::get(window, cx);
+                d.children(self.strip_controls(part, &header, NavPlace::AfterTabs, true, window, cx))
+                    .child(
+                        strip_drag_area(cx)
+                            .debug_selector(|| part.selector("strip-drag"))
+                            .flex_1()
+                            .min_w(theme::s_4())
+                            .h_full(),
+                    )
+                    .when(part.ends_row(), |d| {
+                        d.children(self.strip_controls(part, &header, NavPlace::StripEnd, false, window, cx))
+                    })
             })
             // After the tabs, so it reads their layout of this frame.
             .child(self.strip_watch(side, edges, place, wrap))

@@ -129,7 +129,7 @@ fn tabs_in_the_title_bar_share_its_row(cx: &mut TestAppContext) {
     assert!(!drawn(cx, "strip-new-tab"));
     let drag = bounds(cx, "title-drag");
     assert!(near(drag.left(), tab.right(), 1.), "no slot left for +");
-    assert!(drag.size.width >= theme::scaled_px(48.) - px(0.5));
+    assert!(drag.size.width >= theme::s_8() - px(0.5));
     assert!(
         near(bounds(cx, "title-end").right(), px(1500.), 1.),
         "the window buttons end the row"
@@ -721,6 +721,38 @@ fn the_tabs_take_their_width_before_the_drag_area_does(cx: &mut TestAppContext) 
     assert!(!drawn(cx, "all-tabs"), "everything fits");
 }
 
+/// The actual tab viewport grows by the width of removed controls. An idle
+/// operations button and the empty drop targets have no width after editing.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn hidden_title_controls_return_their_width_to_tabs(cx: &mut TestAppContext) {
+    use crate::layout::{Item, move_nav};
+    let (ws, _view, cx) = open_in_title(cx, 900., NavPlace::SidebarTop);
+    change_and_settle(cx, |s| {
+        s.wrap_tabs = false;
+        move_nav(s, Item::FileOperations, NavPlace::TitleEnd, None);
+    });
+    open_tabs(&ws, cx, TABS);
+    let viewport = |cx: &mut VisualTestContext| bounds(cx, "tab-strip-tabs").size.width;
+    let full = viewport(cx);
+    assert!(near(bounds(cx, "win-min").left() - bounds(cx, "all-tabs").right(), theme::s_8(), 1.));
+    let _running = cx.update(|_, cx| OpCenter::begin(cx, "op.copy", None).1);
+    settle(cx);
+    assert!(viewport(cx) < full);
+    change_and_settle(cx, |s| s.hide_file_operations_button = true);
+    assert_eq!(viewport(cx), full);
+    change_and_settle(cx, |s| {
+        s.hide_tabs_to_side_button = false;
+        s.hide_new_tab_button = false;
+    });
+    assert!(near(full - viewport(cx), theme::h_ctl() * 2., 1.));
+    change_and_settle(cx, |s| {
+        s.hide_tabs_to_side_button = true;
+        s.hide_new_tab_button = true;
+    });
+    assert_eq!(viewport(cx), full);
+}
+
 /// With wrapping off, a narrow window scrolls and offers the list while keeping the
 /// drag area and window buttons in place.
 #[gpui::test]
@@ -732,9 +764,11 @@ fn a_narrow_window_keeps_the_drag_area(cx: &mut TestAppContext) {
     open_tabs(&ws, cx, 7);
     let check = |cx: &mut VisualTestContext| {
         assert!(
-            bounds(cx, "title-drag").size.width >= theme::scaled_px(48.) - px(0.5),
+            bounds(cx, "title-drag").size.width >= theme::s_8() - px(0.5),
             "the drag area keeps its room"
         );
+        let gap = bounds(cx, "win-min").left() - bounds(cx, "all-tabs").right();
+        assert!(near(gap, theme::s_8(), 1.), "only the drag gap remains: {gap:?}");
         assert!(near(bounds(cx, "title-end").right(), px(720.), 1.));
         assert!(
             drawn(cx, "all-tabs"),
