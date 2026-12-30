@@ -170,6 +170,7 @@ fn many_tabs_keep_readable_titles(cx: &mut TestAppContext) {
 #[gpui::test]
 fn an_inactive_tab_keeps_the_close_buttons_room(cx: &mut TestAppContext) {
     let (_ws, cx) = strip_with_tabs(cx, 3, 3, 1200.);
+    super::kit::change_and_settle(cx, |st| st.hide_tab_close_button = false);
     let active = bounds(cx, "tab-title-0").size.width;
     let inactive = bounds(cx, "tab-title-1").size.width;
     let tab_active = bounds(cx, "tab-0").size.width;
@@ -202,6 +203,198 @@ fn an_inactive_tab_keeps_the_close_buttons_room(cx: &mut TestAppContext) {
         (left - inactive).abs() < px(0.5),
         "the room comes back: {left:?}, {inactive:?}"
     );
+}
+
+/// The hidden button has no hit area, including on hover. Turning it back on restores
+/// both its space and its action.
+#[gpui::test]
+fn hiding_close_buttons_gives_the_title_the_whole_end(cx: &mut TestAppContext) {
+    let (ws, cx) = strip_with_tabs(cx, 3, 3, 1200.);
+    let full = bounds(cx, "tab-title-0").size.width;
+    let tab = bounds(cx, "tab-1");
+    let at = Point::new(tab.right() - theme::s_16(), tab.center().y);
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    settle(cx);
+    assert_eq!(bounds(cx, "tab-title-1").size.width, full);
+    press(cx, at);
+    assert_eq!(ws.update(cx, |ws, _| ws.active), 1);
+    assert_eq!(ws.update(cx, |ws, _| ws.tab_views().count()), 3);
+    super::kit::change_and_settle(cx, |s| s.hide_tab_close_button = false);
+    assert!(bounds(cx, "tab-title-1").size.width + theme::s_20() <= full);
+    press(cx, at);
+    assert_eq!(ws.update(cx, |ws, _| ws.tab_views().count()), 2);
+}
+
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_width_limit_applies_to_both_strips_and_pins(cx: &mut TestAppContext) {
+    use crate::settings::TabStripPlace;
+    let (ws, cx) = strip_with_names(cx, "A very long quarterly financial report", 3, 3, 1400.);
+    ws.update(cx, |ws, cx| ws.toggle_pin(0, cx));
+    for place in [TabStripPlace::OwnRow, TabStripPlace::TitleBar] {
+        super::kit::change_and_settle(cx, |s| {
+            s.tab_strip_place = place;
+            s.tab_max_width = 100;
+        });
+        for ix in 0..3 {
+            let tab = bounds(cx, tab_part("tab", ix));
+            assert!(tab.size.width <= theme::scaled_px(100.) + px(1.));
+        }
+    }
+    super::kit::change_and_settle(cx, |s| {
+        s.tab_strip_place = TabStripPlace::OwnRow;
+        s.tab_max_width = 0;
+    });
+    assert!(bounds(cx, "tab-1").size.width > theme::scaled_px(200.));
+}
+
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn closing_a_wide_tab_holds_each_slot_until_the_pointer_leaves(cx: &mut TestAppContext) {
+    let paths = [
+        r"C:\short",
+        r"C:\A very long quarterly financial report with charts",
+        r"C:\next",
+    ];
+    let (ws, cx) = setup_workspace(cx, super::kit::folders(&paths), paths[0]);
+    let first = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &first, "first folder", loaded(paths[0]));
+    super::kit::open_tabs(&ws, cx, &paths[1..]);
+    cx.simulate_resize(size(px(1600.), px(700.)));
+    super::kit::change_and_settle(cx, |s| {
+        s.tab_layout = crate::settings::TabLayout::Horizontal;
+        s.tab_max_width = 320;
+        s.hide_tab_close_button = false;
+    });
+    let short = bounds(cx, "tab-0");
+    let wide = bounds(cx, "tab-1");
+    assert!(wide.size.width > short.size.width);
+    let at = Point::new(wide.right() - theme::s_16(), wide.center().y);
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    settle(cx);
+    press(cx, at);
+    assert_eq!(ws.update(cx, |ws, _| ws.tab_views().count()), 2);
+    assert_eq!(bounds(cx, "tab-0"), short);
+    assert_eq!(bounds(cx, "tab-1"), wide);
+    cx.simulate_mouse_move(Point::new(px(600.), px(500.)), None, Modifiers::none());
+    settle(cx);
+    assert_eq!(bounds(cx, "tab-1").size.width, short.size.width);
+}
+
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn wrapping_moves_the_paper_and_hits_the_tab_on_the_clicked_row(cx: &mut TestAppContext) {
+    let (ws, cx) = strip_with_tabs(cx, 10, 10, 1200.);
+    let before = bounds(cx, "paper").top();
+    super::kit::change_and_settle(cx, |s| {
+        s.tab_max_width = 120;
+        s.wrap_tabs = true;
+    });
+    let strip = bounds(cx, "tab-strip");
+    let last = bounds(cx, "tab-9");
+    assert!(last.top() > bounds(cx, "tab-0").bottom());
+    assert!(strip.contains(&last.center()));
+    assert!(last.size.width <= theme::scaled_px(120.) + px(1.));
+    assert!(cx.debug_bounds("strip-scroll-right").is_none());
+    let shift = bounds(cx, "paper").top() - before;
+    assert!((shift - (strip.size.height - theme::h_bar())).abs() < px(1.));
+    press(cx, last.center());
+    assert_eq!(ws.update(cx, |ws, _| ws.active), 9);
+    cx.dispatch_action(crate::workspace::OpenSettings);
+    settle(cx);
+    assert!(bounds(cx, "settings-nav").top() >= bounds(cx, "tab-strip").bottom() - px(1.));
+    super::kit::change_and_settle(cx, |s| {
+        s.tab_strip_place = crate::settings::TabStripPlace::TitleBar;
+    });
+    assert_eq!(bounds(cx, "tab-0").top(), bounds(cx, "tab-9").top());
+    super::kit::change_and_settle(cx, |s| {
+        s.tab_strip_place = crate::settings::TabStripPlace::OwnRow;
+        s.wrap_tabs = false;
+    });
+    assert!((bounds(cx, "tab-strip").size.height - theme::h_bar()).abs() < px(1.));
+}
+
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn wrapped_overflow_reveals_the_active_row_and_allows_wheeling_away(cx: &mut TestAppContext) {
+    let (ws, cx) = strip_with_tabs(cx, 24, 24, 1200.);
+    super::kit::change_and_settle(cx, |s| {
+        s.wrap_tabs = true;
+        s.hide_tab_close_button = false;
+    });
+    ws.update_in(cx, |ws, window, cx| ws.activate(23, window, cx));
+    come_to_rest(cx);
+    let view = bounds(cx, "tab-strip-tabs");
+    assert!(view.contains(&bounds(cx, "tab-23").center()));
+    assert!(!view.contains(&bounds(cx, "tab-0").center()));
+    assert!(cx.debug_bounds("all-tabs").is_some());
+    // Hover must follow the scrolled row, even with another row at the same x.
+    let full = bounds(cx, "tab-title-22").size.width;
+    let over = bounds(cx, "tab-22").center();
+    assert!(view.contains(&over));
+    cx.simulate_mouse_move(over, None, Modifiers::none());
+    settle(cx);
+    assert!(bounds(cx, "tab-title-22").size.width + theme::s_20() <= full);
+    cx.simulate_event(gpui::ScrollEvent {
+        position: view.center(),
+        delta: gpui::ScrollDelta::Lines(gpui::point(0., 100.)),
+        ..gpui::ScrollEvent::default()
+    });
+    settle(cx);
+    assert!(view.contains(&bounds(cx, "tab-0").center()));
+    ws.update_in(cx, |ws, window, cx| ws.activate(22, window, cx));
+    cx.simulate_resize(size(px(850.), px(500.)));
+    come_to_rest(cx);
+    let view = bounds(cx, "tab-strip-tabs");
+    assert!(view.contains(&bounds(cx, "tab-22").center()));
+}
+
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn a_wrapped_drop_uses_the_row_scrolled_under_the_pointer(cx: &mut TestAppContext) {
+    use gpui::MouseButton;
+
+    let (ws, cx) = strip_with_tabs(cx, 24, 24, 1200.);
+    super::kit::change_and_settle(cx, |s| s.wrap_tabs = true);
+    let start = bounds(cx, "tab-0").center();
+    let at = start + gpui::point(px(12.), px(1.));
+    cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(at, Some(MouseButton::Left), Modifiers::none());
+    settle(cx);
+    cx.update(|_, cx| assert!(cx.has_active_drag()));
+    cx.simulate_event(gpui::ScrollEvent {
+        position: at,
+        delta: gpui::ScrollDelta::Lines(gpui::point(0., -100.)),
+        ..gpui::ScrollEvent::default()
+    });
+    settle(cx);
+    // The pointer is past the midpoint of a different tab. Release without moving it.
+    let target = (1..24)
+        .find(|&ix| bounds(cx, tab_part("tab", ix)).contains(&at))
+        .expect("a later row is under the pointer");
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    settle(cx);
+    let paths = ws.update(cx, |ws, cx| tab_paths(ws, cx));
+    assert_eq!(paths[target], Some(PathBuf::from(folder(0))));
+}
+
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn wrapped_height_fits_four_whole_rows_at_fractional_scales(cx: &mut TestAppContext) {
+    let (_ws, cx) = strip_with_tabs(cx, 24, 24, 1200.);
+    for (ui, display) in [(80, 1.), (90, 1.25)] {
+        cx.simulate_scale_factor_change(display);
+        super::kit::change_and_settle(cx, |s| {
+            s.ui_scale = ui;
+            s.wrap_tabs = true;
+        });
+        come_to_rest(cx);
+        let height = bounds(cx, "tab-strip-tabs").size.height;
+        let expected = cx.update(|window, _| {
+            window.pixel_snap(theme::h_row()) * 4. + window.pixel_snap(theme::s_4()) * 3.
+        });
+        assert!((height - expected).abs() < px(0.1), "{ui}% at {display}");
+    }
 }
 
 /// Whether the strip can scroll back and forward, as its buttons show it.

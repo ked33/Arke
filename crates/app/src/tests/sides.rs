@@ -300,6 +300,33 @@ fn in_the_sidebar_two_tabs_become_one(cx: &mut TestAppContext) {
     );
 }
 
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn wrapped_sides_share_the_height_and_reorder_on_the_second_row(cx: &mut TestAppContext) {
+    let (ws, cx) = window(cx, ABC, 1400.);
+    super::kit::change_and_settle(cx, |s| s.wrap_tabs = true);
+    split_button(&ws, cx);
+    come_to_rest(cx);
+    let left = bounds(cx, "tab-strip");
+    let right = bounds(cx, "tab-strip-right");
+    let first = bounds(cx, "tab-0");
+    let third = bounds(cx, "tab-2");
+    assert_eq!(left.bottom(), right.bottom());
+    assert!(left.right() <= right.left());
+    assert!(third.top() > first.bottom());
+    assert_eq!(first.top(), bounds(cx, "tab-3").top());
+    assert!(bounds(cx, "paper").top() >= left.bottom() - px(1.));
+    start_drag(cx, first.center());
+    let zone = bounds(cx, "split-drop-zone");
+    assert!((zone.top() - left.bottom()).abs() < px(1.));
+    let to = point(third.right() - px(20.), third.center().y);
+    move_to(cx, to);
+    release(cx, to);
+    let after = sides(&ws, cx);
+    assert_eq!(after.left, [r"C:\b", r"C:\c", r"C:\a"]);
+    assert_eq!(after.right, [r"C:\c"]);
+}
+
 /// A tab dragged over the other side's strip goes there, and Esc puts it back.
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]

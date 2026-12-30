@@ -130,18 +130,19 @@ pub(super) fn area_recorder(cache: &Rc<RefCell<TabLayoutCache>>, part: AreaPart)
     })
 }
 
-/// Where a tab dropped at `at` goes among tabs drawn at `slots` (in tab order): before the first
-/// one whose middle is past the cursor.
+/// Pick the nearest row first, including in the gaps and above shorter pinned tabs.
+/// Only the tabs on that row compete on x. Slots already include the scroll offset.
 fn insert_index(slots: &[Bounds<Pixels>], at: Point<Pixels>, horizontal: bool) -> usize {
+    if !horizontal {
+        return slots.iter().filter(|b| at.y > b.center().y).count();
+    }
+    let Some(row) = slots.iter().min_by_key(|b| (b.center().y - at.y).abs()) else {
+        return 0;
+    };
+    let y = row.center().y;
     slots
         .iter()
-        .filter(|b| {
-            if horizontal {
-                at.x > b.center().x
-            } else {
-                at.y > b.center().y
-            }
-        })
+        .take_while(|b| b.bottom() < y || (b.top() <= y && at.x > b.center().x))
         .count()
 }
 
@@ -367,8 +368,12 @@ impl Workspace {
             .first()
             .and_then(|t| self.tab_layout.borrow().slots.get(&t.id).copied())
             .map_or_else(|| point(px(120.), px(60.)), |b| b.center())
-            // Tabs on top, scrolled sideways: where the first tab is in the new window, unscrolled.
-            - point(self.strips[0].scroll.offset().x, px(0.));
+            // Where the first tab is in the new window, unscrolled on either axis.
+            - if Self::horizontal_tabs(cx) {
+                self.strips[0].scroll.offset()
+            } else {
+                Point::default()
+            };
         let screen_bounds = cx
             .displays()
             .iter()
@@ -561,6 +566,23 @@ mod tests {
         let strip = [slot(0., 0., 100., 30.), slot(104., 0., 100., 30.)];
         assert_eq!(insert_index(&strip, point(px(120.), px(10.)), true), 1);
         assert_eq!(insert_index(&strip, point(px(170.), px(10.)), true), 2);
+    }
+
+    #[test]
+    fn a_wrapped_drop_uses_the_nearest_row_even_after_scrolling() {
+        let tabs = [
+            slot(0., -36., 120., 32.),
+            slot(124., -36., 120., 32.),
+            slot(0., 2., 80., 28.),
+            slot(84., 0., 120., 32.),
+            slot(0., 36., 120., 32.),
+        ];
+        let at = |x, y| insert_index(&tabs, point(px(x), px(y)), true);
+        assert_eq!(at(10., 1.), 2);
+        assert_eq!(at(50., 15.), 3);
+        assert_eq!(at(240., 20.), 4);
+        assert_eq!(at(10., 35.), 4);
+        assert_eq!(at(100., 49.), 5);
     }
 
     #[test]

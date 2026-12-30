@@ -353,9 +353,8 @@ impl Workspace {
         self.reorder_dragged_tab(from, over, cx);
     }
 
-    /// A tab dragged over the strip of side `right`, coming from the other side: it goes over
-    /// there at once, between the tabs under the pointer, and that side shows it. The last tab
-    /// of its side only goes when it is let go, as the side goes with it.
+    /// A tab dragged to another side goes there at once, except for the side's last tab.
+    /// Within a wrapped strip resolve the entire row at once, even over its trailing gap.
     pub(super) fn on_tab_over_strip(
         &mut self,
         right: bool,
@@ -367,17 +366,29 @@ impl Workspace {
         let Some(from) = self.tab_drag.tab else {
             return;
         };
-        if self.tab_drag.moved
-            || !self.two_strips()
-            || self.is_right(from) == right
-            || !e.bounds.contains(&at)
-            || self.side_range(!right).len() < 2
-        {
+        if self.tab_drag.moved || !e.bounds.contains(&at) {
             return;
         }
-        self.tab_to_strip(from, right, at, window, cx);
-        self.tab_drag.tab = Some(self.active);
-        self.tab_drag.moved = true;
+        if self.two_strips() && self.is_right(from) != right {
+            if self.side_range(!right).len() >= 2 {
+                self.tab_to_strip(from, right, at, window, cx);
+                self.tab_drag.tab = Some(self.active);
+                self.tab_drag.moved = true;
+            }
+        } else if Self::wrap_tabs(cx)
+            && self.strips[usize::from(right)].scroll.bounds().contains(&at)
+        {
+            let to = self.wrapped_destination(from, at, cx);
+            if to != from {
+                self.reorder_dragged_tab(from, to, cx);
+            }
+        }
+    }
+
+    /// The insertion slot counts the dragged tab while it still occupies its old place.
+    fn wrapped_destination(&self, from: usize, at: Point<Pixels>, cx: &App) -> usize {
+        let slot = self.strip_index(at, self.is_right(from), cx);
+        slot - usize::from(slot > from)
     }
 
     /// Moves tab `from` to side `right`, between the tabs of its strip at `at`.
@@ -396,7 +407,7 @@ impl Workspace {
     }
 
     /// A tab let go on the strip of side `right` (`None`: the only strip): from the other side it
-    /// goes over there, else it ends where the drag has it, or with `end` after the last tab.
+    /// goes over there. On a single row, `end` moves it after the last tab.
     pub(super) fn drop_tab_on_strip(
         &mut self,
         right: Option<bool>,
@@ -412,6 +423,16 @@ impl Workspace {
         };
         if let Some(right) = right.filter(|&right| self.is_right(from) != right) {
             self.tab_to_strip(from, right, window.mouse_position(), window, cx);
+        } else if Self::wrap_tabs(cx) {
+            // Edge scrolling can bring another row under a stationary pointer. Use the
+            // last layout unless the order already changed since it was recorded.
+            if !self.tab_drag.moved {
+                let to = self.wrapped_destination(from, window.mouse_position(), cx);
+                if to != from {
+                    self.reorder_dragged_tab(from, to, cx);
+                    self.tab_drag.tab = None;
+                }
+            }
         } else if end {
             // The tabs after it slide over.
             self.tab_drag.tabs.moving();
@@ -613,6 +634,7 @@ impl Sidebar {
         &self,
         ix: usize,
         row: impl IntoElement + Styled + 'static,
+        wrap: bool,
     ) -> AnyElement {
         let tabs = &self.props.tabs;
         let id = tabs.rows[ix].id;
@@ -628,11 +650,13 @@ impl Sidebar {
             .id(("tab-slot", ix))
             .relative()
             .child(super::tabmove::slot_recorder(&tabs.layout, id))
-            .on_drag_move(self.on_window(
-                move |this, e: &DragMoveEvent<DraggedTab>, _: &mut Window, cx| {
-                    this.on_tab_drag_move(id, e, cx);
-                },
-            ))
+            .when(!wrap, |d| {
+                d.on_drag_move(self.on_window(
+                    move |this, e: &DragMoveEvent<DraggedTab>, _: &mut Window, cx| {
+                        this.on_tab_drag_move(id, e, cx);
+                    },
+                ))
+            })
             // Let go over the tabs: its position was already updated during the drag, so it only
             // glides into its place. Taken by the slot, which is there for its own tab too (the
             // dragged tab is hidden, and a hidden tab takes no drop).

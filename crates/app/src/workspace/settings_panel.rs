@@ -1243,11 +1243,12 @@ impl SettingsPanel {
         true
     }
 
-    /// Room under the title row for the window's tab strip, while the tabs are on top: the
-    /// workspace draws the strip over it (`Workspace::render_settings_page`), as tall as the
-    /// title row.
-    fn strip_room(cx: &App) -> Option<gpui::Div> {
-        Workspace::strip_own_row(cx).then(|| div().h(theme::h_bar()).flex_none())
+    /// Reserve the height of the strip overlaid by `Workspace::render_settings_page`,
+    /// including any extra rows.
+    fn strip_room(&self, window: &Window, cx: &App) -> Option<gpui::Div> {
+        let workspace = self.workspace.upgrade()?;
+        Workspace::strip_own_row(cx)
+            .then(|| div().h(workspace.read(cx).strip_height(window, cx)).flex_none())
     }
 
     /// Settings top bar: title, the search box between drag areas, caption buttons. With the tabs
@@ -1579,7 +1580,7 @@ impl Render for SettingsPanel {
         } else {
             (Some(self.render_top_bar(search_box, window, cx)), None)
         };
-        let strip_room = Self::strip_room(cx);
+        let strip_room = self.strip_room(window, cx);
         #[cfg(windows)]
         let uninstall_dialog = self.render_uninstall_dialog(cx);
         #[cfg(not(windows))]

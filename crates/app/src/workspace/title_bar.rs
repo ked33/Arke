@@ -43,11 +43,12 @@ impl Workspace {
 
     /// How tall the rows above the panes (or the page) are: the title row, and the tab strip's
     /// own row under it.
-    pub(super) fn top_rows_height(cx: &App) -> gpui::Pixels {
+    pub(super) fn top_rows_height(&self, window: &Window, cx: &App) -> gpui::Pixels {
+        let title = window.pixel_snap(theme::h_bar());
         if Self::strip_own_row(cx) {
-            theme::h_bar() * 2.
+            title + self.strip_height(window, cx)
         } else {
-            theme::h_bar()
+            title
         }
     }
 
@@ -187,13 +188,16 @@ impl Workspace {
     /// theirs, whichever is less. So the tabs take their normal width first and shrink only when
     /// the row is full, and the drag area is what is left over. `None` before the row was laid
     /// out (the strip then takes its content's width).
-    pub(super) fn title_strip_width(&self, part: &tabstrip::StripPart) -> Option<gpui::Pixels> {
+    pub(super) fn title_strip_width(
+        &self,
+        part: &tabstrip::StripPart,
+        natural: gpui::Pixels,
+    ) -> Option<gpui::Pixels> {
         if self.title_cells.row.get() <= gpui::Pixels::ZERO {
             return None;
         }
         let (row, tail) = self.title_part(part);
         let fold = self.title_fold(part);
-        let gap = theme::s_4();
         // The row's other parts, as `title_fold` counts them: the list button is always counted.
         let mut other = tail
             + tabstrip::title_chrome()
@@ -203,18 +207,6 @@ impl Workspace {
         if fold.new_tab {
             other += theme::h_ctl();
         }
-        // The tabs and the gaps between them, with a gap of slack for the strip's own first child
-        // (the line between two sides' tabs is inside the tab after it).
-        let natural = self.tabs[part.tabs.clone()]
-            .iter()
-            .map(|tab| {
-                if tab.pinned {
-                    theme::scaled_px(tabstrip::PINNED_TAB_W)
-                } else {
-                    self.unpinned_tab_width(part.side)
-                }
-            })
-            .fold(gap, |sum, w| sum + w + gap);
         Some(natural.min((row - other).max(gpui::Pixels::ZERO)))
     }
 

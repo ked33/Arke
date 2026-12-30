@@ -31,6 +31,17 @@ const STACK_ARROW: Pixels = px(16.);
 /// wasn't dragged.
 const TABS_LEAD_ROWS: usize = 5;
 
+/// Truncate at a character boundary even when there is no ellipsis. Keep the original
+/// title for the tooltip, screen reader, drag preview and rename box.
+fn tab_title(hide_close: bool) -> Div {
+    let title = div().min_w_0().overflow_hidden().whitespace_nowrap();
+    if hide_close {
+        title.text_overflow(gpui::TextOverflow::Truncate(SharedString::default()))
+    } else {
+        title.text_ellipsis()
+    }
+}
+
 impl Sidebar {
     /// The active tab is scrolled into view in the vertical tab list each time it changes (opened,
     /// switched to with keys), and again when the list changes height. Only as far as needed: a
@@ -457,6 +468,7 @@ impl Sidebar {
         row_h: Pixels,
         active_pane: Option<usize>,
         tab: &TabRow,
+        hide_close: bool,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let mut icons = self.tab_icons(tab, cx).into_iter();
@@ -482,7 +494,7 @@ impl Sidebar {
                     .rounded(theme::r_4())
                     .when(active_pane == Some(pane), |d| d.bg(theme::signal_wash()))
                     .child(icon)
-                    .child(div().min_w_0().truncate().child(title))
+                    .child(tab_title(hide_close).child(title))
                     .on_click(self.on_window(move |this, e: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         this.tab_clicked(ix, Some(pane), e.click_count(), window, cx);
@@ -604,13 +616,12 @@ impl Sidebar {
         let beside = tabs.beside == Some(ix);
         let split = tab.is_split();
         let group = SharedString::from(format!("tab-{ix}"));
-        let close_button = self.tab_close_button(ix, cx);
+        let hide_close = SettingsStore::global(cx).read(cx).settings.hide_tab_close_button;
         let horizontal = Workspace::horizontal_tabs(cx);
         // Tabs on top: the close button sits over the end of the tab and takes its room from the
         // title only where it shows (the active tab, the one under the pointer), so the other
         // titles keep it (#533). The title doesn't move, its end is cut sooner.
-        let floating_close = horizontal && !tab.pinned;
-        let close_shown = floating_close && strip_close;
+        let close_shown = horizontal && !tab.pinned && !hide_close && strip_close;
         // Sidebar tabs follow the density like the other sidebar rows (#438); the top strip's
         // tabs fill its bar and keep their height.
         let row_h = if horizontal {
@@ -740,7 +751,7 @@ impl Sidebar {
         );
         let row = if split {
             let active_pane = active.then_some(tab.active_pane);
-            row.children(self.tab_halves(ix, row_h, active_pane, tab, cx))
+            row.children(self.tab_halves(ix, row_h, active_pane, tab, hide_close, cx))
         } else {
             let title = tab.titles.first().cloned().unwrap_or_default();
             // Home, Settings and Recycle Bin use their own page icon.
@@ -753,11 +764,9 @@ impl Sidebar {
             // A pinned tab being renamed: the title is the box it is typed in.
             let title = match self.tab_rename_input(tab.id) {
                 Some(input) => crate::place_names::rename_box(input),
-                None => div()
+                None => tab_title(hide_close)
                     .debug_selector(move || format!("tab-title-{ix}"))
                     .flex_1()
-                    .min_w_0()
-                    .truncate()
                     .child(title)
                     .into_any_element(),
             };
@@ -766,7 +775,9 @@ impl Sidebar {
         let row = if tab.pinned {
             // Pinned: a pin instead of the close button, always shown; clicking it unpins.
             row.child(self.tab_pin_button(ix))
-        } else if floating_close {
+        } else if hide_close {
+            row
+        } else if horizontal {
             row.child(
                 div()
                     .absolute()
@@ -780,7 +791,7 @@ impl Sidebar {
                     .when(!close_shown, |d| {
                         d.invisible().group_hover(group, gpui::Styled::visible)
                     })
-                    .child(close_button),
+                    .child(self.tab_close_button(ix, cx)),
             )
         } else {
             row.child(
@@ -790,12 +801,12 @@ impl Sidebar {
                     .when(!active, |d| {
                         d.invisible().group_hover(group, gpui::Styled::visible)
                     })
-                    .child(close_button),
+                    .child(self.tab_close_button(ix, cx)),
             )
         };
         let last = ix + 1 >= tabs.rows.len();
         let last_pinned = tab.pinned && tabs.rows.get(ix + 1).is_none_or(|t| !t.pinned);
-        let shell = self.tab_drag_shell(ix, row);
+        let shell = self.tab_drag_shell(ix, row, Workspace::wrap_tabs(cx));
         let shell = if horizontal {
             shell
         } else {
@@ -818,6 +829,23 @@ impl Sidebar {
                 .into_any_element()
         } else {
             shell
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tab_title;
+    use gpui::{Styled as _, TextOverflow};
+
+    #[test]
+    fn hiding_close_buttons_also_omits_the_truncation_marker() {
+        for (hidden, expected) in [(true, ""), (false, "…")] {
+            let mut title = tab_title(hidden);
+            let Some(TextOverflow::Truncate(marker)) = &title.style().text.text_overflow else {
+                panic!("the title must truncate at its end");
+            };
+            assert_eq!(marker.as_ref(), expected);
         }
     }
 }

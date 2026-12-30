@@ -24,6 +24,7 @@ use gpui::{
 use super::Workspace;
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
+use crate::settings::{DEFAULT_TAB_WIDTH, SettingsStore};
 use crate::theme;
 
 /// The narrowest an unpinned tab on top gets (logical pixels at 100%) before the strip scrolls
@@ -161,18 +162,16 @@ impl StripPart {
 /// Places on it are counted from its first tab.
 #[derive(Default)]
 pub(super) struct Strip {
-    /// The strip, which scrolls sideways when the tabs don't fit.
+    /// The strip scrolls sideways on a single row and vertically when wrapped.
     pub(super) scroll: ScrollHandle,
-    /// The tab last scrolled into view there (the active one, once each time it changes), and
-    /// the strip's width then.
-    pub(super) revealed: std::cell::Cell<Option<(usize, Pixels)>>,
+    /// Identity and position of the last tab revealed on this strip.
+    pub(super) revealed: std::cell::Cell<Option<(u64, usize)>>,
     /// The tab on top the pointer rests on (its place), as the strip was last laid out: its
     /// close button shows and takes its room from the title.
     pub(super) hovered: Rc<std::cell::Cell<Option<usize>>>,
-    /// After a tab was closed with the mouse, the width the unpinned tabs keep until the pointer
-    /// leaves the strip (#488), as in Chrome: the next tab's close button comes under the
-    /// pointer, so several can be closed in a row.
-    pub(super) hold: std::cell::Cell<Option<Pixels>>,
+    /// Slot widths before the first mouse close, held until the pointer leaves (#488).
+    /// The next tab takes the closed tab's slot, keeping its close button under the pointer.
+    pub(super) hold: Option<Vec<Pixels>>,
 }
 
 /// Whether the tabs overflow the strip and which ways it can scroll, as last laid out.
@@ -232,7 +231,7 @@ fn tab_at(scroll: &ScrollHandle, mouse: Point<Pixels>) -> Option<usize> {
     if !scroll.bounds().contains(&mouse) {
         return None;
     }
-    let at = point(mouse.x - scroll.offset().x, mouse.y);
+    let at = mouse - scroll.offset();
     (0..scroll.children_count()).find(|&ix| {
         scroll
             .bounds_for_item(ix)
@@ -243,13 +242,56 @@ fn tab_at(scroll: &ScrollHandle, mouse: Point<Pixels>) -> Option<usize> {
 /// The tab the pointer rests on, as hover styles count it: not while something is dragged or
 /// after a key press.
 fn hovered_tab(scroll: &ScrollHandle, window: &Window, cx: &App) -> Option<usize> {
-    if cx.has_active_drag() || window.last_input_was_keyboard() {
+    if cx.has_active_drag()
+        || window.last_input_was_keyboard()
+        || SettingsStore::try_global(cx).is_none_or(|s| s.read(cx).settings.hide_tab_close_button)
+    {
         return None;
     }
     tab_at(scroll, window.mouse_position())
 }
 
+/// The extra height of all lines after the first. The direct children of the scroll area
+/// are equal-height slots, including those of pinned tabs. GPUI has already wrapped them
+/// within the space left by the controls, including the gaps and device pixel rounding.
+fn wrapped_extra(scroll: &ScrollHandle) -> Pixels {
+    let last = scroll.children_count().saturating_sub(1);
+    match (scroll.bounds_for_item(0), scroll.bounds_for_item(last)) {
+        (Some(first), Some(last)) => (last.top() - first.top()).max(Pixels::ZERO),
+        _ => Pixels::ZERO,
+    }
+}
+
+/// Leave space for the folder even when there are hundreds of tabs. Scroll in whole
+/// rows' worth of space, with up to four rows taking at most a third of the window.
+fn extra_limit(window: &Window) -> Pixels {
+    // Taffy snaps each row and gap separately. Rounding their sum can clip the last row.
+    let pitch = window.pixel_snap(theme::h_row()) + window.pixel_snap(theme::s_4());
+    let room = window.viewport_size().height / 3. - window.pixel_snap(theme::h_bar());
+    let extra = (room / pitch).floor().clamp(0., 3.);
+    pitch * extra
+}
+
 impl Workspace {
+    pub(super) fn wrap_tabs(cx: &App) -> bool {
+        Self::strip_own_row(cx)
+            && SettingsStore::try_global(cx).is_some_and(|s| s.read(cx).settings.wrap_tabs)
+    }
+
+    /// Both strips end at the same height. The shorter one leaves its spare room below
+    /// its tabs. The settings page and the drop overlays reserve this same height.
+    pub(super) fn strip_height(&self, window: &Window, cx: &App) -> Pixels {
+        let bar = window.pixel_snap(theme::h_bar());
+        if !Self::wrap_tabs(cx) {
+            return bar;
+        }
+        let mut extra = wrapped_extra(&self.strips[0].scroll);
+        if self.two_strips() {
+            extra = extra.max(wrapped_extra(&self.strips[1].scroll));
+        }
+        bar + extra.min(extra_limit(window))
+    }
+
     /// The strips there are: one, or with two sides one over each.
     pub(super) fn strip_parts(&self) -> (StripPart, Option<StripPart>) {
         let left = self.side_range(false);
@@ -364,15 +406,34 @@ impl Workspace {
     /// view), or another tab is under the pointer. `drawn` is what this frame's buttons were
     /// drawn from. It settles at once: neither depends on what it changes (a hovered tab's title
     /// gives way inside the tab, which keeps its width).
-    pub(super) fn strip_watch(&self, side: usize, drawn: StripEdges) -> AnyElement {
+    pub(super) fn strip_watch(
+        &self,
+        side: usize,
+        drawn: StripEdges,
+        place: usize,
+        wrap: bool,
+    ) -> AnyElement {
         let strip = &self.strips[side];
         let scroll = strip.scroll.clone();
         let hovered = Rc::clone(&strip.hovered);
         let drawn_hover = hovered.get();
+        let size = scroll.bounds().size;
+        let shown = scroll.bounds_for_item(place);
+        let extra = wrapped_extra(&scroll);
+        let vertical = scroll.max_offset().y > EDGE;
         canvas(
             move |_, window, cx| {
                 let hover = hovered_tab(&scroll, window, cx);
-                if StripEdges::of(&scroll) != drawn || hover != drawn_hover {
+                // Compare unscrolled bounds, so a wheel movement never undoes itself.
+                let moved = size != scroll.bounds().size || shown != scroll.bounds_for_item(place);
+                if moved && !cx.has_active_drag() {
+                    scroll.scroll_to_item(place);
+                }
+                let rows_changed = wrap
+                    && (extra != wrapped_extra(&scroll)
+                        || vertical != (scroll.max_offset().y > EDGE));
+                if moved || rows_changed || StripEdges::of(&scroll) != drawn || hover != drawn_hover
+                {
                     hovered.set(hover);
                     crate::redraw::after_this_frame(window);
                 }
@@ -386,34 +447,48 @@ impl Workspace {
         .into_any_element()
     }
 
-    /// The width an unpinned tab on the strip `side` is given (it shrinks from there, see
-    /// `TAB_MIN_W`): the width of the tab just closed with the mouse while the pointer stays on
-    /// the strip (#488), else the usual one.
-    pub(super) fn unpinned_tab_width(&self, side: usize) -> Pixels {
-        self.strips[side]
-            .hold
-            .get()
-            .unwrap_or_else(|| theme::scaled_px(200.))
-    }
-
-    /// The width of the pinned tab `ix` on the strip `side` (#1513): what its title needs beside the icon and
-    /// the pin, up to a normal tab's width, so a name is whole while the strip has room and the
-    /// pin sits by it. It was a fixed width, which cut a name of ten characters in an empty strip.
-    /// A split tab and a tab being renamed get the normal width.
-    pub(super) fn pinned_tab_width(
+    /// Preferred width before the row distributes space. Ordinary tabs keep their usual
+    /// width unless the cap is smaller or a long name can use a larger allowance.
+    /// When close buttons are enabled, include their width even before hover.
+    pub(super) fn tab_width(
         &self,
-        side: usize,
+        part: &StripPart,
         ix: usize,
+        in_title: bool,
         window: &Window,
-        cx: &App,
+        cx: &mut App,
     ) -> Pixels {
-        let widest = self.unpinned_tab_width(side);
+        let store = SettingsStore::global(cx);
+        let settings = &store.read(cx).settings;
+        let max = settings.tab_max_width;
+        let limit = if max == 0 {
+            Pixels::MAX
+        } else {
+            theme::scaled_px(f32::from(max))
+        };
+        let normal = theme::scaled_px(f32::from(DEFAULT_TAB_WIDTH)).min(limit);
+        let pinned = self.tabs[ix].pinned;
+        if pinned && in_title {
+            return theme::scaled_px(PINNED_TAB_W).min(limit);
+        }
+        if !pinned {
+            if let Some(&held) = self.strips[part.side]
+                .hold
+                .as_ref()
+                .and_then(|widths| widths.get(ix - part.tabs.start))
+            {
+                return held.min(limit);
+            }
+            if normal == limit {
+                return normal;
+            }
+        }
         let sidebar = self.sidebar.read(cx);
         let Some(row) = sidebar.props.tabs.rows.get(ix) else {
-            return widest;
+            return normal;
         };
-        if row.is_split() || sidebar.tab_rename_input(row.id).is_some() {
-            return widest;
+        if sidebar.tab_rename_input(row.id).is_some() || (row.is_split() && normal == limit) {
+            return normal;
         }
         let title = row.full_title();
         let text = if title.is_empty() {
@@ -427,36 +502,57 @@ impl Workspace {
                 underline: None,
                 strikethrough: None,
             };
-            // Pinned tabs are drawn in the smaller size (`TabRow` in `render_tab`).
+            let size = if pinned {
+                theme::fs_13()
+            } else {
+                theme::fs_14()
+            };
             window
                 .text_system()
-                .shape_line(title, theme::fs_13(), &[run], None)
+                .shape_line(title, size, &[run], None)
                 .width
         };
-        // As `render_tab` lays a tab out: the padding, the icon, the title between gaps, the pin.
-        let chrome =
-            theme::s_8() * 3. + theme::icon() + theme::s_20() + theme::s_6() + theme::s_2();
-        (text + chrome).clamp(theme::scaled_px(TITLE_TAB_MIN_W), widest)
+        // Pinned tabs fit their title and pin (#1513). A split tab has two folder icons.
+        let chrome = theme::s_8() * 2. + theme::icon() + theme::s_6();
+        let (least, end) = if pinned {
+            (
+                theme::scaled_px(TITLE_TAB_MIN_W),
+                theme::s_8() + theme::s_20() + theme::s_2(),
+            )
+        } else if settings.hide_tab_close_button {
+            (normal, Pixels::ZERO)
+        } else {
+            (normal, close_room())
+        };
+        let second = if row.is_split() {
+            theme::icon() + theme::s_8()
+        } else {
+            Pixels::ZERO
+        };
+        (text + chrome + end + second).max(least).min(limit)
     }
 
-    /// The tab `ix` on top is about to be closed with the mouse: the tabs left keep its width.
-    /// Closing another one meanwhile keeps the first width, so the strip doesn't creep.
-    pub(super) fn hold_tab_widths(&self, ix: usize) {
-        let (strip, at) = self.strip_of(ix);
-        if strip.hold.get().is_some() {
+    /// Keep each slot in place across consecutive closes, even for mixed title widths.
+    pub(super) fn hold_tab_widths(&mut self, ix: usize) {
+        let side = usize::from(self.two_strips() && self.is_right(ix));
+        let strip = &mut self.strips[side];
+        let scroll = &strip.scroll;
+        if strip.hold.is_some() || scroll.children_count() == 0 {
             return;
         }
-        let width = strip
-            .scroll
-            .bounds_for_item(at)
-            .map(|b| b.size.width)
-            .filter(|w| *w > Pixels::ZERO);
-        strip.hold.set(width);
+        strip.hold = (0..scroll.children_count())
+            .map(|at| {
+                scroll
+                    .bounds_for_item(at)
+                    .map(|b| b.size.width)
+                    .filter(|w| *w > Pixels::ZERO)
+            })
+            .collect();
     }
 
     /// The tabs take their normal widths again. Whether they were held.
-    pub(super) fn release_tab_widths(&self) -> bool {
-        let held = self.strips.each_ref().map(|strip| strip.hold.take());
+    pub(super) fn release_tab_widths(&mut self) -> bool {
+        let held = self.strips.each_mut().map(|strip| strip.hold.take());
         held.iter().any(Option::is_some)
     }
 
@@ -485,10 +581,12 @@ impl Workspace {
         let places: Vec<(Pixels, Pixels)> = (0..self.tabs.len())
             .map(|ix| {
                 let (strip, at) = self.strip_of(ix);
-                strip
-                    .scroll
-                    .bounds_for_item(at)
-                    .map_or((Pixels::ZERO, Pixels::ZERO), |b| (b.left(), b.right()))
+                let view = strip.scroll.bounds();
+                let dx = strip.scroll.offset().x;
+                strip.scroll.bounds_for_item(at).map_or(
+                    (Pixels::ZERO, Pixels::ZERO),
+                    |b| ((b.left() + dx).max(view.left()), (b.right() + dx).min(view.right())),
+                )
             })
             .collect();
         if let Some(ix) = tab_in_column(&places, x) {

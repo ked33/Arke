@@ -187,7 +187,7 @@ macro_rules! settings {
             $(unset_or_list(&mut file, stringify!($unset_or_list), $unset_or_list);)*
             $(sections(&mut file, stringify!($sections), $sections);)*
             $(own_commands(&mut file, stringify!($commands), $commands);)*
-            let File { mut keys, unread, kept: left } = file;
+            let File { mut keys, mut unread, kept: left } = file;
             *kept = left;
             // What is left has no setting here. `HANDLED_KEYS`: migrations read those from the
             // raw file, or this version writes them itself, so keeping them would write them
@@ -199,6 +199,11 @@ macro_rules! settings {
                 !HANDLED_KEYS.contains(&key.as_str()) && !OLD_KEYS.contains(&key.as_str())
             });
             *other = keys;
+            // Keep the icon and close button usable, even for settings edited by hand.
+            if !matches!(settings.tab_max_width, 0 | 80..=4096) {
+                settings.tab_max_width = super::DEFAULT_TAB_WIDTH;
+                unread.push("tab_max_width".to_owned());
+            }
             crate::commands::keep_assigned_keys(&mut settings.shortcuts, &settings.commands);
             (settings, unread)
         }
@@ -207,7 +212,7 @@ macro_rules! settings {
 
 settings! {
     plain:
-        recycle_pinned one_tab_per_folder
+        recycle_pinned one_tab_per_folder tab_max_width wrap_tabs hide_tab_close_button
         double_click_closes_tab preview_pane
         external_preview external_preview_switch global_search search_skip_build_dirs
         search_history remember_folders remember_commands home_recent_files

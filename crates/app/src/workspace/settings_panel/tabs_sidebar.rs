@@ -14,7 +14,7 @@ use std::borrow::Cow;
 use gpui::{AnyElement, Context};
 
 use super::registry::on_off;
-use super::rows::{card, choice, choice_with, needs, sub_row, switch};
+use super::rows::{card, choice, choice_with, needs, sub_row, sub_row_with, switch};
 use super::startup::{folder_row, unless_folder};
 use super::{Browse, Page, SettingsPanel};
 use crate::assets::Icon;
@@ -40,6 +40,53 @@ pub(super) fn tab_layout(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyEle
             |st, v| st.tab_layout = v,
             p.ui,
         ),
+    )
+}
+
+pub(super) fn width_label(width: u16) -> Cow<'static, str> {
+    if width == 0 {
+        t!("settings.tab_width_unlimited")
+    } else {
+        Cow::Owned(format!("{width} px"))
+    }
+}
+
+pub(super) fn tab_max_width(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    // A width from an imported file can fall between the presets. Keep it selectable.
+    let current = p.s.tab_max_width;
+    let mut widths = vec![80, 100, 120, 140, 160, 180, 200, 240, 280, 320, 400];
+    if current != 0 && let Err(at) = widths.binary_search(&current) {
+        widths.insert(at, current);
+    }
+    widths.push(0);
+    let options: Vec<_> = widths.into_iter().map(|w| (w, width_label(w))).collect();
+    sub_row(
+        t!("settings.tab_max_width"),
+        choice(
+            "tab-max-width",
+            &options,
+            current,
+            |st, v| st.tab_max_width = v,
+            p.ui,
+        ),
+    )
+}
+
+pub(super) fn wrap_tabs(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    sub_row_with(
+        t!("settings.wrap_tabs"),
+        Some(t!("settings.wrap_tabs_desc")),
+        switch("wrap-tabs", p.s.wrap_tabs, |st| st.wrap_tabs = !st.wrap_tabs),
+    )
+}
+
+pub(super) fn hide_tab_close_button(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    sub_row_with(
+        t!("settings.hide_tab_close_button"),
+        Some(t!("settings.hide_tab_close_button_desc")),
+        switch("hide-tab-close-button", p.s.hide_tab_close_button, |st| {
+            st.hide_tab_close_button = !st.hide_tab_close_button;
+        }),
     )
 }
 
