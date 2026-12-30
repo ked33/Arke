@@ -183,15 +183,14 @@ impl KeySpot {
     }
 }
 
-/// The focus ring, as of the last frame drawn.
+/// The focus ring on the Home page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Ring {
-    /// Not shown: the page doesn't have the keyboard, or the mouse is in use.
+    /// Hidden until the keyboard comes to the page or a key acts on its cards.
     Off,
-    /// Brought up by the key being handled now: the user hasn't seen where it is, so that key
-    /// only shows it.
-    Fresh,
-    /// Shown since an earlier frame (the keyboard came to the page, or an earlier key).
+    /// A card key asked for the ring, but the user hasn't seen it yet.
+    Requested,
+    /// Visible on the last frame.
     Shown,
 }
 
@@ -554,8 +553,7 @@ pub(crate) struct HomePage {
     spots: RefCell<Vec<KeySpot>>,
     /// The page has the keyboard (as of the last frame).
     focused: bool,
-    /// The focus ring: whether it shows (the page has the keyboard and it is in use) and since
-    /// when (as of the last frame).
+    /// Whether the focus ring is visible or requested for the next frame.
     ring: Ring,
     /// Scroll the cursor's card into view when it is next drawn.
     reveal: Rc<Cell<bool>>,
@@ -1706,7 +1704,7 @@ impl HomePage {
                 cursor,
                 gpui::StatefulInteractiveElement::aria_active_descendant,
             )
-            .when(cursor && self.ring != Ring::Off, |d| {
+            .when(cursor && self.ring == Ring::Shown, |d| {
                 d.child(
                     div()
                         .debug_selector(|| "home-focus-ring".to_owned())
@@ -1744,7 +1742,11 @@ impl HomePage {
 
     /// The spot the keys act on: the picked one, or the first stop while the ring shows on it.
     /// `None` while the ring isn't showing and nothing is picked: a key then only brings it up.
-    fn acting_ix(&self) -> Option<usize> {
+    fn acting_ix(&mut self, cx: &mut Context<Self>) -> Option<usize> {
+        if self.ring == Ring::Off {
+            self.ring = Ring::Requested;
+            cx.notify();
+        }
         let picked = self
             .spots
             .borrow()
@@ -1762,7 +1764,7 @@ impl HomePage {
         let (Some(last), Some(first)) = (shapes.len().checked_sub(1), self.first_stop()) else {
             return;
         };
-        let to = match (to, self.acting_ix()) {
+        let to = match (to, self.acting_ix(cx)) {
             (Move::Last, _) => Some(last),
             (Move::Step(step), Some(at)) => step_to(&shapes, at, step),
             // Home, or the ring wasn't showing: the first key shows it, on the first card.
@@ -1782,7 +1784,7 @@ impl HomePage {
     /// saved as a drag saves it (the sidebar's order), with the ring staying on it, and screen
     /// readers are told its new place (#836). Other cards don't move.
     fn move_card(&mut self, to: KeyMove, cx: &mut Context<Self>) {
-        let Some(ix) = self.acting_ix() else {
+        let Some(ix) = self.acting_ix(cx) else {
             return;
         };
         let Some((spot, path)) = self.spots.borrow().get(ix).and_then(|s| match &s.menu {
@@ -1837,6 +1839,7 @@ impl HomePage {
         // first card was never seen as the stop, so Tab shows it instead of walking past it.
         // Any UIA client counts, not only screen readers: the ring is what a sighted user goes by.
         let first = self.first_stop();
+        let acting = self.acting_ix(cx);
         if forward && !self.has_pick() && self.ring != Ring::Shown {
             let spot = first.and_then(|ix| self.spots.borrow().get(ix).map(|s| s.spot.clone()));
             if let Some(spot) = spot {
@@ -1848,7 +1851,7 @@ impl HomePage {
         }
         // Nothing picked, ring showing or not: the keyboard is on the first card (the one a
         // screen reader reports as focused), so Tab goes on from there.
-        let at = self.acting_ix().or(first).unwrap_or(0);
+        let at = acting.or(first).unwrap_or(0);
         let to = {
             let spots = self.spots.borrow();
             let Some(here) = spots.get(at).map(|s| s.section) else {
@@ -1926,7 +1929,7 @@ impl HomePage {
     /// Left (`folded`) folds the part whose heading the keyboard is on and Right opens it, as in
     /// the sidebar; otherwise they go to the card before or after.
     fn fold_or_step(&mut self, folded: bool, cx: &mut Context<Self>) {
-        let heading = self.acting_ix().and_then(|ix| {
+        let heading = self.acting_ix(cx).and_then(|ix| {
             let spot = self.spots.borrow().get(ix)?.shape();
             Some((spot.part, spot.folded?))
         });
@@ -1963,7 +1966,7 @@ impl HomePage {
 
     /// Enter opens the card, with "Single click to open" on or off: that is about the mouse.
     fn home_open(&mut self, _: &HomeOpen, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(ix) = self.acting_ix() else {
+        let Some(ix) = self.acting_ix(cx) else {
             // Nothing to open while every part is hidden: Enter goes to the setting instead.
             if self.nothing_shown {
                 cx.emit(HomeEvent::OpenSettings);
@@ -1980,7 +1983,7 @@ impl HomePage {
 
     /// Shift+F10: the card's menu, where the card is (the Recycle Bin has none).
     fn home_menu(&mut self, _: &HomeMenu, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(ix) = self.acting_ix() else {
+        let Some(ix) = self.acting_ix(cx) else {
             self.move_cursor(Move::First, cx);
             return;
         };
@@ -2022,7 +2025,7 @@ impl HomePage {
     /// F2: the favorite the keyboard is on gets its rename box; other cards have no name to
     /// change here.
     fn home_rename(&mut self, _: &HomeRename, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(ix) = self.acting_ix() else {
+        let Some(ix) = self.acting_ix(cx) else {
             return;
         };
         let menu = self.spots.borrow().get(ix).and_then(|s| s.menu.clone());
@@ -2046,17 +2049,14 @@ impl Render for HomePage {
             self.cards_origin = None;
         }
         // The cards record themselves again as they are drawn.
-        let (was_focused, was_ring) = (self.focused, self.ring);
+        let was_focused = self.focused;
         self.focused = self.focus.is_focused(window);
-        self.ring = match (self.focused && window.last_input_was_keyboard(), was_ring) {
-            (false, _) => Ring::Off,
-            // The page already had the keyboard and the mouse was in use: a key was just pressed
-            // (GPUI draws this frame right before handling it), so the ring wasn't seen yet.
-            (true, Ring::Off) if was_focused => Ring::Fresh,
-            (true, _) => Ring::Shown,
-        };
-        // The ring comes up (Tab to the page, or the first key): its card comes into view.
-        if self.ring != Ring::Off && was_ring == Ring::Off {
+        // GPUI redraws in keyboard mode before dispatching the key. While Home already has
+        // focus, wait for a card action so a window shortcut like Ctrl+T can't reveal a card.
+        if !self.focused || !window.last_input_was_keyboard() {
+            self.ring = Ring::Off;
+        } else if !was_focused || self.ring == Ring::Requested {
+            self.ring = Ring::Shown;
             self.reveal.set(true);
         }
         self.spots.borrow_mut().clear();

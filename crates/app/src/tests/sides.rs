@@ -546,14 +546,34 @@ fn commands_split_swap_and_mirror(cx: &mut TestAppContext) {
     layout(cx, TabLayout::Vertical);
     cx.dispatch_action(ToggleSplit);
     settle(cx);
-    go(&ws, cx, r"C:\b");
+    go(&ws, cx, r"C:\b\two");
     cx.dispatch_action(SwapPanes);
     settle(cx);
     let panes = ws.update(cx, |ws, cx| {
         let session = ws.session_snapshot(cx);
         session.tabs[session.active].panes.clone()
     });
-    assert_eq!(panes, [p(r"C:\b"), p(r"C:\c\one")]);
+    assert_eq!(panes, [p(r"C:\b\two"), p(r"C:\c\one")]);
+}
+
+/// Opening an existing tab's folder from a split closes just the navigating pane.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn reusing_a_folder_from_a_split_keeps_the_other_pane(cx: &mut TestAppContext) {
+    let (ws, cx) = window(cx, ABC, 1400.);
+    layout(cx, TabLayout::Vertical);
+    let before = ws.update(cx, |ws, _| ws.tab_views().cloned().collect::<Vec<_>>());
+    cx.dispatch_action(ToggleSplit);
+    settle(cx);
+    assert_eq!(ws.update(cx, |ws, _| ws.pane_views().len()), 2);
+
+    go(&ws, cx, r"C:\b");
+    settle(cx);
+    ws.update(cx, |ws, cx| {
+        assert_eq!(ws.active_view(), &before[1]);
+        assert_eq!(ws.tab_views().cloned().collect::<Vec<_>>(), before);
+        assert_eq!(ws.session_snapshot(cx).tabs[2].panes, [p(r"C:\c")]);
+    });
 }
 
 /// Moving the tabs to the sidebar keeps what the window shows: its two folders become one split
