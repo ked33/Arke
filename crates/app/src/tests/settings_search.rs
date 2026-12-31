@@ -228,6 +228,7 @@ const START_MENU: &str = if cfg!(windows) {
 const WINDOWS_ONLY: &[&str] = &[
     "settings.fast_copy",
     "settings.fast_recycle",
+    "settings.optimize_delete",
     "settings.win_e",
 ];
 
@@ -325,6 +326,7 @@ fn every_page_is_searched(cx: &mut TestAppContext) {
                 "settings.queue_same_drive",
                 "settings.verify_copies",
                 "settings.fast_recycle",
+                "settings.optimize_delete",
                 "settings.confirm_recycle",
                 "settings.warn_extension",
             ],

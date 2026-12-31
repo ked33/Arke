@@ -156,6 +156,8 @@ pub(crate) struct OpFollowUp {
     /// Items of a recycle that don't fit the Recycle Bin, which the user agreed to delete
     /// permanently (#1132): next, by an operation of its own.
     purge: Vec<PathBuf>,
+    /// Fully removed top-level items of a delete stopped by the user.
+    removed_on_cancel: Vec<PathBuf>,
     /// A rename from the box: if it is refused, the box comes back with what was typed.
     rename_again: Option<Box<RenameAgain>>,
     /// A rename of several items, for naming them around what the list doesn't show.
@@ -1116,7 +1118,7 @@ fn job_crashed() -> ShellError {
 /// What to try again after `op` failed on some items: the same operation on the selected items
 /// that failed (a folder when something inside it failed). `None` when retrying can't help: the
 /// name or the drive is the problem, not a program or a moment.
-pub(crate) fn retry_of(op: &FileOp, error: &ShellError) -> Option<FileOp> {
+pub(crate) fn retry_of(op: &FileOp, error: &ShellError, indexed: bool) -> Option<FileOp> {
     use arke_core::failure::FailReason;
     let ShellError::Items { failed } = error else {
         return None;
@@ -1140,7 +1142,11 @@ pub(crate) fn retry_of(op: &FileOp, error: &ShellError) -> Option<FileOp> {
         })
         .map(|f| f.path.clone())
         .collect();
-    let paths = arke_core::failure::retry_targets(paths, &again);
+    let paths = if indexed {
+        arke_core::failure::retry_targets_indexed(paths, &again)
+    } else {
+        arke_core::failure::retry_targets(paths, &again)
+    };
     (!paths.is_empty()).then_some(FileOp::Delete {
         paths,
         recycle: *recycle,
@@ -1416,13 +1422,17 @@ fn sends_no_changes(path: &Path) -> bool {
 
 /// Top-level paths an operation removed from where they were: deleted or moved away, minus those
 /// that failed (or hold something that failed). Search results drop these.
-pub(crate) fn removed_paths(op: &FileOp, result: &Result<OpOutcome, ShellError>) -> Vec<PathBuf> {
+pub(crate) fn removed_paths(
+    op: &FileOp,
+    result: &Result<OpOutcome, ShellError>,
+    indexed: bool,
+) -> Vec<PathBuf> {
     let (FileOp::Delete { paths, .. } | FileOp::Move { sources: paths, .. }) = op else {
         return Vec::new();
     };
     match result {
         Ok(OpOutcome::Done) => paths.clone(),
-        Err(ShellError::Items { failed }) => paths
+        Err(ShellError::Items { failed }) if !indexed => paths
             .iter()
             .filter(|p| {
                 !failed
@@ -1431,6 +1441,15 @@ pub(crate) fn removed_paths(op: &FileOp, result: &Result<OpOutcome, ShellError>)
             })
             .cloned()
             .collect(),
+        Err(ShellError::Items { failed }) => {
+            let held: arke_core::path_set::PathSet =
+                failed.iter().map(|f| f.path.as_path()).collect();
+            paths
+                .iter()
+                .filter(|p| !held.any_within(p))
+                .cloned()
+                .collect()
+        }
         // Cancelled or failed as a whole: what was done shows when the search runs again.
         _ => Vec::new(),
     }
@@ -2194,7 +2213,15 @@ impl Explorer {
             }
             None => (error, list),
         };
-        let retry = op.and_then(|op| retry_of(op, error));
+        let indexed = job.is_some_and(|id| {
+            crate::op_center::OpCenter::jobs(cx).iter().any(|j| {
+                j.id == id
+                    && j.progress
+                        .optimize_delete
+                        .load(std::sync::atomic::Ordering::Relaxed)
+            })
+        });
+        let retry = op.and_then(|op| retry_of(op, error, indexed));
         if let (Some(job), Some(op)) = (job, retry.clone()) {
             crate::op_center::OpCenter::set_retry(cx, job, op);
         }
@@ -2391,6 +2418,22 @@ impl Explorer {
             self.awaited.reselect = Some(deleted.clone());
         }
         let (job, progress) = self.track_op(op.verb(), op.subject(), op.listed(), cx);
+        if cfg!(windows)
+            && let FileOp::Delete { paths, .. } = &op
+        {
+            let settings = crate::settings::SettingsStore::global(cx);
+            let current = &settings.read(cx).settings;
+            progress.optimize_delete.store(
+                current.optimize_delete
+                    && paths.iter().all(|path| {
+                        use std::path::{Component, Prefix};
+                        matches!(path.components().next(), Some(Component::Prefix(p))
+                        if matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)))
+                    }),
+                std::sync::atomic::Ordering::Relaxed,
+            );
+            let _ = progress.recycle_snapshot.set(current.fast_recycle);
+        }
         spawn_thread("file-op", move || {
             let (follow, op) = follow.around_unlisted(op, &*env.fs);
             if let Some(folder) = &follow.into_new {
@@ -2410,6 +2453,8 @@ impl Explorer {
                 log::warn!("new {name}: not filled: {e}");
             }
             // Windows asked whether to delete them for good: not "moved to the Recycle Bin".
+            let mut follow = follow;
+            follow.removed_on_cancel = std::mem::take(&mut *progress.removed_on_cancel.lock());
             let for_good = &progress.deleted_for_good;
             let announce = follow
                 .announce
@@ -2642,9 +2687,13 @@ impl Explorer {
             }
         }
         if let Some(op) = follow.op.as_deref() {
-            let mut gone = removed_paths(op, &result);
+            let indexed = ended
+                .as_ref()
+                .is_some_and(|p| p.optimize_delete.load(std::sync::atomic::Ordering::Relaxed));
+            let mut gone = removed_paths(op, &result, indexed);
+            gone.append(&mut follow.removed_on_cancel);
             gone.extend(follow.merged.clone().filter(|_| follow.merged_gone));
-            self.forget_search_hits(&gone, cx);
+            self.forget_search_hits(&gone, indexed, cx);
             // The sidebar's tree drops them now, not when a watcher gets round to it (#914).
             if !gone.is_empty() {
                 cx.emit(super::ExplorerEvent::PathsGone(gone));
@@ -2963,7 +3012,7 @@ mod tests {
             ],
         };
         assert_eq!(
-            retry_of(&op, &partial()),
+            retry_of(&op, &partial(), true),
             Some(FileOp::Delete {
                 paths: vec![t("a.txt"), t("dir")],
                 recycle: true,
@@ -2973,12 +3022,18 @@ mod tests {
         let names_only = ShellError::Items {
             failed: vec![failure(&at("x."), FailReason::BadName)],
         };
-        assert_eq!(retry_of(&op, &names_only), None);
-        assert_eq!(retry_of(&op, &ShellError::Unsupported), None);
+        assert_eq!(
+            retry_of(&op, &partial(), true),
+            retry_of(&op, &partial(), false)
+        );
+        assert_eq!(retry_of(&op, &names_only, true), None);
+        assert_eq!(retry_of(&op, &ShellError::Unsupported, true), None);
 
-        assert_eq!(removed_paths(&op, &Err(partial())), [t("ok.txt")]);
-        assert_eq!(removed_paths(&op, &Ok(OpOutcome::Done)), paths);
-        assert!(removed_paths(&op, &Ok(OpOutcome::Cancelled)).is_empty());
+        for indexed in [false, true] {
+            assert_eq!(removed_paths(&op, &Err(partial()), indexed), [t("ok.txt")]);
+            assert_eq!(removed_paths(&op, &Ok(OpOutcome::Done), indexed), paths);
+            assert!(removed_paths(&op, &Ok(OpOutcome::Cancelled), indexed).is_empty());
+        }
     }
 
     /// One failure reads as one sentence naming the file; several are counted and listed (the

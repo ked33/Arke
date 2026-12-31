@@ -1361,6 +1361,15 @@ pub(super) static ROWS: &[Row] = &[
     .when(|_| cfg!(windows))
     .holds(on_off!(fast_recycle)),
     Row::new(
+        (P::FileOps, G::Delete, 15),
+        "optimize-delete",
+        "settings.optimize_delete",
+        files::optimize_delete,
+    )
+    .words(&["recycle bin", "delete", "shift+delete"])
+    .when(|_| cfg!(windows))
+    .holds(on_off!(optimize_delete)),
+    Row::new(
         (P::FileOps, G::Delete, 20),
         "confirm-recycle",
         "settings.confirm_recycle",

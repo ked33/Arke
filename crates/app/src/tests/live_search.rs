@@ -421,7 +421,7 @@ fn a_file_deleted_and_made_again_comes_back(cx: &mut TestAppContext) {
     pc.wait_hits("both", &["report-a.txt", "report-b.txt"]);
     pc.fs.remove(Path::new(DOCS), "report-a.txt");
     pc.view.update(pc.cx, |v, cx| {
-        v.forget_search_hits(&[PathBuf::from(r"C:\docs\report-a.txt")], cx);
+        v.forget_search_hits(&[PathBuf::from(r"C:\docs\report-a.txt")], true, cx);
         assert_eq!(final_hits(v), [r"C:\docs\report-b.txt"]);
     });
     pc.changed(&[r"C:\docs\report-a.txt"]);

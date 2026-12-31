@@ -90,7 +90,7 @@ const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
 /// placeholders for (#319), these still show in a listing and in an item's own attributes: the
 /// listing of the folder in #1213 counted the online-only file by them while every placeholder in
 /// it listed as a plain file.
-const CLOUD_ATTRIBUTES: u32 = 0x1000 | 0x4_0000 | 0x8_0000 | 0x10_0000 | 0x40_0000;
+pub(super) const CLOUD_ATTRIBUTES: u32 = 0x1000 | 0x4_0000 | 0x8_0000 | 0x10_0000 | 0x40_0000;
 
 /// Why [`kept_back`] leaves an item to the engine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -262,6 +262,8 @@ pub(crate) struct Batch {
     cloud: usize,
     /// Where the time went, logged once at the end.
     steps: Steps,
+    /// A batch writes one record at a time. Reuse its allocation on the optimized path.
+    record: Vec<u8>,
 }
 
 /// A step of one item that took longer than this is counted as slow ([`Steps`]).
@@ -372,10 +374,15 @@ impl Batch {
     /// A batch for a delete whose Cancel is `progress.cancel`; `None` with the fast Recycle Bin
     /// off.
     pub(crate) fn tracked(progress: &std::sync::Arc<crate::types::OpProgress>) -> Option<Self> {
-        enabled().then(|| Self {
-            progress: Some(std::sync::Arc::clone(progress)),
-            ..Self::default()
-        })
+        progress
+            .recycle_snapshot
+            .get()
+            .copied()
+            .unwrap_or_else(enabled)
+            .then(|| Self {
+                progress: Some(std::sync::Arc::clone(progress)),
+                ..Self::default()
+            })
     }
 
     /// One item of the batch: in the bin, too big for it, or for the engine. `read`: what
@@ -399,7 +406,12 @@ impl Batch {
             return Outcome::UNMEASURED;
         };
         let progress = self.progress.as_deref();
-        let stop = || progress.is_some_and(|p| p.cancel.load(Ordering::Relaxed));
+        let stop = || {
+            progress.is_some_and(|p| {
+                p.wait_if_paused();
+                p.cancel.load(Ordering::Relaxed)
+            })
+        };
         let Some(drive) = self
             .drives
             .entry(root.clone())
@@ -428,8 +440,18 @@ impl Batch {
             // Windows would delete it permanently: Arke asks instead.
             Room::TooBig => return Outcome::TooBig,
         }
-        let Some(placed) = place(path, &drive.bin, size, &mut drive.writing, &mut self.steps)
-        else {
+        if stop() {
+            return measured;
+        }
+        let optimize = progress.is_some_and(|p| p.optimize_delete.load(Ordering::Relaxed));
+        let Some(placed) = place(
+            path,
+            &drive.bin,
+            size,
+            &mut drive.writing,
+            &mut self.steps,
+            optimize.then_some(&mut self.record),
+        ) else {
             declined(|| format!("{}: left to the engine by place()", path.display()));
             return measured;
         };
@@ -466,7 +488,7 @@ impl Batch {
                     &arke_core::path::verbatim(path),
                 );
                 if back.is_ok() {
-                    let _ = fs::remove_file(&placed.info);
+                    discard_record(&placed.info, placed.identity);
                     if count == Count::Unsure {
                         // Still unchecked, so not turned off: the rest of this batch goes to the
                         // engine (checking each item would wait on each), and the next delete
@@ -482,7 +504,7 @@ impl Batch {
             }
         }
         let started = std::time::Instant::now();
-        drive.add(&placed, size);
+        drive.add(&placed, size, optimize);
         self.steps.lap(Step::Count, started);
         self.steps.items += 1;
         self.moved.push((path.to_path_buf(), is_dir));
@@ -636,7 +658,7 @@ impl Drive {
 
     /// The item [`place`] moved here (`size` bytes) is in the bin: counted, and if that took the
     /// bin over its maximum, older items are deleted for good until it fits.
-    fn add(&mut self, placed: &Placed, size: u64) {
+    fn add(&mut self, placed: &Placed, size: u64, optimize: bool) {
         let name = placed
             .info
             .file_name()
@@ -659,7 +681,7 @@ impl Drive {
         let evicted = self
             .evictor
             .get_or_insert_with(|| Evictor::new(tracker().candidates(bin)))
-            .evict(need, &self.mine, |c| delete_for_good(bin, c));
+            .evict(need, &self.mine, |c| delete_for_good(bin, c, optimize));
         self.used = self.used.saturating_sub(evicted.bytes);
         self.evicted.absorb(evicted);
     }
@@ -771,6 +793,7 @@ fn trusted_owner(owner: &str, sid: &str) -> bool {
 
 /// An item [`place`] moved into the bin.
 struct Placed {
+    identity: arke_core::tags::FileId,
     /// Its `$I` record.
     info: PathBuf,
     /// Its `$R` data: the item itself.
@@ -780,62 +803,125 @@ struct Placed {
     stamp: Stamp,
 }
 
-/// Writes the `$I` record of `path` (`size` bytes) and renames it into `bin`. `None` when nothing
-/// moved; no record is left behind then.
+/// A name alone does not prove that a record still belongs to this operation.
+/// Pin the record against replacement while committing or discarding it.
+fn owned_record(info: &Path, identity: arke_core::tags::FileId) -> Option<fs::File> {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    use windows::Win32::Storage::FileSystem::{
+        DELETE, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_READ,
+    };
+    let file = fs::OpenOptions::new()
+        .access_mode(DELETE.0 | FILE_READ_ATTRIBUTES.0)
+        .share_mode(FILE_SHARE_READ.0)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
+        .open(info)
+        .ok()?;
+    (super::tag_mark::id_of(&file).ok()? == identity).then_some(file)
+}
+
+fn discard_record(info: &Path, identity: arke_core::tags::FileId) {
+    if let Some(file) = owned_record(info, identity) {
+        discard_open(&file);
+    }
+}
+
+fn discard_open(file: &fs::File) {
+    use std::os::windows::io::AsRawHandle as _;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Storage::FileSystem::{
+        FILE_DISPOSITION_INFO, FileDispositionInfo, SetFileInformationByHandle,
+    };
+    let disposition = FILE_DISPOSITION_INFO { DeleteFile: true };
+    // SAFETY: the verified file and the input structure outlive the synchronous call.
+    let _ = unsafe {
+        SetFileInformationByHandle(
+            HANDLE(file.as_raw_handle()),
+            FileDispositionInfo,
+            (&raw const disposition).cast(),
+            size_of::<FILE_DISPOSITION_INFO>() as u32,
+        )
+    };
+}
+
+/// Atomically reserve the record. A competing writer's record is never ours to clean up.
+fn claim_record(info: &Path) -> std::io::Result<fs::File> {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    use windows::Win32::Storage::FileSystem::{
+        DELETE, FILE_GENERIC_WRITE, FILE_READ_ATTRIBUTES, FILE_SHARE_READ,
+    };
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .access_mode(FILE_GENERIC_WRITE.0 | DELETE.0 | FILE_READ_ATTRIBUTES.0)
+        .share_mode(FILE_SHARE_READ.0)
+        .open(info)
+}
+
 fn place(
     path: &Path,
     bin: &Path,
     size: u64,
     writing: &mut Vec<String>,
     steps: &mut Steps,
+    scratch: Option<&mut Vec<u8>>,
 ) -> Option<Placed> {
-    let started = std::time::Instant::now();
     let ext = bin_extension(path);
-    let names = free_names(bin, &ext);
-    let started = steps.lap(Step::Names, started);
-    let Some((info, item)) = names else {
-        declined(|| format!("{}: no free name in the bin", path.display()));
+    let mut attempts = 32;
+    let (info, item, mut file) = loop {
+        let started = std::time::Instant::now();
+        let (info, item) = free_names(bin, &ext, scratch.is_some(), &mut attempts)?;
+        let started = steps.lap(Step::Names, started);
+        let file = claim_record(&info);
+        steps.lap(Step::Create, started);
+        match file {
+            Ok(file) => break (info, item, file),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(_) => return None,
+        }
+    };
+    let Ok(identity) = super::tag_mark::id_of(&file) else {
+        discard_open(&file);
         return None;
     };
-    // The bin's watcher leaves it alone while it is written ([`Tracker::writing`]).
     if let Some(name) = info.file_name().and_then(|n| n.to_str()) {
         tracker().writing(bin, name);
         writing.push(name.to_owned());
     }
     let deleted = now_filetime();
-    let record = encode(VERSION, size, deleted, &arke_core::path::unverbatim(path));
+    let original = arke_core::path::unverbatim(path);
+    let local;
+    let record = if let Some(out) = scratch {
+        encode_into(out, VERSION, size, deleted, &original);
+        out.as_slice()
+    } else {
+        local = encode(VERSION, size, deleted, &original);
+        local.as_slice()
+    };
     // The whole record must be in place before anything moves: after it is closed (when
     // antivirus may still take it away) it is still there at full length. Only its metadata
     // is read: reading it back opened it again right after it was written, which real-time
     // antivirus scans before letting the read through (with Defender two thirds of each
     // item), and it only read the cache anyway.
-    let file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&info);
-    let started = steps.lap(Step::Create, started);
-    let written = file.and_then(|mut f| {
-        let wrote = f.write_all(&record);
-        steps.lap(Step::Write, started);
-        let closing = std::time::Instant::now();
-        drop(f);
-        steps.lap(Step::Close, closing);
-        wrote
-    });
     let started = std::time::Instant::now();
-    let in_place = fs::symlink_metadata(&info)
+    let written = file.write_all(record);
+    let closing = steps.lap(Step::Write, started);
+    if written.is_err() {
+        discard_open(&file);
+        return None;
+    }
+    drop(file);
+    steps.lap(Step::Close, closing);
+    let started = std::time::Instant::now();
+    // Hold the same record against replacement from validation through the rename.
+    let guard = owned_record(&info, identity)?;
+    let in_place = guard
+        .metadata()
         .ok()
         .filter(|m| m.len() == record.len() as u64);
     let started = steps.lap(Step::Check, started);
-    let (Ok(()), Some(meta)) = (&written, &in_place) else {
-        declined(|| {
-            format!(
-                "{}: record not written ({written:?}, in place: {})",
-                path.display(),
-                in_place.is_some()
-            )
-        });
-        let _ = fs::remove_file(&info);
+    let Some(meta) = &in_place else {
+        declined(|| format!("{}: incomplete record", path.display()));
+        discard_open(&guard);
         return None;
     };
     let moved = move_no_replace(
@@ -849,10 +935,11 @@ fn place(
             "fast recycle: {} stays with the engine: {err}",
             path.display()
         );
-        let _ = fs::remove_file(&info);
+        discard_open(&guard);
         return None;
     }
     Some(Placed {
+        identity,
         info,
         item,
         deleted,
@@ -918,7 +1005,7 @@ fn move_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
 }
 
 /// `X:\` of a drive-letter path; `None` for anything else (shares, device paths).
-fn drive_root(path: &Path) -> Option<PathBuf> {
+pub(super) fn drive_root(path: &Path) -> Option<PathBuf> {
     use std::path::{Component, Prefix};
     match path.components().next()? {
         Component::Prefix(prefix) => match prefix.kind() {
@@ -932,7 +1019,7 @@ fn drive_root(path: &Path) -> Option<PathBuf> {
 }
 
 /// A fixed drive formatted NTFS. Local mount information only, no network.
-fn local_ntfs(root: &Path) -> bool {
+pub(super) fn local_ntfs(root: &Path) -> bool {
     use windows::Win32::Storage::FileSystem::GetVolumeInformationW;
     if !fixed_drive(root) {
         return false;
@@ -1105,7 +1192,10 @@ fn tree_size(dir: &Path, stop: &dyn Fn() -> bool) -> Option<u64> {
         if stop() {
             return None;
         }
-        for entry in fs::read_dir(&dir).ok()? {
+        for (index, entry) in fs::read_dir(&dir).ok()?.enumerate() {
+            if index % 64 == 63 && stop() {
+                return None;
+            }
             let entry = entry.ok()?;
             let meta = entry.metadata().ok()?;
             // From the listing, like the size: a sync root inside the folder (#1213).
@@ -1184,7 +1274,11 @@ fn weigh(path: &Path, meta: &fs::Metadata, room: u64, stop: &dyn Fn() -> bool) -
             weight.whole = false;
             continue;
         };
-        for entry in entries {
+        for (index, entry) in entries.enumerate() {
+            if index % 64 == 63 && stop() {
+                weight.whole = false;
+                return weight;
+            }
             let Ok((entry, meta)) = entry.and_then(|e| e.metadata().map(|meta| (e, meta))) else {
                 weight.whole = false;
                 continue;
@@ -1291,12 +1385,14 @@ impl Limits {
         paths: &[PathBuf],
         progress: &crate::types::OpProgress,
     ) -> Option<Sorted> {
-        let stop = || progress.cancel.load(Ordering::Relaxed);
+        let stop = || {
+            progress.wait_if_paused();
+            progress.cancel.load(Ordering::Relaxed)
+        };
         let mut over = Vec::new();
         let mut unsure = HashSet::new();
         let mut rest = Vec::with_capacity(paths.len());
         for path in paths {
-            progress.wait_if_paused();
             if stop() {
                 return None;
             }
@@ -1620,7 +1716,12 @@ static COUNT_CHECKS: parking_lot::Mutex<Vec<String>> = parking_lot::Mutex::new(V
 static NAMES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Unused `$I`/`$R` names in `bin` for an item with extension `ext`.
-fn free_names(bin: &Path, ext: &str) -> Option<(PathBuf, PathBuf)> {
+fn free_names(
+    bin: &Path,
+    ext: &str,
+    atomic: bool,
+    attempts: &mut u32,
+) -> Option<(PathBuf, PathBuf)> {
     const CHARS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
     let mut seed = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1630,7 +1731,8 @@ fn free_names(bin: &Path, ext: &str) -> Option<(PathBuf, PathBuf)> {
         // The clock ticks every millisecond or so: threads asking within one tick (two deletes
         // at once) would get the same names and one of them would lose the race to create them.
         ^ NAMES.fetch_add(1, Ordering::Relaxed).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-    for _ in 0..32 {
+    while *attempts > 0 {
+        *attempts -= 1;
         let mut tag = String::with_capacity(6);
         for _ in 0..6 {
             // xorshift: names only need to differ, not be unpredictable.
@@ -1641,7 +1743,7 @@ fn free_names(bin: &Path, ext: &str) -> Option<(PathBuf, PathBuf)> {
         }
         let info = bin.join(format!("$I{tag}{ext}"));
         let item = bin.join(format!("$R{tag}{ext}"));
-        if !info.exists() && !item.exists() {
+        if (atomic || !info.exists()) && !item.exists() {
             return Some((info, item));
         }
     }
@@ -1727,6 +1829,21 @@ pub(crate) fn encode(version: i64, size: u64, deleted: i64, path: &Path) -> Vec<
         out.extend_from_slice(&unit.to_le_bytes());
     }
     out
+}
+
+fn encode_into(out: &mut Vec<u8>, version: i64, size: u64, deleted: i64, path: &Path) {
+    use std::os::windows::ffi::OsStrExt as _;
+    out.clear();
+    out.reserve(30 + path.as_os_str().len() * 2);
+    out.extend_from_slice(&version.to_le_bytes());
+    out.extend_from_slice(&size.to_le_bytes());
+    out.extend_from_slice(&deleted.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    for unit in path.as_os_str().encode_wide().chain(std::iter::once(0)) {
+        out.extend_from_slice(&unit.to_le_bytes());
+    }
+    let units = ((out.len() - 28) / 2) as u32;
+    out[24..28].copy_from_slice(&units.to_le_bytes());
 }
 
 /// Reads a version 2 `$I` record; `None` for anything else.
@@ -2817,6 +2934,147 @@ mod tests {
         assert_eq!(recycle(&file), None);
         assert!(file.exists());
         assert!(online_only(), "downloaded");
+    }
+
+    #[test]
+    fn tracked_recycle_uses_both_settings_from_its_own_job() {
+        for fast in [false, true] {
+            for optimize in [false, true] {
+                let p = std::sync::Arc::new(crate::types::OpProgress::default());
+                p.recycle_snapshot.set(fast).unwrap();
+                p.optimize_delete.store(optimize, Ordering::Relaxed);
+                let batch = Batch::tracked(&p);
+                assert_eq!(batch.is_some(), fast);
+                if let Some(batch) = batch {
+                    assert_eq!(
+                        batch
+                            .progress
+                            .unwrap()
+                            .optimize_delete
+                            .load(Ordering::Relaxed),
+                        optimize
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_collision_or_replacement_never_loses_another_record() {
+        let tmp = Scratch::new("ownership");
+        let info = tmp.0.join("$IABC123");
+        let file = claim_record(&info).unwrap();
+        let id = super::super::tag_mark::id_of(&file).unwrap();
+        drop(file);
+        fs::write(&info, b"first").unwrap();
+        assert_eq!(
+            claim_record(&info).unwrap_err().kind(),
+            std::io::ErrorKind::AlreadyExists
+        );
+        let old = tmp.0.join("old");
+        fs::rename(&info, &old).unwrap();
+        fs::write(&info, b"other").unwrap();
+        discard_record(&info, id);
+        assert_eq!(fs::read(&info).unwrap(), b"other");
+        discard_record(&old, id);
+        assert!(!old.exists());
+    }
+
+    #[test]
+    fn reused_records_preserve_utf16_and_shrink_to_the_new_path() {
+        use std::os::windows::ffi::OsStringExt as _;
+        let mut out = Vec::new();
+        for path in [
+            PathBuf::from("中文/very long 🦀 name.txt"),
+            PathBuf::from("x"),
+            PathBuf::from(std::ffi::OsString::from_wide(&[0xd800, 46])),
+        ] {
+            encode_into(&mut out, VERSION, 21, 57, &path);
+            assert_eq!(out, encode(VERSION, 21, 57, &path));
+        }
+    }
+
+    #[test]
+    fn failed_moves_discard_only_the_record_just_written() {
+        for optimized in [false, true] {
+            let tmp = Scratch::new("unmoved");
+            let mut scratch = Vec::new();
+            assert!(
+                place(
+                    &tmp.0.join("absent"),
+                    &tmp.0,
+                    1,
+                    &mut Vec::new(),
+                    &mut Steps::default(),
+                    optimized.then_some(&mut scratch)
+                )
+                .is_none()
+            );
+            assert_eq!(fs::read_dir(&tmp.0).unwrap().count(), 0);
+        }
+    }
+
+    #[test]
+    #[ignore = "cloud benchmark using only an isolated simulated bin"]
+    #[expect(
+        clippy::print_stderr,
+        reason = "timings collected by the hosted workflow"
+    )]
+    fn recycle_delete_ab_timing() {
+        let mut samples = [Vec::new(), Vec::new()];
+        for round in 0..3 {
+            for optimized in [round % 2 != 0, round % 2 == 0] {
+                let tmp = Scratch::new("simulated");
+                let bin = tmp.0.join("simulated-bin");
+                fs::create_dir(&bin).unwrap();
+                let files: Vec<_> = (0..1000)
+                    .map(|i| {
+                        let file = tmp.0.join(format!("{i:04}.txt"));
+                        fs::write(&file, b"x").unwrap();
+                        file
+                    })
+                    .collect();
+                let mut scratch = Vec::new();
+                let mut writing = Vec::new();
+                let mut steps = Steps::default();
+                let started = std::time::Instant::now();
+                let placed: Vec<_> = files
+                    .iter()
+                    .filter_map(|path| {
+                        place(
+                            path,
+                            &bin,
+                            1,
+                            &mut writing,
+                            &mut steps,
+                            optimized.then_some(&mut scratch),
+                        )
+                    })
+                    .collect();
+                let ms = started.elapsed().as_millis();
+                samples[usize::from(optimized)].push(ms);
+                eprintln!(
+                    "delete-ab simulated-recycle n=1000 round={round} optimized={optimized} ms={ms} placed={} failed={}",
+                    placed.len(),
+                    files.len() - placed.len()
+                );
+                assert_eq!(placed.len(), files.len());
+                for (file, item) in files.iter().zip(placed) {
+                    assert!(!file.exists() && item.item.exists());
+                    assert_eq!(
+                        fs::read(item.info).unwrap(),
+                        encode(VERSION, 1, item.deleted, file)
+                    );
+                }
+            }
+        }
+        for sample in &mut samples {
+            sample.sort_unstable();
+        }
+        eprintln!(
+            "delete-ab median simulated-recycle n=1000 off_ms={} on_ms={}",
+            samples[0][1], samples[1][1]
+        );
     }
 
     #[test]

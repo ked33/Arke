@@ -34,7 +34,11 @@ use crate::error::PlatformError;
 // Also "Get access permanently"'s test of whether a folder's permissions refuse listing it
 // (`folder_access.rs`).
 pub(crate) mod access;
+mod bulk;
+mod native;
+mod targets;
 mod walk;
+pub(super) use targets::validate;
 
 /// Failures of emptying a bin that get a line of their own in the log; the rest are counted in
 /// the operation's summary.
@@ -132,31 +136,72 @@ fn millis(d: std::time::Duration) -> u64 {
 /// ([`shell_notify`](crate::windows::shell_notify)).
 pub(crate) fn purge(paths: &[PathBuf], progress: &OpProgress) -> Result<OpOutcome, PlatformError> {
     use crate::windows::shell_notify::{Change, Pending};
+    validate(paths)?;
+    let selection = if progress.optimize_delete.load(Ordering::Relaxed) {
+        targets::unique(paths)
+    } else {
+        std::borrow::Cow::Borrowed(paths)
+    };
+    let paths = selection.as_ref();
     progress.log.ran("purge");
     let mut failed: Vec<(PathBuf, io::Error)> = Vec::new();
-    // Told once the walk is over, or cancelled.
     let mut gone = Pending::default();
     let patience = Patience::none();
     let pace = walk::Pace::default();
     progress.set_work_total(paths.len() as u64, false);
+    let mut bulk = bulk::run(
+        paths.iter().map(PathBuf::as_path),
+        progress,
+        &patience,
+        &pace,
+        false,
+    );
+    let mut outstanding = paths.len() - bulk.len();
+    let mut cancelled = false;
+    let mut removed = Vec::new();
     for (ix, path) in paths.iter().enumerate() {
-        let failed_before = failed.len();
-        match remove_tree(
-            &arke_core::path::verbatim(path),
-            progress,
-            &patience,
-            &pace,
-            &mut failed,
-        ) {
-            Walked::Cancelled => return Ok(OpOutcome::Cancelled),
-            // Something inside it stayed, so it is still there.
-            Walked::Done { .. } if failed.len() > failed_before => {}
-            Walked::Done { is_dir } => gone.push(Change::Removed {
-                path: path.clone(),
-                is_dir,
-            }),
+        let is_dir = if let Some(result) = bulk.remove(&ix) {
+            if let Err(error) = result {
+                failed.push((path.clone(), error));
+                continue;
+            }
+            false
+        } else {
+            if cancelled {
+                continue;
+            }
+            let before = failed.len();
+            let walked = remove_tree(
+                &arke_core::path::verbatim(path),
+                progress,
+                &patience,
+                &pace,
+                &mut failed,
+            );
+            let Walked::Done { is_dir } = walked else {
+                cancelled = true;
+                continue;
+            };
+            outstanding -= 1;
+            progress.settle_work(outstanding as u64);
+            if failed.len() != before {
+                continue;
+            }
+            is_dir
+        };
+        removed.push(ix);
+        gone.push(Change::Removed {
+            path: path.clone(),
+            is_dir,
+        });
+    }
+    progress.settle_work(outstanding as u64);
+    if cancelled {
+        *progress.removed_on_cancel.lock() =
+            removed.into_iter().map(|i| paths[i].clone()).collect();
+        if failed.is_empty() {
+            return Ok(OpOutcome::Cancelled);
         }
-        progress.settle_work((paths.len() - ix - 1) as u64);
     }
     drop(gone);
     if failed.is_empty() {
@@ -167,7 +212,14 @@ pub(crate) fn purge(paths: &[PathBuf], progress: &OpProgress) -> Result<OpOutcom
         .map(|(path, e)| ItemFailure::io(arke_core::path::unverbatim(&path), &e))
         .collect();
     crate::windows::fileops::explain(&mut failed);
-    Err(PlatformError::Items { failed })
+    if cancelled {
+        Err(PlatformError::Stopped {
+            partial: None,
+            failed,
+        })
+    } else {
+        Err(PlatformError::Items { failed })
+    }
 }
 
 /// A Recycle Bin item to delete for good.
@@ -209,7 +261,26 @@ pub(crate) fn purge_bin(
     // Waits for files the shell or a scanner still holds, over the whole bin at most (#899).
     let patience = Patience::bin();
     let pace = walk::Pace::default();
+    let mut bulk = bulk::run(
+        items.iter().map(|item| item.data.as_path()),
+        progress,
+        &patience,
+        &pace,
+        true,
+    );
+    let mut outstanding = items.len() - bulk.len();
     for (ix, item) in items.iter().enumerate() {
+        if let Some(result) = bulk.remove(&ix) {
+            match result {
+                Err(e) => failed.push((ix, ItemFailure::io(item.data.clone(), &e))),
+                Ok(Some(error)) => failed.push((ix, error)),
+                Ok(None) => {}
+            }
+            continue;
+        }
+        if cancelled {
+            continue;
+        }
         let data = arke_core::path::verbatim(&item.data);
         let done_before = progress.done.load(Ordering::Relaxed);
         let mut here: Vec<(PathBuf, io::Error)> = Vec::new();
@@ -224,25 +295,18 @@ pub(crate) fn purge_bin(
             if progress.done.load(Ordering::Relaxed) > done_before {
                 partial = Some(ix);
             }
-        } else if here.is_empty() {
-            if volume_gone(&data) {
-                here.push(ItemFailure::new(
-                    arke_core::path::unverbatim(&data),
-                    arke_core::failure::FailReason::DriveGone,
-                    String::new(),
-                ));
-            } else if let Some(info) = info_record(&data)
-                && let Err(e) = patience.run(|| remove_info(&info))
-            {
-                here.push(ItemFailure::io(arke_core::path::unverbatim(&info), &e));
-            }
+        } else if here.is_empty()
+            && let Some(error) = finish_record(&data, &patience)
+        {
+            here.push(error);
         }
         failed.extend(here.into_iter().map(|failure| (ix, failure)));
-        if cancelled {
-            break;
+        if !cancelled {
+            outstanding -= 1;
+            progress.settle_work(outstanding as u64);
         }
-        progress.settle_work((items.len() - ix - 1) as u64);
     }
+    progress.settle_work(outstanding as u64);
     // Programs holding files are looked up once for the whole batch (capped), by real path.
     let (owners, mut failed): (Vec<usize>, Vec<ItemFailure>) = failed.into_iter().unzip();
     crate::windows::fileops::explain(&mut failed);
@@ -265,6 +329,7 @@ pub(crate) fn purge_bin(
                 }
             );
         }
+        failure.bin_index = Some(ix);
         failure.path = shown_path(&failure.path, &items[ix]);
         // Still denied after waiting: something holds it for the moment, not a missing permission.
         if !refused {
@@ -294,7 +359,12 @@ fn is_bin(p: Option<&Path>) -> bool {
 /// `...\$Recycle.Bin\$R...` on exFAT and FAT drives, which have no folder per user (#330).
 fn bin_entry(data: &Path) -> bool {
     let parent = data.parent();
-    file_name(Some(data)).is_some_and(|n| n.starts_with("$R") && n.len() > 2)
+    data.is_absolute()
+        && !data
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+        && file_name(Some(data))
+            .is_some_and(|n| n.starts_with("$R") && n.len() > 2 && !n.contains(':'))
         && (is_bin(parent)
             || (file_name(parent).is_some_and(|n| n.starts_with("S-1-"))
                 && is_bin(parent.and_then(Path::parent))))
@@ -307,6 +377,22 @@ fn volume_gone(data: &Path) -> bool {
         .find(|a| is_bin(Some(a)))
         .and_then(Path::parent)
         .is_some_and(|root| fs::metadata(root).is_err())
+}
+
+/// Once data has been removed finish this pair even if Cancel has just been pressed.
+fn finish_record(data: &Path, patience: &Patience) -> Option<ItemFailure> {
+    if volume_gone(data) {
+        return Some(ItemFailure::new(
+            arke_core::path::unverbatim(data),
+            arke_core::failure::FailReason::DriveGone,
+            String::new(),
+        ));
+    }
+    let info = info_record(data)?;
+    patience
+        .run(|| remove_info(&info))
+        .err()
+        .map(|e| ItemFailure::io(arke_core::path::unverbatim(&info), &e))
 }
 
 fn remove_info(info: &Path) -> io::Result<()> {
@@ -360,41 +446,72 @@ enum Kind {
 /// A child of a listed folder, with what its listing says about it (no per-item stat).
 struct Child {
     path: PathBuf,
+    relative: bool,
     kind: Kind,
     /// Has the Read-only attribute.
     readonly: bool,
 }
 
-/// Lists `dir` with the attributes the directory listing already carries (large fetches, one
-/// find record per item), so no item needs a stat of its own. Items that can't be read are left
-/// out (the folder then can't be removed, which is reported).
-fn list_dir(dir: &Path) -> io::Result<Vec<Child>> {
-    let mut children = Vec::new();
-    for entry in RealFs.read_dir(dir)?.flatten() {
-        // The listing's names are lossy text; a name with unpaired surrogates would point at
-        // another path, so such a folder is listed by std instead (exact names).
+fn stopped(progress: &OpProgress) -> bool {
+    progress.wait_if_paused();
+    progress.cancel.load(Ordering::Relaxed)
+}
+
+/// Classify as we list. A cancelled or incomplete listing must never look empty.
+fn list_dir(dir: &Path, progress: &OpProgress) -> io::Result<(Vec<Child>, Vec<Child>)> {
+    let mut folders = Vec::new();
+    let mut files = Vec::new();
+    let optimize = progress.optimize_delete.load(Ordering::Relaxed);
+    let current = fs::symlink_metadata(dir)?;
+    if !current.is_dir() || current.file_type().is_symlink() {
+        return Err(native::changed());
+    }
+    let mut add = |name: &std::ffi::OsStr, kind: Kind, attributes: u32| {
+        let relative = optimize && kind == Kind::File && native::plain(attributes);
+        let child = Child {
+            path: if relative {
+                PathBuf::from(name)
+            } else {
+                dir.join(name)
+            },
+            relative,
+            kind,
+            readonly: attributes & FILE_ATTRIBUTE_READONLY != 0,
+        };
+        if kind == Kind::Dir {
+            folders.push(child);
+        } else {
+            files.push(child);
+        }
+    };
+    for (i, entry) in RealFs.read_dir(dir)?.enumerate() {
+        if i % PARALLEL_MIN == 0 && stopped(progress) {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        let entry = entry?;
         if entry.name.contains('\u{FFFD}') {
-            return list_dir_std(dir);
+            return list_dir_std(dir, progress);
         }
         let kind = match entry.kind {
             EntryKind::Dir => Kind::Dir,
             EntryKind::Link { is_dir: true } => Kind::DirLink,
             EntryKind::File | EntryKind::Link { is_dir: false } => Kind::File,
         };
-        children.push(Child {
-            path: dir.join(&*entry.name),
-            kind,
-            readonly: entry.attributes & FILE_ATTRIBUTE_READONLY != 0,
-        });
+        add(std::ffi::OsStr::new(&*entry.name), kind, entry.attributes);
     }
-    Ok(children)
+    Ok((folders, files))
 }
 
-/// [`list_dir`] with `std::fs::read_dir`, which keeps names exactly.
-fn list_dir_std(dir: &Path) -> io::Result<Vec<Child>> {
-    let mut children = Vec::new();
-    for entry in fs::read_dir(dir)?.flatten() {
-        let Ok(meta) = entry.metadata() else { continue };
+/// Use the original UTF-16 names when a listing would lose information.
+fn list_dir_std(dir: &Path, progress: &OpProgress) -> io::Result<(Vec<Child>, Vec<Child>)> {
+    let mut folders = Vec::new();
+    let mut files = Vec::new();
+    for (i, entry) in fs::read_dir(dir)?.enumerate() {
+        if i % PARALLEL_MIN == 0 && stopped(progress) {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        let entry = entry?;
+        let meta = entry.metadata()?;
         let attributes = meta.file_attributes();
         let kind = if meta.file_type().is_symlink() {
             if attributes & FILE_ATTRIBUTE_DIRECTORY != 0 {
@@ -407,13 +524,19 @@ fn list_dir_std(dir: &Path) -> io::Result<Vec<Child>> {
         } else {
             Kind::File
         };
-        children.push(Child {
+        let child = Child {
             path: entry.path(),
+            relative: false,
             kind,
             readonly: attributes & FILE_ATTRIBUTE_READONLY != 0,
-        });
+        };
+        if kind == Kind::Dir {
+            folders.push(child);
+        } else {
+            files.push(child);
+        }
     }
-    Ok(children)
+    Ok((folders, files))
 }
 
 /// Fewer items than this are deleted on the calling thread: starting threads costs more than it
@@ -451,13 +574,36 @@ fn account(result: io::Result<()>, progress: &OpProgress) -> Option<io::Error> {
 }
 
 /// Removes a file or a link (never what a link points to).
-fn remove_child(child: &Child, patience: &Patience) -> io::Result<()> {
+fn remove_child(
+    child: &Child,
+    dir: &Path,
+    parent: Option<&native::Parent>,
+    scratch: &mut Vec<u16>,
+    patience: &Patience,
+    progress: &OpProgress,
+) -> io::Result<()> {
     patience.run(|| {
-        if child.kind == Kind::DirLink {
-            fs::remove_dir(&child.path)
-        } else {
-            remove_writable(&child.path, child.readonly, |p| fs::remove_file(p))
+        let compatible = || {
+            let full;
+            let path = if child.relative {
+                full = dir.join(&child.path);
+                &full
+            } else {
+                &child.path
+            };
+            if child.kind == Kind::DirLink {
+                fs::remove_dir(path)
+            } else {
+                remove_writable(path, child.readonly, |p| fs::remove_file(p))
+            }
+        };
+        if child.relative
+            && let Some(parent) = parent
+        {
+            return parent.remove(child.path.as_os_str(), scratch, progress, compatible);
         }
+        progress.compatible_removals.fetch_add(1, Ordering::Relaxed);
+        compatible()
     })
 }
 
@@ -500,6 +646,7 @@ fn remove_tree(
     };
     let readonly = meta.file_attributes() & FILE_ATTRIBUTE_READONLY != 0;
     if meta.file_type().is_symlink() {
+        progress.compatible_removals.fetch_add(1, Ordering::Relaxed);
         // Symlink, junction or mount point: remove the link only, never what it points to
         // (directory links need remove_dir).
         let to_folder = meta.file_attributes() & FILE_ATTRIBUTE_DIRECTORY != 0;
@@ -516,6 +663,7 @@ fn remove_tree(
         return Walked::Done { is_dir: to_folder };
     }
     if !meta.is_dir() {
+        progress.compatible_removals.fetch_add(1, Ordering::Relaxed);
         let result = patience.run(|| remove_writable(path, readonly, |p| fs::remove_file(p)));
         if let Some(e) = account(result, progress) {
             failed.push((path.to_path_buf(), e));
@@ -1229,6 +1377,170 @@ mod tests {
         fs::set_permissions(path, perms).unwrap();
     }
 
+    fn configured(optimize: bool) -> OpProgress {
+        let progress = OpProgress::default();
+        progress.optimize_delete.store(optimize, Ordering::Relaxed);
+        progress
+    }
+
+    #[test]
+    fn overlapping_targets_keep_hard_links_distinct_and_do_not_enter_junctions() {
+        let sb = Sandbox::new("overlap");
+        let outside = sb.file("outside/keep", "keep");
+        let own = sb.file("chosen/a", "x");
+        let other = sb.0.join("b");
+        fs::hard_link(&own, &other).unwrap();
+        let selected = sb.0.join("chosen");
+        let link = selected.join("junction");
+        junction(&link, outside.parent().unwrap());
+        assert!(native::Parent::open(&link).is_none());
+        assert!(list_dir(&link, &configured(true)).is_err());
+        let paths = [own.clone(), other.clone(), selected.clone(), own];
+        assert_eq!(
+            targets::unique(&paths).as_ref(),
+            &[other.clone(), selected.clone()]
+        );
+        let progress = configured(true);
+        assert_eq!(purge(&paths, &progress).unwrap(), OpOutcome::Done);
+        assert!(outside.exists() && !other.exists() && !selected.exists());
+        assert_eq!(progress.done.load(Ordering::Relaxed), 4);
+    }
+
+    #[test]
+    fn invalid_target_blocks_every_removal_before_starting() {
+        let sb = Sandbox::new("invalid");
+        let good = sb.file("keep", "keep");
+        for optimized in [true, false] {
+            assert!(purge(&[good.clone(), PathBuf::from("..")], &configured(optimized)).is_err());
+            assert!(good.exists());
+        }
+    }
+
+    #[test]
+    fn large_selections_and_folder_shares_honor_the_switch() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        for optimized in [false, true] {
+            for whole in [false, true] {
+                let sb = Sandbox::new("switch");
+                let dir = sb.0.join("flat");
+                let files: Vec<_> = (0..96)
+                    .map(|i| sb.file(&format!("flat/f{i:03}"), "x"))
+                    .collect();
+                read_only(&files[15]);
+                let held = fs::OpenOptions::new()
+                    .read(true)
+                    .share_mode(0)
+                    .open(&files[33])
+                    .unwrap();
+                let eligible = native::Parent::open(&arke_core::path::verbatim(&dir)).is_some();
+                let progress = configured(optimized);
+                let paths = if whole {
+                    std::slice::from_ref(&dir)
+                } else {
+                    files.as_slice()
+                };
+                let error = purge(paths, &progress).unwrap_err();
+                drop(held);
+                let PlatformError::Items { failed } = error else {
+                    panic!("{error:?}")
+                };
+                assert_eq!(failed.len(), 1, "{failed:?}");
+                assert_eq!(failed[0].path, files[33]);
+                assert_eq!(progress.done.load(Ordering::Relaxed), 95);
+                assert!(files[33].exists());
+                assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+                let native = progress.native_removals.load(Ordering::Relaxed);
+                if !optimized {
+                    assert_eq!(native, 0);
+                }
+                if optimized && eligible {
+                    assert!(native > 0);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_cancelled_batch_reports_only_completed_items() {
+        let sb = Sandbox::new("cancel-batch");
+        let files: Vec<_> = (0..112).map(|i| sb.file(&format!("f{i}"), "x")).collect();
+        let progress = configured(true);
+        let _hook = hook_removals(&progress, |p| {
+            if p.done.load(Ordering::Relaxed) == 12 {
+                p.request_cancel();
+            }
+        });
+        assert_eq!(purge(&files, &progress).unwrap(), OpOutcome::Cancelled);
+        let gone: Vec<_> = files.iter().filter(|p| !p.exists()).cloned().collect();
+        assert_eq!(*progress.removed_on_cancel.lock(), gone);
+        assert_eq!(gone.len(), 12);
+        let paused = configured(true);
+        paused.pause.set(true);
+        std::thread::scope(|scope| {
+            let worker = scope.spawn(|| purge(&files, &paused));
+            paused.request_cancel();
+            assert_eq!(worker.join().unwrap().unwrap(), OpOutcome::Cancelled);
+        });
+        assert_eq!(paused.done.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn a_cancelled_bin_batch_finishes_pairs_and_keeps_unstarted_records() {
+        let sb = Sandbox::new("pairs");
+        let bin = fake_bin(&sb);
+        let items: Vec<_> = (0..96)
+            .map(|i| {
+                let item = record(&bin, &format!("{i:06}"), "same");
+                fs::write(&item.data, "x").unwrap();
+                item
+            })
+            .collect();
+        let progress = configured(true);
+        let _hook = hook_removals(&progress, |p| {
+            if p.done.load(Ordering::Relaxed) >= 10 {
+                p.request_cancel();
+            }
+        });
+        assert_eq!(purge_bin(&items, &progress).unwrap(), OpOutcome::Cancelled);
+        for item in &items {
+            assert_eq!(
+                item.data.exists(),
+                info_record(&item.data).unwrap().exists()
+            );
+        }
+        assert_eq!(progress.done.load(Ordering::Relaxed), 10);
+    }
+
+    #[test]
+    fn a_busy_bin_item_keeps_only_its_own_record() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        let sb = Sandbox::new("versions");
+        let bin = fake_bin(&sb);
+        let items: Vec<_> = (0..96)
+            .map(|i| {
+                let item = record(&bin, &format!("{i:06}"), "same");
+                fs::write(&item.data, "x").unwrap();
+                item
+            })
+            .collect();
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&items[13].data)
+            .unwrap();
+        let error = purge_bin(&items, &configured(true)).unwrap_err();
+        drop(held);
+        let PlatformError::Items { failed } = error else {
+            panic!("{error:?}")
+        };
+        assert_eq!(failed.len(), 1);
+        assert_eq!(failed[0].bin_index, Some(13));
+        assert_eq!(failed[0].path, items[13].shown);
+        assert!(items[13].data.exists());
+        assert!(info_record(&items[13].data).unwrap().exists());
+        assert_eq!(fs::read_dir(bin).unwrap().count(), 2);
+    }
+
     /// Emptying deletes each item's `$R` data and its `$I` record: a file, a folder tree with
     /// read-only files and folders and names only `\\?\` paths reach (the "x." that made Windows
     /// say "Item Not Found"), a `$R` whose own name ends in a period, and an entry whose `$R` is
@@ -1434,13 +1746,17 @@ mod tests {
         }
         fs::create_dir_all(v(&deep)).unwrap();
         fs::write(v(&deep.join("f.txt")), "x").unwrap();
+        for i in 0..PARALLEL_MIN {
+            fs::write(v(&deep.join(format!("long-{i}"))), b"x").unwrap();
+            fs::write(v(&top.join(format!("short-{i}"))), b"x").unwrap();
+        }
         // Selected on their own, too.
         let lone_dot = sb.0.join("lone.");
         let lone_nul = sb.0.join("nul");
         fs::write(v(&lone_dot), "x").unwrap();
         fs::write(v(&lone_nul), "x").unwrap();
 
-        let progress = OpProgress::default();
+        let progress = configured(true);
         assert_eq!(
             purge(
                 &[top.clone(), lone_dot.clone(), lone_nul.clone()],
@@ -1481,7 +1797,7 @@ mod tests {
         // Folders: tree, a, a/b, c, and the junction itself.
         let items = files + 5;
 
-        let progress = OpProgress::default();
+        let progress = configured(true);
         assert_eq!(
             purge(std::slice::from_ref(&tree), &progress).map_err(|e| e.to_string()),
             Ok(OpOutcome::Done)
@@ -1555,6 +1871,89 @@ mod tests {
         );
     }
 
+    /// Alternate the order on one runner. Exclude setup and verification from measurements.
+    #[test]
+    #[ignore = "cloud benchmark using only private temporary trees and simulated bins"]
+    #[expect(
+        clippy::print_stderr,
+        reason = "timings collected by the hosted workflow"
+    )]
+    fn permanent_delete_ab_timing() {
+        for (case, n) in [
+            ("loose", 1000),
+            ("loose", 20_000),
+            ("flat", 4000),
+            ("deep", 1024),
+            ("empty-bin", 1000),
+        ] {
+            let mut samples = [Vec::new(), Vec::new()];
+            for round in 0..3 {
+                for optimized in [round % 2 != 0, round % 2 == 0] {
+                    let sb = Sandbox::new("ab");
+                    let dir = sb.0.join("tree");
+                    let mut files = Vec::new();
+                    let mut items = Vec::new();
+                    if case == "empty-bin" {
+                        let bin = fake_bin(&sb);
+                        for i in 0..n {
+                            let item = record(&bin, &format!("{i:06}"), "same");
+                            fs::write(&item.data, b"x").unwrap();
+                            items.push(item);
+                        }
+                    } else {
+                        fs::create_dir(&dir).unwrap();
+                        let mut folder = dir.clone();
+                        for i in 0..n {
+                            if case == "deep" && i % 128 == 0 {
+                                folder = folder.join("nested");
+                                fs::create_dir(&folder).unwrap();
+                            }
+                            let file = folder.join(format!("{i:06}.txt"));
+                            fs::write(&file, b"x").unwrap();
+                            files.push(file);
+                        }
+                    }
+                    let progress = configured(optimized);
+                    let started = std::time::Instant::now();
+                    let result = match case {
+                        "empty-bin" => purge_bin(&items, &progress),
+                        "loose" => purge(&files, &progress),
+                        _ => purge(std::slice::from_ref(&dir), &progress),
+                    };
+                    let ms = started.elapsed().as_millis();
+                    samples[usize::from(optimized)].push(ms);
+                    let failed = match &result {
+                        Ok(OpOutcome::Done) => 0,
+                        Err(PlatformError::Items { failed }) => failed.len(),
+                        _ => n,
+                    };
+                    let native = progress.native_removals.load(Ordering::Relaxed);
+                    let compatible = progress.compatible_removals.load(Ordering::Relaxed);
+                    eprintln!(
+                        "delete-ab {case} n={n} round={round} optimized={optimized} ms={ms} native={native} compatible={compatible} failed={failed}"
+                    );
+                    assert_eq!(result.unwrap(), OpOutcome::Done);
+                    assert!(progress.work().is_complete());
+                    if !optimized {
+                        assert_eq!(native, 0);
+                    }
+                    match case {
+                        "loose" => assert_eq!(fs::read_dir(&dir).unwrap().count(), 0),
+                        "empty-bin" => assert_eq!(fs::read_dir(fake_bin(&sb)).unwrap().count(), 0),
+                        _ => assert!(!dir.exists()),
+                    }
+                }
+            }
+            for sample in &mut samples {
+                sample.sort_unstable();
+            }
+            eprintln!(
+                "delete-ab median {case} n={n} off_ms={} on_ms={}",
+                samples[0][1], samples[1][1]
+            );
+        }
+    }
+
     /// Names with unpaired surrogates (legal on NTFS, lossy in a listing) are still deleted.
     #[test]
     fn purge_deletes_names_that_are_not_valid_unicode() {
@@ -1567,7 +1966,7 @@ mod tests {
         fs::write(&odd, "x").unwrap();
         sb.file(r"t\plain.txt", "p");
         assert_eq!(
-            purge(std::slice::from_ref(&dir), &OpProgress::default()).map_err(|e| e.to_string()),
+            purge(std::slice::from_ref(&dir), &configured(true)).map_err(|e| e.to_string()),
             Ok(OpOutcome::Done)
         );
         assert!(!dir.exists());

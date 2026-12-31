@@ -33,6 +33,11 @@ pub fn perform_undoable(
     owner: Option<WindowRef>,
     silent: bool,
 ) -> (Result<OpOutcome, PlatformError>, Option<Undo>) {
+    if let FileOp::Delete { paths, .. } = op
+        && let Err(error) = purge::validate(paths)
+    {
+        return (Err(error), None);
+    }
     let _watches = arke_core::watches::hold(op.leaving());
     let (result, undo) = perform_recorded(op, owner, silent, None, None, false);
     (result, undo.recorded())
@@ -119,10 +124,20 @@ pub(super) fn summarize(
         files: &progress.log.files,
         failed,
     };
-    progress.log.set_line(crate::op_summary::summary(
-        &facts,
-        crate::windows::inuse::holders,
-    ));
+    let mut line = crate::op_summary::summary(&facts, crate::windows::inuse::holders);
+    if ran.contains(&"purge") {
+        use std::fmt::Write as _;
+        let _ = write!(
+            line,
+            ", optimized={}, native={}, compatible={}, listing={}ms, batch={}ms",
+            progress.optimize_delete.load(Ordering::Relaxed),
+            progress.native_removals.load(Ordering::Relaxed),
+            progress.compatible_removals.load(Ordering::Relaxed),
+            progress.listing_micros.load(Ordering::Relaxed) / 1000,
+            progress.batch_micros.load(Ordering::Relaxed) / 1000
+        );
+    }
+    progress.log.set_line(line);
 }
 
 /// [`perform_tracked`], without the summary.
@@ -139,6 +154,9 @@ fn tracked(
         recycle: true,
     } = op
     {
+        if let Err(error) = purge::validate(paths) {
+            return (Err(error), None);
+        }
         return recycle_tracked(paths, owner, progress);
     }
     let _watches = arke_core::watches::hold(op.leaving());
@@ -626,6 +644,9 @@ fn elevated(
     owner: Option<WindowRef>,
     progress: &Arc<crate::types::OpProgress>,
 ) -> Result<OpOutcome, PlatformError> {
+    if let FileOp::Delete { paths, .. } = &op.op {
+        purge::validate(paths)?;
+    }
     let mut too_big = Vec::new();
     let mut unsure = false;
     let going;

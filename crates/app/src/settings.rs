@@ -1334,6 +1334,8 @@ pub(crate) struct Settings {
     /// Same-drive Recycle Bin moves done directly instead of through the Windows
     /// engine (`platform/src/windows/fast_recycle.rs`).
     pub(crate) fast_recycle: bool,
+    /// Optimize local deletes, independently of which engine handles recycling.
+    pub(crate) optimize_delete: bool,
     /// Copies of new items on local SSDs done by Arke, several files at once, instead of the
     /// Windows engine (`platform/src/windows/fast_copy.rs`).
     pub(crate) fast_copy: bool,
@@ -1661,6 +1663,7 @@ impl Default for Settings {
             nav_scope: NavScope::AcrossTabs,
             swipe_nav: true,
             fast_recycle: true,
+            optimize_delete: true,
             fast_copy: true,
             language: Language::default(),
             drag_default: crate::explorer::drop_policy::DragDefault::Explorer,
@@ -3594,6 +3597,9 @@ mod tests {
         s.density = Density::Compact;
         save(&path, &s).unwrap();
         assert_eq!(load(&path), Some(s.clone()));
+        s.optimize_delete = false;
+        save(&path, &s).unwrap();
+        assert_eq!(load(&path), Some(s.clone()));
         // Old settings files with missing fields get defaults.
         std::fs::write(&path, br#"{"pinned":["D:\\x"]}"#).unwrap();
         let old = load(&path).unwrap();
@@ -3604,6 +3610,7 @@ mod tests {
                 && old.show_thumbnails
                 && old.keep_running
                 && old.fast_recycle
+                && old.optimize_delete
                 && old.fast_copy,
             "new switches default to on"
         );

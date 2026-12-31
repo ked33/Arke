@@ -119,6 +119,7 @@ impl Explorer {
             .collect();
         self.search.gone.retain(|gone| !taken.contains(&key(gone)));
         self.search.gone.extend(left.iter().cloned());
+        self.search.rebuild_gone_index();
         self.pc_query.leave_out(&left);
         // The walk doesn't have the new names: the next query starts it afresh.
         self.search.stale = true;

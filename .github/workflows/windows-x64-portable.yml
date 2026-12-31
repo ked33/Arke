@@ -73,6 +73,10 @@ jobs:
         if: matrix.task == 'tests' && !cancelled()
         run: cargo test --locked --workspace --doc
 
+      - name: Compare local deletion paths on isolated temporary data
+        if: matrix.task == 'tests' && !cancelled()
+        run: cargo test --locked -p arke-platform --lib delete_ab_timing -- --ignored --nocapture --test-threads=1
+
       - name: Build the standalone executable
         if: matrix.task == 'portable'
         run: cargo build --release --locked --target x86_64-pc-windows-msvc -p arke-app --bin arke

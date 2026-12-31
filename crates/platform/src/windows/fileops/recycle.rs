@@ -176,8 +176,10 @@ fn recycle_one(
     progress: &OpProgress,
     engine: &mut Engine<'_>,
 ) -> Ended {
-    let stop = || progress.cancel.load(Ordering::Relaxed);
-    progress.wait_if_paused();
+    let stop = || {
+        progress.wait_if_paused();
+        progress.cancel.load(Ordering::Relaxed)
+    };
     if stop() {
         return (Ok(OpOutcome::Cancelled), None);
     }
@@ -291,10 +293,19 @@ fn recycle_sorted(
         undo = undo.and(undone);
         result
     };
-    (
-        and_then(first, with_too_big(rest, too_big)),
-        with_fast(undo, fast),
-    )
+    let result = and_then(first, with_too_big(rest, too_big));
+    let undo = with_fast(undo, fast);
+    if matches!(
+        result,
+        Ok(OpOutcome::Cancelled) | Err(PlatformError::Stopped { .. })
+    ) && let Some(Undo::PutBack(items)) = &undo
+    {
+        progress
+            .removed_on_cancel
+            .lock()
+            .extend(items.iter().map(|item| item.parent.join(&item.name)));
+    }
+    (result, undo)
 }
 
 /// Counts an item the fast Recycle Bin took, begun at `began`. Not logged: the summary reads the

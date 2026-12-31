@@ -23,18 +23,20 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use parking_lot::{Condvar, Mutex};
 
 use super::{
-    Child, Kind, PARALLEL_MIN, Patience, account, list_dir, remove_child, remove_writable, workers,
+    Child, PARALLEL_MIN, Patience, account, list_dir, native, remove_child, remove_writable,
+    workers,
 };
 use crate::types::OpProgress;
 
 /// How many files a thread takes of a big folder at a time.
-const CHUNK: usize = 16;
+pub(super) const CHUNK: usize = 16;
 
 /// Removals timed together before the number of threads at work is looked at again.
 const WINDOW: u32 = 32;
@@ -47,6 +49,8 @@ const SHRINK_ABOVE: u32 = 3;
 
 /// A folder being emptied.
 struct Node {
+    /// Released before the last worker removes the directory.
+    handle: Option<Arc<native::Parent>>,
     path: PathBuf,
     readonly: bool,
     /// Its place in [`Queue::nodes`]; `None` for the folder the walk is for.
@@ -82,6 +86,25 @@ struct Queue {
 /// starts where the last left off ([`pace`]).
 #[derive(Default)]
 pub(super) struct Pace(Mutex<Timing>);
+
+impl Pace {
+    pub(super) fn limit(&self) -> usize {
+        self.0.lock().allowed.max(1)
+    }
+
+    pub(super) fn sample(&self, elapsed: Duration) {
+        let mut timing = self.0.lock();
+        timing.count += 1;
+        timing.total = timing.total.saturating_add(elapsed);
+        if timing.count == WINDOW {
+            let mean = timing.total / WINDOW;
+            timing.count = 0;
+            timing.total = Duration::ZERO;
+            let allowed = timing.allowed.max(1);
+            timing.allowed = pace(&mut timing, allowed, workers(), mean);
+        }
+    }
+}
 
 /// The removals of the window going on, and what earlier ones found ([`pace`]).
 #[derive(Default)]
@@ -136,6 +159,7 @@ pub(super) fn remove_folder(
     let walk = Walk {
         queue: Mutex::new(Queue {
             nodes: vec![Node {
+                handle: None,
                 path: path.to_path_buf(),
                 readonly,
                 parent: None,
@@ -157,7 +181,12 @@ pub(super) fn remove_folder(
     if walk.work(Who::Alone) {
         std::thread::scope(|scope| {
             for _ in 1..walk.most {
-                scope.spawn(|| {
+                let Some(slot) = super::bulk::helper(progress) else {
+                    break;
+                };
+                let walk = &walk;
+                scope.spawn(move || {
+                    let _slot = slot;
                     let _helper = Background::begin();
                     walk.work(Who::Helper)
                 });
@@ -176,12 +205,13 @@ impl Walk<'_> {
     /// Does what there is to do until nothing is left, or cancelled. True when `who` is alone and
     /// there is now enough to share.
     fn work(&self, who: Who) -> bool {
+        let mut scratch = Vec::new();
         let mut seen = 0;
         while let Some(task) = self.next(who) {
             seen += match task {
                 Task::Folder(node) => self.empty(node),
                 Task::Files(node, files) => {
-                    let failed = self.remove(&files);
+                    let failed = self.remove(node, &files, &mut scratch);
                     self.done(node, failed);
                     files.len()
                 }
@@ -252,8 +282,14 @@ impl Walk<'_> {
         }
         let path = self.queue.lock().nodes[node].path.clone();
         // Listed in full and closed before going deeper.
-        let children = match list_dir(&path) {
+        let began = Instant::now();
+        let listing = list_dir(&path, self.progress);
+        self.progress
+            .listing_micros
+            .fetch_add(began.elapsed().as_micros() as u64, Ordering::Relaxed);
+        let (folders, files) = match listing {
             Ok(children) => children,
+            Err(_) if self.cancelled() => return 0,
             Err(e) => {
                 let gone = e.kind() == io::ErrorKind::NotFound;
                 if !gone {
@@ -263,16 +299,18 @@ impl Walk<'_> {
                 return 0;
             }
         };
-        let count = children.len();
+        let count = folders.len() + files.len();
+        if files.len() >= PARALLEL_MIN && files.iter().any(|child| child.relative) {
+            let handle = native::Parent::open(&path).map(Arc::new);
+            self.queue.lock().nodes[node].handle = handle;
+        }
         // Each child is one more item to remove: the total grows as folders are listed, so the
         // progress moves all the way through a big item.
         self.progress.grow_work_total(count as u64, false);
-        let (folders, files): (Vec<Child>, Vec<Child>) =
-            children.into_iter().partition(|c| c.kind == Kind::Dir);
         let mut failed = false;
         let mut shares = Vec::new();
         if files.len() < PARALLEL_MIN {
-            failed = self.remove(&files);
+            failed = self.remove(node, &files, &mut Vec::new());
         } else {
             shares = in_shares(node, files);
         }
@@ -282,6 +320,7 @@ impl Walk<'_> {
         for child in folders.into_iter().rev() {
             let at = queue.nodes.len();
             queue.nodes.push(Node {
+                handle: None,
                 path: child.path,
                 readonly: child.readonly,
                 parent: Some(node),
@@ -298,19 +337,41 @@ impl Walk<'_> {
     }
 
     /// Removes files and links; cancel is checked before each. True when one couldn't be.
-    fn remove(&self, files: &[Child]) -> bool {
+    fn remove(&self, node: usize, files: &[Child], scratch: &mut Vec<u16>) -> bool {
+        if files.is_empty() {
+            return false;
+        }
+        let (dir, parent) = {
+            let queue = self.queue.lock();
+            let at = &queue.nodes[node];
+            (at.path.clone(), at.handle.clone())
+        };
         let mut failed = false;
         for child in files {
             if self.cancelled() {
                 break;
             }
             let started = Instant::now();
-            let result = remove_child(child, self.patience);
+            let result = remove_child(
+                child,
+                &dir,
+                parent.as_deref(),
+                scratch,
+                self.patience,
+                self.progress,
+            );
             if result.is_ok() {
                 self.paced(started.elapsed());
             }
             if let Some(e) = account(result, self.progress) {
-                self.report(child.path.clone(), e);
+                self.report(
+                    if child.relative {
+                        dir.join(&child.path)
+                    } else {
+                        child.path.clone()
+                    },
+                    e,
+                );
                 failed = true;
             }
         }
@@ -322,6 +383,9 @@ impl Walk<'_> {
     /// on.
     fn done(&self, mut node: usize, mut failed: bool) {
         loop {
+            if self.cancelled() {
+                return;
+            }
             let mut queue = self.queue.lock();
             if queue.cancelled {
                 return;
@@ -333,8 +397,10 @@ impl Walk<'_> {
                 return;
             }
             failed = at.failed;
+            let handle = at.handle.take();
             let (path, readonly, parent) = (std::mem::take(&mut at.path), at.readonly, at.parent);
             drop(queue);
+            drop(handle);
             let remove = || remove_writable(&path, readonly, |p| fs::remove_dir(p));
             // A folder that stays for a child already reported isn't tried again, which would only
             // spend the waiting budget, and isn't reported itself.
@@ -421,10 +487,10 @@ fn pace(timing: &mut Timing, allowed: usize, most: usize, mean: Duration) -> usi
 /// The calling thread in Windows' background mode until dropped: lowest I/O priority, low memory
 /// priority and a low scheduling priority, so a big delete gives way to the other programs. A
 /// thread already in that mode is left as it is. Not `Send`: the mode is the thread's own.
-struct Background(bool, std::marker::PhantomData<*const ()>);
+pub(super) struct Background(bool, std::marker::PhantomData<*const ()>);
 
 impl Background {
-    fn begin() -> Self {
+    pub(super) fn begin() -> Self {
         use windows::Win32::System::Threading::{
             GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN,
         };

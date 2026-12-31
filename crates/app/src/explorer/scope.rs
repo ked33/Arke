@@ -790,6 +790,7 @@ impl Explorer {
             self.search
                 .gone
                 .retain(|gone| !back.contains(&arke_core::path::key(gone)));
+            self.search.rebuild_gone_index();
         }
         // Similar names (#396) only once asked for, or when none match as typed. Listed because
         // none did, they stay when a change brings one that does.

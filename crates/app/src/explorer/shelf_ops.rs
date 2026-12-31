@@ -45,6 +45,7 @@ impl Explorer {
     pub(super) fn list_shelf(&mut self, why: Fresh, cx: &mut Context<Self>) {
         // Every item is looked at afresh, so nothing is kept of what was deleted or renamed.
         self.search.gone.clear();
+        self.search.gone_index = Default::default();
         self.search.renamed.clear();
         let mut query = self.search_query();
         let store = ShelfStore::global(cx);

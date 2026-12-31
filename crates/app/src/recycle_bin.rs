@@ -1289,6 +1289,13 @@ impl RecycleBin {
         let (center_job, progress) = if job == Job::Purge {
             let subject = items.first().map(|item| (item.name.clone(), count));
             let (id, progress) = OpCenter::begin(cx, PURGE_VERB, subject);
+            if cfg!(windows) {
+                let settings = crate::settings::SettingsStore::global(cx);
+                progress.optimize_delete.store(
+                    settings.read(cx).settings.optimize_delete,
+                    std::sync::atomic::Ordering::Relaxed,
+                );
+            }
             (Some(id), progress)
         } else {
             (None, Arc::new(OpProgress::default()))
@@ -1415,13 +1422,16 @@ fn job_notice(
 /// the items that went, and the items with at least one failure at or inside their path. A folder
 /// that failed on one file inside counts once.
 fn purge_tally(origins: &[PathBuf], failed: &[ItemFailure]) -> (usize, usize) {
+    let indices: HashSet<_> = failed.iter().filter_map(|f| f.bin_index).collect();
+    let unknown: arke_core::path_set::PathSet = failed
+        .iter()
+        .filter(|f| f.bin_index.is_none())
+        .map(|f| f.path.as_path())
+        .collect();
     let held = origins
         .iter()
-        .filter(|origin| {
-            failed
-                .iter()
-                .any(|f| arke_core::path::is_within(&f.path, origin))
-        })
+        .enumerate()
+        .filter(|(i, origin)| indices.contains(i) || unknown.any_within(origin))
         .count();
     (origins.len() - held, held)
 }
@@ -2189,6 +2199,12 @@ mod tests {
         ];
         assert_eq!(purge_tally(&origins, &failed), (2, 2));
         assert_eq!(purge_tally(&origins, &[]), (4, 0));
+        let mut one = failure(&["a.txt"]);
+        one.bin_index = Some(1);
+        assert_eq!(
+            purge_tally(&[origins[0].clone(), origins[0].clone()], &[one]),
+            (1, 1)
+        );
     }
 
     /// #660: the first batch goes at once, so the page shows it; then a few a second, and what

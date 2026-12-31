@@ -147,6 +147,8 @@ pub struct ItemFailure {
     /// The system's error code as it was given (a Win32 error, or an HRESULT), when there was
     /// one: what the operation's log line groups failures by ([`crate::op_summary`]).
     pub code: Option<u32>,
+    /// Index in the original recycle selection. Names can occur more than once.
+    pub bin_index: Option<usize>,
 }
 
 impl ItemFailure {
@@ -158,6 +160,7 @@ impl ItemFailure {
             detail,
             holders: Vec::new(),
             code: None,
+            bin_index: None,
         }
     }
 
@@ -801,6 +804,20 @@ pub struct RecycleIds {
 /// Written by the background thread, read by the UI thread.
 #[derive(Default)]
 pub struct OpProgress {
+    /// Snapshot set before the delete worker starts. Other operations keep their original path.
+    pub optimize_delete: std::sync::atomic::AtomicBool,
+    /// Fast recycle setting at enqueue time. Internal callers can use the platform default.
+    pub recycle_snapshot: std::sync::OnceLock<bool>,
+    /// Fully removed top-level items of a cancelled delete.
+    pub removed_on_cancel: parking_lot::Mutex<Vec<PathBuf>>,
+    /// Per-operation diagnostics for permanent deletion.
+    pub native_removals: std::sync::atomic::AtomicU64,
+    /// File removals attempted using the compatible path.
+    pub compatible_removals: std::sync::atomic::AtomicU64,
+    /// Cumulative worker time listing folders, in microseconds.
+    pub listing_micros: std::sync::atomic::AtomicU64,
+    /// Wall time processing batches of top-level files, in microseconds.
+    pub batch_micros: std::sync::atomic::AtomicU64,
     /// Cancel requested; stops before the next item starts.
     pub cancel: std::sync::atomic::AtomicBool,
     /// Items completed.

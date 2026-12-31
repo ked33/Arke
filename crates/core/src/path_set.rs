@@ -69,6 +69,22 @@ impl PathSet {
         self.items.contains(&place) || self.above.contains(&place)
     }
 
+    /// Whether the path itself or one of its ancestors is in this set.
+    #[must_use]
+    pub fn covers(&self, path: &Path) -> bool {
+        if self.items.is_empty() {
+            return false;
+        }
+        let inner = key(path);
+        self.items.contains(&inner)
+            || inner.rmatch_indices(['/', '\\']).any(|(i, _)| {
+                [&inner[..i], &inner[..=i]]
+                    .into_iter()
+                    .any(|ancestor| self.items.contains(ancestor) && key_within(&inner, ancestor))
+            })
+            || ArchivePath::from_path(path).is_some_and(|place| self.covers(&place.archive()))
+    }
+
     /// The keys of the items, in no order.
     pub fn keys(&self) -> impl Iterator<Item = &str> {
         self.items.iter().map(String::as_str)
@@ -146,6 +162,21 @@ mod tests {
     fn touch(a: &Path, b: &Path) -> bool {
         let (a, b) = (key(a), key(b));
         key_within(&a, &b) || key_within(&b, &a)
+    }
+
+    #[test]
+    fn covers_means_the_item_or_a_parent_is_selected() {
+        let paths = paths();
+        for outer in &paths {
+            let set: PathSet = [outer.as_path()].into_iter().collect();
+            for inner in &paths {
+                assert_eq!(
+                    set.covers(inner),
+                    crate::path::is_within(inner, outer),
+                    "{inner:?} in {outer:?}"
+                );
+            }
+        }
     }
 
     #[test]

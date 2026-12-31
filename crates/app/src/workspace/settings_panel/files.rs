@@ -295,6 +295,14 @@ on_off_row!(
     fast_recycle
 );
 on_off_row!(
+    optimize_delete,
+    Icon::Bolt,
+    t!("settings.optimize_delete"),
+    Some(t!("settings.optimize_delete_desc")),
+    "optimize-delete",
+    optimize_delete
+);
+on_off_row!(
     confirm_recycle,
     Icon::Trash,
     t!("settings.confirm_recycle"),

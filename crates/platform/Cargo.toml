@@ -137,6 +137,8 @@ features = [
     "Win32_System_Variant",
     # Drive types (DRIVE_REMOTE, DRIVE_REMOVABLE) for the Send to menu's drives
     "Win32_System_WindowsProgramming",
+    # Parent-relative opens for permanent deletion (OBJECT_ATTRIBUTES)
+    "Wdk_Foundation",
     # Which programs have a folder open (NtQueryInformationFile, FileProcessIdsUsingFileInformation)
     "Wdk_Storage_FileSystem",
     # RtlGetVersion, to detect Windows 11 for Mica

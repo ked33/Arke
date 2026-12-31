@@ -204,6 +204,26 @@ pub fn retry_targets(selected: &[PathBuf], failed: &[PathBuf]) -> Vec<PathBuf> {
     out
 }
 
+/// Same ordering and nesting rules as [`retry_targets`], with indexes for large batches.
+#[must_use]
+pub fn retry_targets_indexed(selected: &[PathBuf], failed: &[PathBuf]) -> Vec<PathBuf> {
+    use crate::path_set::PathSet;
+    let failures: PathSet = failed.iter().map(PathBuf::as_path).collect();
+    let selection: PathSet = selected.iter().map(PathBuf::as_path).collect();
+    let mut out: Vec<PathBuf> = selected
+        .iter()
+        .filter(|s| failures.any_within(s))
+        .cloned()
+        .collect();
+    let mut extra = std::collections::HashSet::new();
+    for f in failed {
+        if !selection.covers(f) && extra.insert(f) {
+            out.push(f.clone());
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

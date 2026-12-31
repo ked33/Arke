@@ -184,7 +184,7 @@ pub fn write(path: &Path, now: &[Mark], ours: &dyn Fn(&str) -> bool) -> io::Resu
     Ok(())
 }
 
-fn id_of(file: &File) -> io::Result<FileId> {
+pub(crate) fn id_of(file: &File) -> io::Result<FileId> {
     let mut info = FILE_ID_INFO::default();
     // SAFETY: `file` is open, and `info` is a buffer of the size given.
     unsafe {

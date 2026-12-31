@@ -47,6 +47,7 @@ pub(crate) struct Search {
     /// hits at or below these are left out of every result until the next fresh walk. Across
     /// the PC, until the index finds something there again (`scope.rs`).
     pub(super) gone: Vec<PathBuf>,
+    pub(super) gone_index: Option<arke_core::path_set::PathSet>,
     /// Hits renamed since the query was typed: they stay listed (`search_rename.rs`).
     pub(super) renamed: Vec<super::search_rename::RenamedHit>,
     /// Something below the root was renamed since the walk: the next query walks again.
@@ -64,6 +65,12 @@ pub(crate) struct Search {
 }
 
 impl Search {
+    pub(super) fn rebuild_gone_index(&mut self) {
+        if self.gone_index.is_some() {
+            self.gone_index = Some(self.gone.iter().map(PathBuf::as_path).collect());
+        }
+    }
+
     pub(super) fn new(service: SearchService) -> Self {
         Self {
             service,
@@ -77,6 +84,7 @@ impl Search {
             sort: None,
             relevance: None,
             gone: Vec::new(),
+            gone_index: Default::default(),
             renamed: Vec::new(),
             stale: false,
             tagged: None,
@@ -96,6 +104,7 @@ impl Search {
         self.sort = None;
         self.relevance = None;
         self.gone.clear();
+        self.gone_index = Default::default();
         self.renamed.clear();
         self.stale = false;
         self.tagged = None;
@@ -189,6 +198,7 @@ impl Explorer {
                 .start_listed(root, self.display.show_hidden, query, listing);
             self.search.root = Some(key);
             self.search.gone.clear();
+            self.search.gone_index = Default::default();
         }
         self.search.scroll.scroll_to_item(0, ScrollStrategy::Top);
         self.search.cursor = None;
@@ -289,10 +299,15 @@ impl Explorer {
     /// Whether the hit (below `root`) was deleted or moved away.
     pub(super) fn hit_gone(&self, root: &Path, hit: &arke_core::SearchHit) -> bool {
         let path = root.join(&*hit.rel);
-        self.search
-            .gone
-            .iter()
-            .any(|g| arke_core::path::is_within(&path, g))
+        self.search.gone_index.as_ref().map_or_else(
+            || {
+                self.search
+                    .gone
+                    .iter()
+                    .any(|g| arke_core::path::is_within(&path, g))
+            },
+            |index| index.covers(&path),
+        )
     }
 
     /// `results` without hits that were deleted or moved away (see `Search::gone`).
@@ -325,9 +340,25 @@ impl Explorer {
 
     /// Items an operation deleted or moved away leave the search results now, and stay out of
     /// later results of the same walk.
-    pub(crate) fn forget_search_hits(&mut self, removed: &[PathBuf], cx: &mut Context<Self>) {
+    pub(crate) fn forget_search_hits(
+        &mut self,
+        removed: &[PathBuf],
+        indexed: bool,
+        cx: &mut Context<Self>,
+    ) {
         if removed.is_empty() || !self.search.mode {
             return;
+        }
+        if indexed {
+            if self.search.gone_index.is_none() {
+                self.search.gone_index =
+                    Some(self.search.gone.iter().map(PathBuf::as_path).collect());
+            }
+            if let Some(index) = &mut self.search.gone_index {
+                index.extend(removed.iter().map(PathBuf::as_path));
+            }
+        } else {
+            self.search.gone_index = None;
         }
         self.search.gone.extend(removed.iter().cloned());
         self.pc_query.leave_out(removed);

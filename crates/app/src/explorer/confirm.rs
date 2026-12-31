@@ -400,7 +400,7 @@ impl Explorer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let body = match paths.as_slice() {
+        let mut body = match paths.as_slice() {
             [one] => t!(
                 "recycle.confirm_purge_one",
                 name = one
@@ -413,6 +413,19 @@ impl Explorer {
             ),
         }
         .into_owned();
+        // Search and shelf selections can reach outside the folder on screen.
+        if cfg!(windows)
+            && let Some(first) = paths.first()
+            && paths.iter().skip(1).any(|p| p.parent() != first.parent())
+            && crate::settings::SettingsStore::global(cx)
+                .read(cx)
+                .settings
+                .optimize_delete
+            && paths.iter().all(|p| !arke_core::site::off_disk(p))
+        {
+            body.push(' ');
+            body.push_str(&t!("recycle.purge_multiple_folders"));
+        }
         self.ask(
             t!("recycle.confirm_purge_title").into_owned(),
             body,

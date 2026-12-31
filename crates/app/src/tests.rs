@@ -758,6 +758,7 @@ impl FakeShell {
             reason,
             detail: String::new(),
             holders,
+            bin_index: None,
             code: None,
         }];
         Some(ShellError::Items { failed })
@@ -1166,6 +1167,7 @@ impl Shell for FakeShell {
                             reason,
                             detail: String::new(),
                             holders,
+                            bin_index: None,
                             code: None,
                         }
                     })
@@ -1510,6 +1512,7 @@ impl Shell for FakeShell {
                     reason: *reason,
                     detail: String::new(),
                     holders: holders.clone(),
+                    bin_index: None,
                     code: None,
                 });
             } else {

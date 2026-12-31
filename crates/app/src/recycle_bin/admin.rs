@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use arke_core::failure::FailReason;
-use arke_core::path::{key, key_within};
+use arke_core::path_set::PathSet;
 use gpui::{AnyElement, ClickEvent, Context, SharedString, div, prelude::*};
 
 use super::{Job, PURGE_VERB, RecycleBin, RecycleEvent, Running};
@@ -42,15 +42,25 @@ pub(super) struct AdminAsk {
 /// The items of `asked` the delete was refused with "access denied", the item or something inside
 /// it. Failures name where the item was deleted from, as the page shows it.
 pub(super) fn refused(asked: &[RecycledItem], failed: &[ItemFailure]) -> Vec<RecycledItem> {
+    let mut indices = std::collections::HashSet::new();
+    let mut unknown = PathSet::default();
+    for failure in failed
+        .iter()
+        .filter(|f| f.reason == FailReason::AccessDenied)
+    {
+        if let Some(index) = failure.bin_index {
+            indices.insert(index);
+        } else {
+            unknown.insert(&failure.path);
+        }
+    }
     asked
         .iter()
-        .filter(|item| {
-            let origin = key(&item.from.join(&item.name));
-            failed
-                .iter()
-                .any(|f| f.reason == FailReason::AccessDenied && key_within(&key(&f.path), &origin))
+        .enumerate()
+        .filter(|(ix, item)| {
+            indices.contains(ix) || unknown.any_within(&item.from.join(&item.name))
         })
-        .cloned()
+        .map(|(_, item)| item.clone())
         .collect()
 }
 
@@ -323,6 +333,16 @@ mod tests {
 
     /// #1218: the items refused, themselves or inside, wait for permission; one that failed for
     /// another reason, or didn't fail, doesn't.
+    #[test]
+    fn only_the_refused_version_of_an_item_is_retried() {
+        let asked = [item("AAAAAA", "same"), item("BBBBBB", "same")];
+        let mut denied = failure("same", FailReason::AccessDenied);
+        denied.bin_index = Some(1);
+        let again = refused(&asked, &[denied]);
+        assert_eq!(again.len(), 1);
+        assert_eq!(again[0].now, asked[1].now);
+    }
+
     #[test]
     #[cfg_attr(not(windows), ignore = "written with Windows paths")]
     fn the_items_refused_wait_for_permission() {
