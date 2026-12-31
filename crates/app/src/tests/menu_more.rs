@@ -42,6 +42,32 @@ fn click(cx: &mut VisualTestContext, selector: &str) {
     refresh(cx);
 }
 
+#[gpui::test]
+fn built_in_buttons_and_core_rows_move_to_more_and_back(cx: &mut TestAppContext) {
+    let cx = menu_order_page(cx);
+    let (from, more) = (drawn(cx, "menu-editor icon 1"), drawn(cx, MORE));
+    drag(cx, from, more);
+    assert_eq!(settings(cx).menu_more_items, ["copy"]);
+    let copy = drawn(cx, "menu-editor entry copy");
+    assert!(drawn(cx, LIST).contains(&copy.center()));
+    let (open, more) = (drawn(cx, "menu-editor entry open"), drawn(cx, MORE));
+    drag(cx, open, more);
+    assert_eq!(settings(cx).menu_more_items, ["copy", "open"]);
+    on_row(cx, "menu-editor entry open");
+    cx.simulate_keystrokes("alt-left");
+    refresh(cx);
+    assert_eq!(settings(cx).menu_more_items, ["copy"]);
+    on_row(cx, "menu-editor entry copy");
+    cx.simulate_keystrokes("alt-left");
+    refresh(cx);
+    assert!(settings(cx).menu_more_items.is_empty());
+    assert!(is_drawn(cx, "menu-editor icon 3"));
+    cx.simulate_keystrokes("ctrl-z");
+    refresh(cx);
+    assert_eq!(settings(cx).menu_more_items, ["copy"]);
+    assert!(settings(cx).menu_layout.is_empty());
+}
+
 /// A pin puts an item right above "More options"; its own pin takes it back, and Ctrl+Z undoes
 /// each. The settings are otherwise as they were: a menu as built stays one.
 #[gpui::test]
@@ -93,7 +119,7 @@ fn a_pin_puts_an_item_into_the_menu_and_back(cx: &mut TestAppContext) {
 }
 
 /// Dragged out, an item is pinned where it is let go; let go on "More options" or in its list, a
-/// pinned one is unpinned. Arke's own entries aren't taken there.
+/// pinned one is unpinned. Arke's own entries go above the Windows commands.
 #[gpui::test]
 fn items_are_dragged_out_of_more_options_and_back(cx: &mut TestAppContext) {
     let cx = page(cx);
@@ -126,6 +152,8 @@ fn items_are_dragged_out_of_more_options_and_back(cx: &mut TestAppContext) {
     drag(cx, from, to);
     let s = settings(cx);
     assert!(s.menu_pinned.is_empty() && s.menu_layout.is_empty());
+    assert_eq!(s.menu_more_items, ["shelf"]);
+    assert!(drawn(cx, LIST).contains(&drawn(cx, "menu-editor entry shelf").center()));
 
     // No verb was learned for Print. Neither a drag nor Delete may hide it by name.
     let tray = drawn(cx, "menu-editor-hidden");
@@ -181,7 +209,7 @@ fn more_options_is_used_from_the_keyboard(cx: &mut TestAppContext) {
 }
 
 /// A menu that never had items of other programs says when they come; one whose items are all
-/// pinned says that. While they are shown in the menu itself there is no list.
+/// pinned says that. Inline Windows items leave a drop destination for Arke rows.
 #[gpui::test]
 fn an_empty_more_options_says_why(cx: &mut TestAppContext) {
     let cx = menu_order_page(cx);
@@ -200,7 +228,8 @@ fn an_empty_more_options_says_why(cx: &mut TestAppContext) {
     on_row(cx, "menu-editor entry open");
     change(cx, |s| s.expand_more_options = true);
     refresh(cx);
-    assert!(!is_drawn(cx, LIST));
+    assert!(is_drawn(cx, MORE));
+    assert!(drawn(cx, "menu-editor-menu").contains(&drawn(cx, "menu-editor item Print").center()));
     click(cx, "menu-editor-pin item Print");
     assert_eq!(settings(cx).menu_pinned, ["Print"]);
 }

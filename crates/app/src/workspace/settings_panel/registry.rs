@@ -1514,7 +1514,7 @@ pub(super) static ROWS: &[Row] = &[
         context_menu::customize,
     )
     .words(&["order", "separator", "hide", "reorder", "icons", "access keys"])
-    .holds(user_data!(menu_layout, menu_hidden, menu_pinned, menu_access_keys, menu_shortcuts)),
+    .holds(user_data!(menu_layout, menu_more_items, menu_hidden, menu_pinned, menu_access_keys, menu_shortcuts)),
     Row::new(
         (P::ContextMenu, G::OwnCommands, 10),
         "own-commands",

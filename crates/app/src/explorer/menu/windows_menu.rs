@@ -154,7 +154,7 @@ impl ContextMenu {
     ///
     /// [covers]: ContextMenu::covers
     pub(super) fn ours(&self) -> std::borrow::Cow<'_, [MenuEntry]> {
-        let folds = self.entries.iter().any(|e| e.own_submenu().is_some());
+        let folds = self.entries.iter().any(MenuEntry::holds_local_rows);
         if self.covers.is_empty() && !folds {
             return std::borrow::Cow::Borrowed(&self.entries);
         }
@@ -1369,7 +1369,7 @@ pub(super) fn no_others() -> MenuEntry {
     placeholder(t!("menu.no_more_options"))
 }
 
-fn is_no_others(entry: &MenuEntry) -> bool {
+pub(super) fn is_no_others(entry: &MenuEntry) -> bool {
     matches!(entry, MenuEntry::Item(item)
         if !item.enabled
             && item.command == MenuCommand::MoreOptions

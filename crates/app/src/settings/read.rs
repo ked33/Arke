@@ -245,7 +245,7 @@ settings! {
         remote_places insecure_http hidden_places place_order tags column_order
         sidebar_order pane_bar_order pane_bar_hidden nav_hidden nav_sidebar_top nav_pane_bar nav_header
         home_hidden home_folded
-        menu_hidden menu_order menu_layout menu_pinned recent_commands open_with_extra;
+        menu_hidden menu_order menu_layout menu_more_items menu_pinned recent_commands open_with_extra;
     unset_or_lists:
         favorites quick_access_seen sidebar_foot;
     sections:

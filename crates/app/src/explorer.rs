@@ -163,9 +163,12 @@ pub(crate) use menu::{
 // The menus Settings › Context menu shows the order of (#1431).
 pub(crate) use menu::{
     Inside, MenuKind, MenuOwner, Shown, ShownButton, ShownRow, action_label, action_name,
-    action_room, icon_row_holds, menu_built_layout, menu_sample, most_buttons, pin_is_submenu,
+    action_room, editable_menu, icon_row_holds, menu_built_layout, more_line_id, more_line_index,
+    most_buttons, pin_is_submenu,
     pin_look, widest as widest_menu,
 };
+#[cfg(test)]
+pub(crate) use menu::menu_sample;
 #[cfg(test)]
 pub(crate) use preview::VideoShown;
 pub(crate) use preview::program_rows;

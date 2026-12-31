@@ -476,8 +476,9 @@ impl Explorer {
         if row.is_some_and(|row| row.toggles_folded()) && self.pane.pair_toggles {
             add_rows(&mut entries, self.dual_toggle_items());
         }
-        let keys = &SettingsStore::global(cx).read(cx).settings.menu_access_keys;
-        super::bindings::apply(&mut entries, keys);
+        let settings = &SettingsStore::global(cx).read(cx).settings;
+        super::organize::place(&mut entries, settings, extended, cx);
+        super::bindings::apply(&mut entries, &settings.menu_access_keys);
         let mut menu = ContextMenu::new(position, entries, cx.focus_handle(), targets, Some(&**cx));
         menu.timeline.made = asked;
         menu.mark("Arke's rows built");
@@ -501,6 +502,12 @@ impl Explorer {
             .iter()
             .position(|e| matches!(e, MenuEntry::Submenu { shell: true, .. }));
         let settings = &SettingsStore::global(cx).read(cx).settings;
+        if let Some(MenuEntry::Submenu { key: Some("more_options"), children, .. }) =
+            menu.shell_slot.and_then(|slot| menu.entries.get_mut(slot))
+        {
+            menu.more.local = children.len();
+            children.extend([MenuEntry::Separator, placeholder(t!("menu.loading"))]);
+        }
         let plan = crate::menu_layout::plan(
             &settings.menu_layout,
             &crate::custom_commands::keys(&settings.commands),
@@ -1749,7 +1756,9 @@ fn without_programs(mut entries: Vec<MenuEntry>) -> Vec<MenuEntry> {
 pub(super) fn hide_entries(entries: Vec<MenuEntry>, hidden: &[String]) -> Vec<MenuEntry> {
     let mut out: Vec<MenuEntry> = Vec::with_capacity(entries.len());
     for mut entry in entries {
-        if pref_key(&entry).is_some_and(|key| hidden.iter().any(|h| h == key)) {
+        if pref_key(&entry).is_some_and(|key| {
+            hidden.iter().any(|h| h == key || (h.contains('/') && super::organize::key(&entry) == Some(h.as_str())))
+        }) {
             continue;
         }
         let own = entry.own_submenu().is_some();
@@ -1763,7 +1772,11 @@ pub(super) fn hide_entries(entries: Vec<MenuEntry>, hidden: &[String]) -> Vec<Me
             MenuEntry::Actions(items) => {
                 items.retain(|item| {
                     let key = command_pref(item.command);
-                    key.is_none_or(|key| hidden.iter().all(|h| h != key))
+                    key.is_none_or(|key| {
+                        hidden.iter().all(|h| {
+                            h != key && super::organize::item_key(item) != Some(h.as_str())
+                        })
+                    })
                 });
                 if items.is_empty() {
                     continue;

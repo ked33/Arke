@@ -143,6 +143,8 @@ pub(crate) enum Owner {
 
 /// A row of a menu as Settings draws it.
 pub(crate) struct ShownRow {
+    /// A distinct row within a shared layout entry, for drops into More options.
+    pub(crate) more_key: Option<&'static str>,
     pub(crate) label: SharedString,
     pub(crate) access: Option<Access>,
     pub(crate) access_id: Option<String>,
@@ -173,6 +175,7 @@ pub(crate) struct Inside {
 
 /// A button of the icon row as Settings draws it.
 pub(crate) struct ShownButton {
+    pub(crate) more_key: Option<&'static str>,
     pub(crate) access: Option<Access>,
     pub(crate) access_id: Option<String>,
     pub(crate) label: SharedString,
@@ -237,6 +240,23 @@ pub(super) fn defaults(kind: MenuKind, settings: &Settings) -> Vec<Shown> {
     let own = crate::custom_commands::keys(&settings.commands);
     let plan = menu_layout::plan(&settings.menu_layout, &own, pinned);
     let mut built = kind.built_with(&settings.commands);
+    // The sample also offers rows that only exist with a redo history or a custom icon.
+    if kind == MenuKind::Background {
+        let undo = |e: &MenuEntry| matches!(e, MenuEntry::Item(i) if i.command == MenuCommand::Undo);
+        if let Some(ix) = built.iter().position(undo) {
+            built.insert(ix + 1, item(lab("redo_op", t!("cmd.redo")), KEYED, MenuCommand::Redo));
+        }
+    } else if kind == MenuKind::Side {
+        let command = MenuCommand::Side(0, Some("rename_place"));
+        let rename = |e: &MenuEntry| matches!(e, MenuEntry::Item(i) if i.command == command);
+        if let Some(ix) = built.iter().position(rename) {
+            built.splice(ix..=ix, [
+                item(lab("rename", t!("menu.rename")), None, command),
+                item(lab("change_icon", t!("sidebar.change_icon")), None, command),
+                item(lab("reset_icon", t!("sidebar.reset_icon")), None, command),
+            ]);
+        }
+    }
     if !settings.tags_on {
         built.retain(|entry| !is_tags(entry));
     }
@@ -253,7 +273,11 @@ pub(super) fn defaults(kind: MenuKind, settings: &Settings) -> Vec<Shown> {
         None => built,
     };
     entries = hide_entries(entries, &settings.menu_hidden);
+    let mut local = super::organize::take(&mut entries, settings);
     decorate(&mut entries);
+    for (_, row) in &mut local {
+        decorate(std::slice::from_mut(row));
+    }
     // The places the rows have in the layout, as built too: what a drag moves.
     let own_plan = Plan::of(&layout);
     let places: &Plan = plan.as_deref().unwrap_or(&own_plan);
@@ -300,11 +324,21 @@ pub(super) fn defaults(kind: MenuKind, settings: &Settings) -> Vec<Shown> {
         if settings.menu_hidden.iter().any(|key| key == submenu.key) {
             continue;
         }
-        let row = (entries.iter_mut()).find(|entry| entry.own_submenu() == Some(submenu.key));
+        let local_row = local.iter_mut().find(|(_, e)| e.own_submenu() == Some(submenu.key));
+        let row = local_row.map(|(_, e)| e).or_else(|| {
+            entries.iter_mut().find(|entry| entry.own_submenu() == Some(submenu.key))
+        });
         let own = if let Some(MenuEntry::Submenu { children, .. }) = row {
             std::mem::take(children)
         } else {
-            top.push((submenu.place, submenu_row(submenu)));
+            if let Some(at) = settings.menu_more_items.iter().position(|k| k == submenu.key)
+                && !settings.menu_hidden.iter().any(|k| k == "more_options")
+            {
+                local.push((at, folded(submenu, Vec::new())));
+                local.sort_by_key(|(at, _)| *at);
+            } else {
+                top.push((submenu.place, submenu_row(submenu)));
+            }
             Vec::new()
         };
         submenus.push((
@@ -319,7 +353,8 @@ pub(super) fn defaults(kind: MenuKind, settings: &Settings) -> Vec<Shown> {
     if settings.expand_more_options && !others.rows.is_empty() {
         // The other programs' items in the place of "More options", as in the menu.
         let items = std::mem::take(&mut others.rows);
-        rows.splice(0..1, items.into_iter().map(|row| (row, end)));
+        let from = usize::from(!local.is_empty());
+        rows.splice(from..1, items.into_iter().map(|row| (row, end)));
     }
     shown.append(&mut rows);
     // The line above the icon row is drawn with the icon row, on top.
@@ -327,6 +362,29 @@ pub(super) fn defaults(kind: MenuKind, settings: &Settings) -> Vec<Shown> {
         shown.pop();
     }
     name_lines(&mut shown, &layout, None);
+    if more.is_none() && !local.is_empty() {
+        shown.push((Shown::Row(more_target()), None));
+    }
+    let mut moved = Vec::new();
+    for (at, entry) in local {
+        if matches!(entry, MenuEntry::Separator) {
+            moved.push(Shown::Line(Some(Owner::Line(super::organize::line_id(at)))));
+        } else if let Some(key) = super::organize::key(&entry)
+            && let Some(mut row) = row_of(&entry, Some(Owner::Entry(key)))
+        {
+            if let Some(ix) = submenus.iter().position(|(of, _)| *of == key) {
+                row.inside = Some(submenus.swap_remove(ix).1);
+            }
+            moved.push(Shown::Row(row));
+        }
+    }
+    if !moved.is_empty() {
+        if !others.rows.is_empty() {
+            moved.push(Shown::Line(None));
+        }
+        moved.append(&mut others.rows);
+        others.rows = moved;
+    }
     for (shown, _) in &mut shown {
         if let Shown::Row(row) = shown
             && let Some(Owner::Entry(key)) = row.owner
@@ -334,13 +392,31 @@ pub(super) fn defaults(kind: MenuKind, settings: &Settings) -> Vec<Shown> {
             if let Some(at) = submenus.iter().position(|(of, _)| *of == key) {
                 row.inside = Some(submenus.swap_remove(at).1);
             // There are no other programs on the web, so it has nothing to open.
-            } else if key == "more_options" && cfg!(not(target_family = "wasm")) {
+            } else if key == "more_options" && (!others.rows.is_empty() || cfg!(not(target_family = "wasm"))) {
                 row.inside = Some(std::mem::take(&mut others));
             }
         }
     }
     let rows = shown.into_iter().map(|(shown, _)| shown);
     icon_row(icons).into_iter().chain(rows).collect()
+}
+
+fn more_target() -> ShownRow {
+    let mut row = row_of(&more_options(), Some(Owner::Entry("more_options")))
+        .expect("More options is a submenu");
+    row.inside = Some(Inside::default());
+    row
+}
+
+/// Offer a drop destination even in a menu without Shell commands or with inline items.
+pub(crate) fn editable(kind: MenuKind, settings: &Settings) -> Vec<Shown> {
+    let mut rows = sample(kind, settings);
+    if !settings.menu_hidden.iter().any(|key| key == "more_options")
+        && !rows.iter().any(|r| matches!(r, Shown::Row(row) if row.owner == Some(Owner::Entry("more_options"))))
+    {
+        rows.push(Shown::Row(more_target()));
+    }
+    rows
 }
 
 /// The other programs' items of a menu of `kind` as last seen, those pinned or hidden left out.
@@ -483,6 +559,7 @@ fn name_lines(shown: &mut [(Shown, Option<Place>)], layout: &[Token], level: Opt
 fn row_of(entry: &MenuEntry, owner: Option<Owner>) -> Option<ShownRow> {
     match entry {
         MenuEntry::Item(item) => Some(ShownRow {
+            more_key: super::organize::key(entry),
             label: item.label.clone(),
             access: item.access,
             access_id: super::bindings::item_id(item),
@@ -507,6 +584,7 @@ fn row_of(entry: &MenuEntry, owner: Option<Owner>) -> Option<ShownRow> {
             glyph,
             ..
         } => Some(ShownRow {
+            more_key: super::organize::key(entry),
             label: label.clone(),
             access: *access,
             access_id: super::bindings::submenu_id(*access_name, pin.as_deref()),
@@ -526,6 +604,7 @@ fn row_of(entry: &MenuEntry, owner: Option<Owner>) -> Option<ShownRow> {
 /// The row of one of the user's submenus.
 fn submenu_row(submenu: &Submenu) -> ShownRow {
     ShownRow {
+        more_key: None,
         label: submenu.name.clone().into(),
         access: None,
         access_id: Some(submenu.key.to_owned()),
@@ -547,6 +626,7 @@ fn pinned_row(key: &str) -> ShownRow {
     // Just pinned, it has the icon it had as an item.
     let icon = crate::menu_pin_looks::icon(key).or_else(|| crate::menu_rows::icon(key));
     ShownRow {
+        more_key: None,
         access: crate::menu_pin_looks::access(key, &label),
         access_id: Some(format!("pin:{key}")),
         label: label.into(),
@@ -564,6 +644,7 @@ fn pinned_row(key: &str) -> ShownRow {
 /// An item of another program as it was the last time.
 fn item_row(row: &crate::menu_rows::Row, expanded: bool) -> ShownRow {
     ShownRow {
+        more_key: None,
         label: row.text.clone().into(),
         access: row.access,
         access_id: None,
@@ -589,6 +670,7 @@ fn is_built_button(command: MenuCommand) -> bool {
 /// The icon row's button of the entry `key`.
 fn button(item: &MenuItem, key: &'static str, named: bool) -> ShownButton {
     ShownButton {
+        more_key: super::organize::item_key(item),
         access: item.access,
         access_id: super::bindings::item_id(item),
         label: item.label.clone(),
@@ -602,6 +684,7 @@ fn button(item: &MenuItem, key: &'static str, named: bool) -> ShownButton {
 /// The icon row's button of the pinned command `key`, which is `row` otherwise.
 fn pin_button(key: &str, row: ShownRow, named: bool) -> ShownButton {
     ShownButton {
+        more_key: None,
         access: row.access,
         access_id: row.access_id,
         label: row.label,

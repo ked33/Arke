@@ -55,6 +55,7 @@ mod drop_parts;
 mod keys;
 mod lazy;
 mod more;
+mod organize;
 mod new_types;
 mod open_with;
 mod parts;
@@ -85,7 +86,10 @@ pub(crate) use render::{
     access_key_text, access_text, action_label, action_name, action_room, icon_row_holds, pin_look,
     submenu_chevron, widest,
 };
+pub(crate) use sample::editable as editable_menu;
+#[cfg(test)]
 pub(crate) use sample::sample as menu_sample;
+pub(crate) use organize::{line_id as more_line_id, line_index as more_line_index};
 pub(crate) use sample::{
     Inside, MenuKind, Owner as MenuOwner, Shown, ShownButton, ShownRow,
     built_layout as menu_built_layout, most_buttons,

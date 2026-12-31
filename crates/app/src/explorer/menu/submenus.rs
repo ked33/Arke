@@ -11,6 +11,10 @@ use super::{ContextMenu, MenuEntry, MenuItem, drop_shadowed_button_keys};
 use crate::menu_layout::{Place, Plan, Put, Submenu, among, places};
 
 impl MenuEntry {
+    pub(super) fn holds_local_rows(&self) -> bool {
+        self.own_submenu().is_some() || matches!(self, Self::Submenu { key: Some("more_options"), .. })
+    }
+
     /// The key of a submenu of the user's own; `None` for any other row.
     pub(super) fn own_submenu(&self) -> Option<&'static str> {
         match self {
@@ -42,23 +46,29 @@ pub(super) fn folded(submenu: &Submenu, children: Vec<MenuEntry>) -> MenuEntry {
 /// The rows of a menu with those of the user's submenus in the place of each: every row that would
 /// be in the main menu without them.
 pub(super) fn main_rows(entries: &[MenuEntry]) -> impl Iterator<Item = &MenuEntry> {
-    entries.iter().flat_map(|entry| match entry {
-        MenuEntry::Submenu { children, .. } if entry.own_submenu().is_some() => children.iter(),
-        _ => std::slice::from_ref(entry).iter(),
-    })
+    entries.iter().flat_map(local_rows).flat_map(local_rows)
+}
+
+fn local_rows(entry: &MenuEntry) -> &[MenuEntry] {
+    match entry {
+        MenuEntry::Submenu { children, .. } if entry.holds_local_rows() => children,
+        _ => std::slice::from_ref(entry),
+    }
 }
 
 /// [`main_rows`], to change.
 pub(super) fn main_rows_mut(entries: &mut [MenuEntry]) -> impl Iterator<Item = &mut MenuEntry> {
-    entries.iter_mut().flat_map(|entry| {
-        if entry.own_submenu().is_none() {
-            return std::slice::from_mut(entry).iter_mut();
-        }
-        match entry {
-            MenuEntry::Submenu { children, .. } => children.iter_mut(),
-            _ => [].iter_mut(),
-        }
-    })
+    entries.iter_mut().flat_map(local_rows_mut).flat_map(local_rows_mut)
+}
+
+fn local_rows_mut(entry: &mut MenuEntry) -> &mut [MenuEntry] {
+    if !entry.holds_local_rows() {
+        return std::slice::from_mut(entry);
+    }
+    match entry {
+        MenuEntry::Submenu { children, .. } => children,
+        _ => &mut [],
+    }
 }
 
 /// Where the pinned commands' rows go in a menu, and where [`ContextMenu::sync_pinned`] put rows
@@ -231,6 +241,23 @@ impl ContextMenu {
             }
             let had = had.map_or(&[][..], |(_, had)| had.as_slice());
             let is_it = |entry: &MenuEntry| entry.own_submenu() == Some(submenu.key);
+            if let Some(path) = self.main_row(is_it).filter(|path| path.len() == 2) {
+                // A user group under More may itself contain live pinned commands.
+                let Some((last, parent)) = path.split_last() else { continue };
+                let Some(MenuEntry::Submenu { children, enabled, .. }) =
+                    self.rows_at_mut(parent).and_then(|rows| rows.get_mut(*last))
+                else { continue };
+                let (rows, put, moves) = with_added(std::mem::take(children), had, added, None, plan);
+                *enabled = !rows.is_empty();
+                *children = rows;
+                if self.open.starts_with(&path) {
+                    self.follow(path.len(), &moves);
+                }
+                if !put.is_empty() {
+                    now.inside.push((submenu.key, put));
+                }
+                continue;
+            }
             let at = self.entries[..slot].iter().position(is_it);
             let children = match at.map(|at| &mut self.entries[at]) {
                 Some(MenuEntry::Submenu { children, .. }) => std::mem::take(children),
@@ -380,7 +407,8 @@ impl ContextMenu {
     pub(super) fn is_main_level(&self, level: usize) -> bool {
         match level {
             0 => true,
-            1 => (self.open.first().and_then(|&ix| self.entries.get(ix)))
+            1 | 2 => self.open.get(level - 1)
+                .and_then(|&ix| self.level(level - 1).get(ix))
                 .is_some_and(|entry| entry.own_submenu().is_some()),
             _ => false,
         }
@@ -390,7 +418,7 @@ impl ContextMenu {
     /// greyed one.
     pub(super) fn open_pin(&self) -> Option<usize> {
         let slot = self.shell_slot?;
-        (0..self.open.len().min(2)).find(|&level| {
+        (0..self.open.len().min(3)).find(|&level| {
             let ix = self.open[level];
             self.is_main_level(level)
                 && (level > 0 || ix < slot)
@@ -401,16 +429,19 @@ impl ContextMenu {
     /// Where the main menu's row `is_it` is, from the top level: in one of the user's submenus, or
     /// in the menu itself.
     pub(super) fn main_row(&self, is_it: impl Fn(&MenuEntry) -> bool) -> Option<Vec<usize>> {
-        self.entries.iter().enumerate().find_map(|(at, entry)| {
-            if is_it(entry) {
-                return Some(vec![at]);
-            }
-            match entry {
-                MenuEntry::Submenu { children, .. } if entry.own_submenu().is_some() => {
-                    children.iter().position(&is_it).map(|ix| vec![at, ix])
+        fn find(rows: &[MenuEntry], is_it: &impl Fn(&MenuEntry) -> bool) -> Option<Vec<usize>> {
+            rows.iter().enumerate().find_map(|(at, entry)| {
+                if is_it(entry) {
+                    return Some(vec![at]);
                 }
-                _ => None,
-            }
-        })
+                if !entry.holds_local_rows() {
+                    return None;
+                }
+                let mut path = find(local_rows(entry), is_it)?;
+                path.insert(0, at);
+                Some(path)
+            })
+        }
+        find(&self.entries, &is_it)
     }
 }

@@ -1452,6 +1452,9 @@ pub(crate) struct Settings {
     /// Unknown tokens are ignored and entries it doesn't mention keep their built-in place, so
     /// files from other versions still load (#1431, #823).
     pub(crate) menu_layout: Vec<String>,
+    /// Ordered Arke rows under More options. Keep their original layout slots for restoration.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) menu_more_items: Vec<String>,
     /// Per-row access keys. Missing inherits the language, empty disables the key.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub(crate) menu_access_keys: std::collections::BTreeMap<String, String>,
@@ -1708,6 +1711,7 @@ impl Default for Settings {
             menu_hidden: Vec::new(),
             menu_order: Vec::new(),
             menu_layout: Vec::new(),
+            menu_more_items: Vec::new(),
             menu_access_keys: std::collections::BTreeMap::new(),
             menu_shortcuts: MenuShortcuts::new(),
             menu_pinned: Vec::new(),
@@ -2586,6 +2590,7 @@ mod tests {
     #[test]
     fn menu_access_overrides_survive_a_save_independently_of_shortcuts() {
         let mut s = Settings::default();
+        s.menu_more_items = vec!["copy".into(), "-".into(), "cloud/free".into()];
         s.menu_access_keys.insert("refresh".into(), "F".into());
         s.menu_access_keys.insert("props".into(), String::new());
         s.menu_shortcuts.insert("refresh".into(), super::MenuShortcut {
@@ -2595,10 +2600,12 @@ mod tests {
         let bytes = serde_json::to_vec(&s).unwrap();
         let back = parse_settings(&bytes, Path::new("settings.json")).unwrap();
         assert_eq!(back.menu_access_keys, s.menu_access_keys);
+        assert_eq!(back.menu_more_items, s.menu_more_items);
         assert_eq!(back.menu_shortcuts, s.menu_shortcuts);
         assert!(back.shortcuts.is_empty());
         let old = parse_settings(b"{}", Path::new("settings.json")).unwrap();
         assert!(old.menu_access_keys.is_empty());
+        assert!(old.menu_more_items.is_empty());
         assert!(old.menu_shortcuts.is_empty());
     }
 

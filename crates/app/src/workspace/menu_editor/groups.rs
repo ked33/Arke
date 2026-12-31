@@ -116,18 +116,22 @@ pub(super) fn level_of(shown: &[Shown], owner: &MenuOwner) -> Option<Level> {
 pub(super) fn goes_in(owner: &MenuOwner) -> bool {
     match owner {
         MenuOwner::Entry(key) => {
-            !menu_layout::is_submenu_key(key) && Token::Entry(key).goes_inside()
+            !key.contains('/') && !menu_layout::is_submenu_key(key) && Token::Entry(key).goes_inside()
         }
         MenuOwner::Pin(_) | MenuOwner::Item(..) => true,
         MenuOwner::Line(_) => false,
     }
 }
 
-/// Whether `row` can be let go on the group `key`: on "More options" a pinned command, and an item
-/// of its own that is hidden.
+/// More options takes Arke rows, its separators, pins and hidden Windows items.
 pub(super) fn takes(key: &str, row: &DraggedRow) -> bool {
     if key == MORE {
-        matches!(row.owner, MenuOwner::Pin(_)) || row.hidden && matches!(row.owner, MenuOwner::Item(..))
+        match row.owner {
+            MenuOwner::Entry(key) => key != MORE,
+            MenuOwner::Pin(_) => true,
+            MenuOwner::Item(..) => row.hidden,
+            MenuOwner::Line(_) => row.in_more,
+        }
     } else {
         goes_in(&row.owner)
     }
@@ -135,17 +139,23 @@ pub(super) fn takes(key: &str, row: &DraggedRow) -> bool {
 
 /// Whether `owner` can be let go between two rows of `level`.
 pub(super) fn fits(owner: &MenuOwner, level: Level) -> bool {
+    if matches!(owner, MenuOwner::Line(id) if crate::explorer::more_line_index(*id).is_some()) {
+        return level == Some(MORE);
+    }
     level.is_none() || goes_in(owner) || matches!(owner, MenuOwner::Line(_))
 }
 
 /// `owner` put into the group `key`, last; whether it was.
 pub(super) fn put_into(s: &mut Settings, kind: MenuKind, owner: &MenuOwner, key: Level) -> bool {
+    if key == Some(MORE) {
+        return match owner {
+            MenuOwner::Entry(_) | MenuOwner::Line(_) => super::placement::put(s, owner, None).is_some(),
+            _ => unpin(s, kind, owner),
+        };
+    }
     let Some(key) = key.filter(|_| goes_in(owner)) else {
         return false;
     };
-    if key == MORE {
-        return unpin(s, kind, owner);
-    }
     let mut change = Change::of(s, kind);
     let Some(from) = change.take(owner) else {
         return false;
@@ -154,6 +164,7 @@ pub(super) fn put_into(s: &mut Settings, kind: MenuKind, owner: &MenuOwner, key:
         return false;
     };
     change.layout = menu_layout::put_in(&change.layout, from, group);
+    super::placement::remove(s, owner);
     change.save(s);
     true
 }
@@ -184,6 +195,21 @@ fn unpin(s: &mut Settings, kind: MenuKind, owner: &MenuOwner) -> bool {
 fn take_out(s: &mut Settings, kind: MenuKind, owner: &MenuOwner) -> Option<MenuOwner> {
     let shown = menu_sample(kind, s);
     let group = MenuOwner::Entry(level_of(&shown, owner)??);
+    if group == MenuOwner::Entry(MORE) && matches!(owner, MenuOwner::Line(_)) {
+        return None;
+    }
+    if group == MenuOwner::Entry(MORE) && let MenuOwner::Entry(key) = owner {
+        if !super::placement::remove(s, owner) {
+            return None;
+        }
+        let home = MenuOwner::Entry(super::placement::home(key));
+        if super::most_buttons(s) > super::icon_row_holds() && icon_owners(&menu_sample(kind, s)).contains(&home) {
+            let mut change = Change::of(s, kind);
+            change.out_of_icons(&home, &menu_sample(kind, s));
+            change.save(s);
+        }
+        return Some(home);
+    }
     let mut change = Change::of(s, kind);
     if let MenuOwner::Item(..) = owner {
         let from = change.take(owner)?;
@@ -223,6 +249,7 @@ fn add(s: &mut Settings, kind: MenuKind) -> &'static str {
 fn take_apart(s: &mut Settings, kind: MenuKind, key: &'static str) {
     let mut change = Change::of(s, kind);
     change.layout = menu_layout::taken_apart(&change.layout, key);
+    s.menu_more_items.retain(|k| k != key);
     s.menu_access_keys.remove(key);
     s.menu_shortcuts.remove(key);
     let hidden = hidden_key(&MenuOwner::Entry(key));
@@ -501,18 +528,33 @@ pub(super) fn enter(
 /// the row.
 pub(super) fn into_nearest(weak: &WeakEntity<SettingsPanel>, owner: &MenuOwner, cx: &mut App) {
     let shown = shown_now(weak, cx);
-    let to = nearest(&shown, owner);
+    let more_open = weak.upgrade().is_some_and(|p| {
+        p.read(cx).menu_editor.as_ref().is_some_and(|e| e.open == Asked::For(MORE))
+    });
+    let to = (more_open && matches!(owner, MenuOwner::Entry(key) if *key != MORE))
+        .then_some(MORE).or_else(|| nearest(&shown, owner)).or_else(|| {
+        (matches!(owner, MenuOwner::Entry(key) if *key != MORE) && all(&shown).any(|(key, _)| key == MORE))
+            .then_some(MORE)
+    });
     let inside = level_of(&shown, owner).flatten().is_some();
     if inside || to.is_none() || matches!(owner, MenuOwner::Line(_)) {
         return;
     }
-    if !goes_in(owner) {
+    if to != Some(MORE) && !goes_in(owner) {
         say(weak, t!("menuorder.main_only").into_owned(), cx);
         return;
     }
+    let moved = if to == Some(MORE) {
+        super::placement::first_key(&shown, owner)
+    } else {
+        owner.clone()
+    };
     edit(weak, cx, |s, kind| {
-        put_into(s, kind, owner, to).then(|| said_in(s, to))
+        put_into(s, kind, &moved, to).then(|| said_in(s, to))
     });
+    if &moved != owner {
+        keep_focus(weak, owner, &moved, cx);
+    }
     if let MenuOwner::Item(text, _) = owner {
         keep_focus(weak, owner, &MenuOwner::Pin(text.clone()), cx);
     }
@@ -597,6 +639,9 @@ pub(super) fn out(
         now.is_some()
             .then(|| t!("menuorder.group_out", name = name_of(s, key)).into_owned())
     });
+    if let Some(ref target) = now {
+        reveal(weak, target, cx);
+    }
     if let Some(now) = now.filter(|now| now != owner) {
         keep_focus(weak, owner, &now, cx);
     }
@@ -753,7 +798,11 @@ fn nothing_in(key: &str, inside: &Inside) -> String {
         (false, true) => t!("menuorder.group_elsewhere"),
         (false, false) => t!("menuorder.group_empty"),
     };
-    text.into_owned()
+    if key == MORE {
+        format!("{}\n{text}", t!("menuorder.group_empty"))
+    } else {
+        text.into_owned()
+    }
 }
 
 /// How far below the menu's top the row at `at` of `rows` is, under the icon row, which is `icons`
@@ -840,7 +889,7 @@ pub(super) fn panel(
         .on_drag_move(move |e: &DragMoveEvent<DraggedRow>, _, cx| {
             let inside = e.bounds.contains(&e.event.position);
             over_open(&over, inside, cx);
-            if inside && more {
+            if inside && more && (empty || !matches!(e.drag(cx).owner, MenuOwner::Entry(_) | MenuOwner::Line(_))) {
                 let fits = takes(key, e.drag(cx));
                 aim(&over, fits.then_some(Target::Into(key)), cx);
             } else if inside && empty {

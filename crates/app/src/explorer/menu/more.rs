@@ -8,6 +8,8 @@ use crate::shell::ShellMenuEntry;
 
 #[derive(Default)]
 pub(super) struct Filter {
+    /// Fixed prefix of the visible submenu. Windows indices always refer to source.
+    pub(super) local: usize,
     rules: Vec<(String, MoreId)>,
     hidden: Vec<usize>,
     pub(super) send_to_pending: bool,
@@ -47,7 +49,7 @@ impl Filter {
     }
 
     pub(super) fn active(&self) -> bool {
-        !self.rules.is_empty()
+        self.local != 0 || !self.rules.is_empty()
     }
 
     pub(super) fn hides(&self, ix: usize) -> bool {
@@ -138,14 +140,31 @@ impl ContextMenu {
         let Some(MenuEntry::Submenu { children, .. }) = self.entries.get_mut(slot) else {
             return;
         };
-        let before = std::mem::replace(children, visible);
+        let local = self.more.local.min(children.len());
+        if local > 0 && visible.len() == 1 && super::windows_menu::is_no_others(&visible[0]) {
+            visible.clear();
+        }
+        // Keep local rows in place, including any type apps, tags or New types that
+        // arrived since opening. Only replace the separator and the Shell portion.
+        let before = if local == 0 {
+            std::mem::take(children)
+        } else {
+            children.split_off(local)
+        };
+        if local > 0 && !visible.is_empty() {
+            children.push(MenuEntry::Separator);
+        }
+        children.extend(visible);
         if self.open.first() != Some(&slot) {
             return;
         }
         // As handlers arrive, keep the keyboard and any open submenu on the
         // same row. Never transfer a selection to a different command by index.
         let follow = |ix: usize| {
-            let was = before.get(ix)?;
+            if ix < local {
+                return Some(ix);
+            }
+            let was = before.get(ix - local)?;
             let key = entry_pin(was)?;
             let same = |row: &MenuEntry| {
                 entry_pin(row) == Some(key) && match (was, row) {
@@ -158,8 +177,8 @@ impl ContextMenu {
             let (at, _) = matches.next()?;
             matches.next().is_none().then_some(at)
         };
-        let moved = (0..before.len().max(children.len())).find(|&ix| {
-            before.get(ix).and_then(entry_pin) != children.get(ix).and_then(entry_pin)
+        let moved = (local..(local + before.len()).max(children.len())).find(|&ix| {
+            before.get(ix - local).and_then(entry_pin) != children.get(ix).and_then(entry_pin)
         });
         if let Some(ix) = self.open.get_mut(1) {
             if let Some(at) = follow(*ix) {

@@ -448,9 +448,6 @@ fn collect(
                 let mut key = Row::new(id, &row.label, row.access);
                 key.shortcut = row.key_of;
                 rows.push(key);
-                if id == "undo" {
-                    rows.push(Row::named("redo_op", &t!("cmd.redo")));
-                }
                 if let Some(inside) = &row.inside {
                     collect(kind, row.label.to_string(), id == "more", &inside.rows, &mut nested, settings);
                 }
@@ -488,11 +485,12 @@ pub(crate) fn sections(kind: MenuKind, settings: &Settings) -> Vec<Section> {
     if kind == MenuKind::Folder && let Some(main) = sections.first_mut() {
         main.rows.extend(catalog::programs(settings, true));
     }
+    let has_folder = sections.iter().any(|section| section.rows.iter().any(|row| row.id == "new_folder"));
     if !matches!(kind, MenuKind::Side) && let Some(main) = sections.first_mut() {
         // Toolbar commands folded into the context menu in narrow panes.
         main.rows.push(Row::named("sync", &t!("compare.sync_tip")));
         main.rows.push(Row::named("compare", &t!("compare.compare_tip")));
-        if !main.rows.iter().any(|r| r.id == "new_folder") {
+        if !has_folder {
             main.rows.push(Row::named("new_folder", &t!("ctx.new_folder")));
         }
     }

@@ -49,6 +49,82 @@ fn remembered(cx: &mut VisualTestContext, kind: &str) -> Option<u32> {
     })
 }
 
+#[gpui::test]
+fn more_keeps_local_rows_while_windows_loads_and_when_expanded(cx: &mut TestAppContext) {
+    use super::menu_customize::{change, highlight, icon_buttons, labels_at};
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\x", vec![file("a.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\x");
+    wait_until(cx, &view, "load", loaded(r"C:\x"));
+    change(cx, |s| {
+        s.menu_more_items = ["cut", "copy", "rename", "delete", "-", "properties"]
+            .map(str::to_owned).to_vec();
+    });
+    let local = [
+        t!("menu.cut").into_owned(), t!("menu.copy").into_owned(),
+        t!("menu.rename").into_owned(), t!("menu.delete").into_owned(),
+        "—".to_owned(), t!("menu.properties").into_owned(),
+    ];
+    let go = hold(&shell);
+    right_click(&view, cx, Some(0));
+    assert!(icon_buttons(&view, cx).1.is_empty());
+    assert!(!labels_at(&view, cx, 0).contains(&local[5]));
+    highlight(cx, &t!("menu.more_options"));
+    cx.simulate_keystrokes("right");
+    assert!(labels_at(&view, cx, 1).starts_with(&local));
+    let_go(&shell, &go, &view, cx);
+    let labels = labels_at(&view, cx, 1);
+    assert!(labels.starts_with(&local), "{labels:?}");
+    assert_eq!(labels.iter().filter(|l| *l == &local[1]).count(), 1);
+    assert!(labels.iter().any(|l| l == "Send to ›"));
+    cx.simulate_keystrokes("escape escape");
+    expand(cx, None, true);
+    right_click(&view, cx, Some(0));
+    whole_in(&view, cx);
+    assert!(labels_at(&view, cx, 0).contains(&"Send to ›".to_owned()));
+    highlight(cx, &t!("menu.more_options"));
+    cx.simulate_keystrokes("right");
+    assert_eq!(labels_at(&view, cx, 1), local);
+    cx.simulate_keystrokes("escape escape");
+    cx.simulate_modifiers_change(gpui::Modifiers::shift());
+    right_click(&view, cx, Some(0));
+    whole_in(&view, cx);
+    assert!(!labels_at(&view, cx, 0).contains(&more_row()));
+    assert_eq!(icon_buttons(&view, cx).1.len(), 4);
+    cx.simulate_modifiers_change(gpui::Modifiers::none());
+    cx.simulate_keystrokes("escape");
+    change(cx, |s| s.menu_hidden = vec!["more_options".into()]);
+    right_click(&view, cx, Some(0));
+    assert_eq!(icon_buttons(&view, cx).1.len(), 4);
+    assert!(labels_at(&view, cx, 0).contains(&local[5]));
+}
+
+#[gpui::test]
+fn closed_more_keeps_submenu_shortcuts_and_nested_actions(cx: &mut TestAppContext) {
+    use super::menu_customize::{change, labels_at};
+    use crate::settings::MenuShortcut;
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\v", vec![file("a.txt", 1)]);
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\v");
+    wait_until(cx, &view, "load", loaded(r"C:\v"));
+    change(cx, |s| {
+        s.menu_more_items = vec!["view/view".into(), "new".into()];
+        for (id, chord) in [("view", "ctrl-i"), ("view_list", "ctrl-a")] {
+            s.menu_shortcuts.insert(id.into(), MenuShortcut { chord: chord.into(), ..Default::default() });
+        }
+    });
+    right_click(&view, cx, None);
+    let labels = labels_at(&view, cx, 0);
+    assert!(labels.contains(&t!("menu.refresh").into_owned()));
+    assert!(!labels.contains(&format!("{} ›", t!("menu.view"))));
+    cx.simulate_keystrokes("ctrl-i");
+    assert!(labels_at(&view, cx, 2).contains(&t!("view.list").into_owned()));
+    cx.simulate_keystrokes("escape escape ctrl-a");
+    assert!(view.update(cx, |v, _| v.context_menu.open.is_none()));
+    assert_eq!(view.update(cx, |v, _| v.view_mode), crate::explorer::ViewMode::List);
+}
+
 /// With the switch on, a file's menu has no "More options" row: the items Windows and other
 /// programs add are in the main menu, below Arke's own rows, and what Arke has its own of is
 /// still left out.

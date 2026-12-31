@@ -299,7 +299,9 @@ impl Explorer {
         add_custom_rows(&mut entries, self.custom_rows(&targets, cx), None);
         let entries = as_set(entries, place.extended, place.keeps, cx);
         let mut entries = self.without_empty_more_options(entries, &targets);
-        super::bindings::apply(&mut entries, &crate::settings::SettingsStore::global(cx).read(cx).settings.menu_access_keys);
+        let settings = &crate::settings::SettingsStore::global(cx).read(cx).settings;
+        super::organize::place(&mut entries, settings, place.extended, cx);
+        super::bindings::apply(&mut entries, &settings.menu_access_keys);
         let mut menu = ContextMenu::new(place.position, entries, cx.focus_handle(), targets, None);
         menu.extended = place.extended;
         menu.covers = LEFT_OUT.to_vec();

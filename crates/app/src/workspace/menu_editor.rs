@@ -36,6 +36,7 @@
 
 mod access;
 mod groups;
+mod placement;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -55,7 +56,7 @@ use crate::assets::Icon;
 use crate::components::{Button, ButtonVariant};
 use crate::explorer::{
     Cues, MenuKind, MenuOwner, Shown, ShownButton, ShownRow, action_label, action_name,
-    action_room, icon_row_holds, menu_built_layout, menu_sample, most_buttons, pin_is_submenu,
+    action_room, icon_row_holds, menu_built_layout, editable_menu as menu_sample, most_buttons, pin_is_submenu,
     pin_look, widest_menu,
 };
 use crate::key_reorder::{KeyMove, MoveEarlier, MoveFirst, MoveLast, MoveLater};
@@ -384,9 +385,14 @@ impl Place {
     fn target(self, row: &DraggedRow, down: f32) -> Option<Target> {
         let after = usize::from(down > 0.5);
         match self {
-            // In Windows' order, not the user's: anywhere in it.
-            Self::Row(Some(groups::MORE), _) => {
-                groups::takes(groups::MORE, row).then_some(Target::Into(groups::MORE))
+            Self::Row(Some(groups::MORE), ix) => {
+                if !groups::takes(groups::MORE, row) {
+                    return None;
+                }
+                Some(match row.owner {
+                    MenuOwner::Entry(_) | MenuOwner::Line(_) => Target::Row(Some(groups::MORE), ix + after),
+                    _ => Target::Into(groups::MORE),
+                })
             }
             Self::Row(level, ix) => {
                 groups::fits(&row.owner, level).then_some(Target::Row(level, ix + after))
@@ -405,6 +411,7 @@ impl Place {
 #[derive(PartialEq, Eq)]
 struct Snapshot {
     layout: Vec<String>,
+    more: Vec<String>,
     hidden: Vec<String>,
     pinned: Vec<String>,
     access: std::collections::BTreeMap<String, String>,
@@ -417,6 +424,7 @@ impl Snapshot {
     fn of(s: &Settings) -> Self {
         Self {
             layout: s.menu_layout.clone(),
+            more: s.menu_more_items.clone(),
             hidden: s.menu_hidden.clone(),
             pinned: s.menu_pinned.clone(),
             known: s.known_pins(),
@@ -427,6 +435,7 @@ impl Snapshot {
 
     fn put_back(self, s: &mut Settings) {
         s.menu_layout = self.layout;
+        s.menu_more_items = self.more;
         s.menu_hidden = self.hidden;
         s.menu_pinned = self.pinned;
         s.set_known_pins(self.known);
@@ -438,6 +447,7 @@ impl Snapshot {
 /// A row being dragged.
 #[derive(Clone)]
 struct DraggedRow {
+    more_key: Option<&'static str>,
     owner: MenuOwner,
     label: SharedString,
     glyph: Option<Icon>,
@@ -460,6 +470,7 @@ impl DraggedRow {
             image: row.image.clone(),
             submenu: row.submenu,
             hidden: false,
+            more_key: row.more_key,
             in_more: false,
         }
     }
@@ -470,7 +481,7 @@ impl DraggedRow {
     }
 
     fn uncertain(&self) -> bool {
-        self.in_more && !matches!(self.owner, MenuOwner::Item(_, Some(_)))
+        self.in_more && matches!(self.owner, MenuOwner::Item(_, None))
     }
 
     /// Whether it is one of the entries that can't be turned off.
@@ -489,7 +500,7 @@ impl DraggedRow {
     /// have no icon.
     fn can_be_button(&self) -> bool {
         let one = match &self.owner {
-            MenuOwner::Entry(key) => menu_layout::can_be_button(key),
+            MenuOwner::Entry(key) => !key.contains('/') && menu_layout::can_be_button(key),
             MenuOwner::Pin(_) | MenuOwner::Item(..) => !self.submenu,
             MenuOwner::Line(_) => false,
         };
@@ -787,6 +798,10 @@ fn landing(rows: &[&Shown], at: usize) -> usize {
 /// where it was. A hidden item of another program is shown again where it was
 /// ([`DraggedRow::goes_home`]), but in a group it is pinned there.
 fn drop_row(s: &mut Settings, kind: MenuKind, dragged: &DraggedRow, (level, at): (Level, usize)) {
+    if level == Some(groups::MORE) {
+        placement::drop_at(s, kind, dragged, at);
+        return;
+    }
     if dragged.goes_home() && level.is_none() {
         show_hidden(s, kind, &dragged.owner);
         return;
@@ -796,6 +811,14 @@ fn drop_row(s: &mut Settings, kind: MenuKind, dragged: &DraggedRow, (level, at):
     }
     let shown = menu_sample(kind, s);
     let rows = groups::rows_at(&shown, level);
+    // Compute the drop position against the menu as drawn, before returning the entry.
+    if (dragged.in_more || dragged.hidden) && let MenuOwner::Entry(key) = dragged.owner {
+        placement::remove(s, &dragged.owner);
+        if placement::home(key) != key {
+            s.menu_hidden.retain(|k| k != key);
+            return;
+        }
+    }
     if rows.is_empty() {
         groups::put_into(s, kind, &dragged.owner, level);
         return;
@@ -840,6 +863,7 @@ fn swaps(s: &Settings, kind: MenuKind, dragged: &DraggedRow) -> bool {
     }
     let mut with = s.clone();
     let mut change = Change::of(s, kind);
+    placement::remove(&mut with, &dragged.owner);
     change.put_button(&dragged.owner, &icons, icons.len());
     change.save(&mut with);
     let count = most_buttons(&with);
@@ -882,6 +906,7 @@ fn drop_button(
     if !done {
         return None;
     }
+    placement::remove(s, &dragged.owner);
     change.save(s);
     (!was).then(|| {
         swapped.map_or_else(
@@ -895,6 +920,9 @@ fn drop_button(
 /// pinned command stays pinned, to come back where it was. What can't be turned off stays.
 fn drop_hidden(s: &mut Settings, kind: MenuKind, dragged: &DraggedRow) {
     if !dragged.hideable() {
+        return;
+    }
+    if matches!(dragged.owner, MenuOwner::Line(_)) && placement::remove(s, &dragged.owner) {
         return;
     }
     let mut change = Change::of(s, kind);
@@ -975,6 +1003,9 @@ fn add_line_below(s: &mut Settings, kind: MenuKind, owner: &MenuOwner) -> Option
     let next = owners.iter().skip_while(|o| *o != owner).nth(1);
     if !next.is_some_and(|next| line_fits(owner, next)) {
         return Some(false);
+    }
+    if groups::level_of(&shown, owner) == Some(Some(groups::MORE)) {
+        return Some(placement::add_line(s, owner));
     }
     let mut change = Change::of(s, kind);
     let put = change.put_line(owner).is_some();
@@ -1084,7 +1115,7 @@ fn move_by_key(s: &mut Settings, kind: MenuKind, owner: &MenuOwner, to: KeyMove)
     }
     let level = groups::level_of(&shown, owner)?;
     if level == Some(groups::MORE) {
-        return None;
+        return placement::move_by_key(s, &shown, owner, to);
     }
     let icons = if level.is_none() { buttons.len() } else { 0 };
     let mut owners = groups::owners_at(&shown, level);
@@ -1534,7 +1565,7 @@ fn title_row(
     let changed = if access_mode {
         !s.menu_access_keys.is_empty() || !s.menu_shortcuts.is_empty()
     } else {
-        !(s.menu_layout.is_empty() && s.menu_hidden.is_empty())
+        !(s.menu_layout.is_empty() && s.menu_more_items.is_empty() && s.menu_hidden.is_empty())
     };
     let label = if access_mode { t!("menuorder.access_reset") } else { t!("menupref.reset") };
     let reset = {
@@ -1551,6 +1582,7 @@ fn title_row(
                         s.menu_shortcuts.clear();
                     } else {
                         s.menu_layout.clear();
+                        s.menu_more_items.clear();
                         s.menu_hidden.clear();
                         s.menu_access_keys.retain(|id, _| !menu_layout::is_submenu_key(id));
                         s.menu_shortcuts.retain(|id, _| !menu_layout::is_submenu_key(id));
@@ -1697,6 +1729,12 @@ fn list_rows(
 ) -> Vec<AnyElement> {
     let count = rows.len();
     let lands = match drag.target {
+        Some(Target::Row(Some(groups::MORE), at)) if level == Some(groups::MORE) && count > 0 => {
+            let local = rows.iter().take_while(|row| {
+                matches!(owner_of(row), Some(MenuOwner::Entry(_) | MenuOwner::Line(_)))
+            }).count();
+            Some(at.min(local))
+        }
         Some(Target::Row(of, at)) if of == level && count > 0 => Some(landing(rows, at)),
         _ => None,
     };
@@ -1751,10 +1789,20 @@ fn let_go(weak: &WeakEntity<SettingsPanel>, row: &DraggedRow, window: &mut Windo
     let target = weak
         .upgrade()
         .and_then(|p| p.read(cx).menu_editor.as_ref().and_then(|e| e.target));
+    let into_more = matches!(target,
+        Some(Target::Into(groups::MORE) | Target::Row(Some(groups::MORE), _))
+    );
+    let owner = if into_more {
+        placement::target(row)
+    } else if row.in_more && let MenuOwner::Entry(key) = row.owner {
+        MenuOwner::Entry(placement::home(key))
+    } else {
+        row.owner.clone()
+    };
     edit(weak, cx, |s, kind| {
         match target {
             Some(Target::Into(key)) => {
-                return groups::put_into(s, kind, &row.owner, Some(key))
+                return groups::put_into(s, kind, &owner, Some(key))
                     .then(|| groups::said_in(s, Some(key)));
             }
             Some(Target::Icon(at)) => return drop_button(s, kind, row, at),
@@ -1768,7 +1816,7 @@ fn let_go(weak: &WeakEntity<SettingsPanel>, row: &DraggedRow, window: &mut Windo
         }
         None
     });
-    groups::follow(weak, &row.owner, window, cx);
+    groups::follow(weak, &owner, window, cx);
 }
 
 /// The menu as a right click shows it, every row draggable; for the keyboard and screen readers a
@@ -1935,6 +1983,7 @@ fn keyed(
                     image: None,
                     submenu: false,
                     hidden,
+                    more_key: None,
                     in_more: within == List::Group(groups::MORE),
                 };
                 went = row.hideable();
@@ -2002,7 +2051,7 @@ fn group_keys(
         List::Group(_) => None,
     };
     let el = match owner {
-        MenuOwner::Entry(key) if key == groups::MORE || menu_layout::is_submenu_key(key) => {
+        MenuOwner::Entry(key) if key == groups::MORE || (menu_layout::is_submenu_key(key) && !matches!(list, List::Group(_))) => {
             let (enter, press, close) = (weak.clone(), weak.clone(), weak.clone());
             el.on_action(move |_: &EnterGroup, window, cx| {
                 groups::enter(&enter, key, window, cx);
@@ -2023,7 +2072,10 @@ fn group_keys(
         MenuOwner::Entry(_) | MenuOwner::Line(_) => el,
     };
     match list {
-        List::Hidden | List::Menu { groups: false, .. } => el,
+        List::Hidden => el,
+        List::Menu { groups: false, .. } => el.on_action(move |_: &IntoGroup, _, cx| {
+            groups::into_nearest(&weak, &owner, cx);
+        }),
         List::Group(key) => {
             let back = weak.clone();
             el.on_action(move |_: &LeaveGroup, window, cx| {
@@ -2089,7 +2141,7 @@ fn shown_row(
     (window, cx): (&Window, &mut Context<SettingsPanel>),
 ) -> AnyElement {
     let dragging = drag.on;
-    let is_group = groups::of_row(row);
+    let is_group = groups::of_row(row).filter(|_| level.is_none());
     let group = SharedString::from(format!("menu-editor-row-{ix}"));
     let owner = row.owner.as_ref();
     let row_keys = owner.and_then(|owner| keys.of(editor, owner));
@@ -2229,7 +2281,8 @@ fn line_row(
         image: None,
         submenu: false,
         hidden: false,
-        in_more: false,
+        more_key: None,
+        in_more: level == Some(groups::MORE),
     };
     let row_keys = keys.of(editor, &owner);
     let place = Some(Place::Row(level, ix));
@@ -2471,6 +2524,7 @@ fn icon_cell(
         image: button.image.clone(),
         submenu: false,
         hidden: false,
+        more_key: button.more_key,
         in_more: false,
     };
     let el = draggable(
@@ -2740,6 +2794,21 @@ fn tray_heading(count: usize) -> gpui::Div {
 /// Arke's entries, or another program's item by the last part of its name, with the icon it last
 /// had. `None` for one this version doesn't know.
 fn hidden_row(s: &Settings, key: &str) -> Option<DraggedRow> {
+    if key.contains('/') && s.menu_more_items.iter().any(|id| id == key) {
+        let mut visible = s.clone();
+        visible.menu_hidden.clear();
+        for kind in MenuKind::ALL {
+            let shown = menu_sample(kind, &visible);
+            for row in groups::rows_at(&shown, Some(groups::MORE)) {
+                if let Shown::Row(row) = row && row.more_key == Some(key) {
+                    let mut dragged = DraggedRow::of(row, row.owner.as_ref()?);
+                    dragged.hidden = true;
+                    dragged.in_more = true;
+                    return Some(dragged);
+                }
+            }
+        }
+    }
     if let Some((name, identity)) = crate::menu_rows::MoreId::parse(key) {
         return Some(DraggedRow {
             label: name.to_owned().into(),
@@ -2748,6 +2817,7 @@ fn hidden_row(s: &Settings, key: &str) -> Option<DraggedRow> {
             submenu: identity == crate::menu_rows::MoreId::SendTo,
             owner: MenuOwner::Item(name.to_owned(), Some(identity)),
             hidden: true,
+            more_key: None,
             in_more: false,
         });
     }
@@ -2767,6 +2837,7 @@ fn hidden_row(s: &Settings, key: &str) -> Option<DraggedRow> {
                 MenuOwner::Item(name, None)
             },
             hidden: true,
+            more_key: None,
             in_more: false,
         });
     }
@@ -2779,6 +2850,7 @@ fn hidden_row(s: &Settings, key: &str) -> Option<DraggedRow> {
             image: None,
             submenu: true,
             hidden: true,
+            more_key: None,
             in_more: false,
         });
     }
@@ -2792,6 +2864,7 @@ fn hidden_row(s: &Settings, key: &str) -> Option<DraggedRow> {
             image,
             submenu: false,
             hidden: true,
+            more_key: None,
             in_more: false,
         });
     }
@@ -2805,6 +2878,7 @@ fn hidden_row(s: &Settings, key: &str) -> Option<DraggedRow> {
         // An entry with a submenu is known by its key (`menu_layout::can_be_button`).
         submenu: false,
         hidden: true,
+        more_key: None,
         in_more: false,
     })
 }
@@ -2877,6 +2951,7 @@ mod tests {
             image: None,
             submenu: false,
             hidden: false,
+            more_key: None,
             in_more: false,
         }
     }

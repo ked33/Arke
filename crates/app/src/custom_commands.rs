@@ -213,6 +213,7 @@ pub(crate) struct Removed {
     at: usize,
     /// Where it was in the menus' layout, when that places it.
     placed: Option<usize>,
+    more: Option<usize>,
     hidden: bool,
     shortcut: Option<Vec<String>>,
     access: Option<String>,
@@ -227,12 +228,15 @@ pub(crate) fn remove(s: &mut Settings, id: &str) -> Option<Removed> {
     let key = command.key();
     let placed = s.menu_layout.iter().position(|k| k == key);
     s.menu_layout.retain(|k| k != key);
+    let more = s.menu_more_items.iter().position(|k| k == key);
+    s.menu_more_items.retain(|k| k != key);
     let hidden = s.menu_hidden.iter().any(|k| k == key);
     s.menu_hidden.retain(|k| k != key);
     Some(Removed {
         command,
         at,
         placed,
+        more,
         hidden,
         shortcut: s.shortcuts.remove(key),
         access: s.menu_access_keys.remove(key),
@@ -250,6 +254,9 @@ impl Removed {
         if let Some(at) = self.placed {
             let at = at.min(s.menu_layout.len());
             s.menu_layout.insert(at, key.to_owned());
+        }
+        if let Some(at) = self.more {
+            s.menu_more_items.insert(at.min(s.menu_more_items.len()), key.to_owned());
         }
         if self.hidden {
             s.menu_hidden.push(key.to_owned());
