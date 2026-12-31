@@ -143,7 +143,7 @@ impl Explorer {
         let mut panel = div().id("folder-panel")
             .debug_selector(move || format!("folder-panel-{depth}"))
             .role(gpui::Role::Menu)
-            .aria_label(title.clone())
+            .aria_label(title)
             .relative().occlude()
             .on_mouse_move(cx.listener(move |view, _, _, _| {
                 // Reaching even the header or the empty area cancels a pending switch
@@ -173,7 +173,6 @@ impl Explorer {
                         }
                     }))
                     .child(submenu_chevron(!level.popup.as_ref().is_some_and(|p| p.opens_left())))
-                    .child(div().flex_1().min_w_0().truncate().child(title))
             );
         let message = || div().h(h).mx(theme::s_4()).px(theme::s_8()).flex().items_center()
             .gap(theme::s_8()).text_color(theme::text_subtle()).rounded(theme::r_8());
