@@ -237,6 +237,8 @@ enum Kind {
     Dialog,
     /// Takes the keyboard; the arrows reach its items; Esc gives the keyboard back.
     Menu,
+    /// Only the active file is read out. Esc returns to the command that opened the folder.
+    FolderMenu,
     /// Its item opens a menu with the menu key and Shift+F10; Enter does something with it.
     List,
     /// F6 goes round its areas and back; Tab never gets stuck.
@@ -259,8 +261,8 @@ struct Surface {
     sources: &'static [&'static str],
 }
 
-/// The window every surface opens from: `C:\w` with a folder and two files (a third `a.txt` in
-/// the folder, for a name conflict), a drive in the sidebar, a bin with one item, 1200 by 900,
+/// The window every surface opens from: `C:\w` with a folder and two files (another `a.txt` in
+/// the folder for a name conflict), a drive in the sidebar, a bin with one item, 1200 by 900,
 /// a screen reader connected.
 fn fixture(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext) {
     let fs = FakeFs::new();
@@ -269,7 +271,10 @@ fn fixture(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContex
         r"C:\w",
         vec![dir("sub"), file("a.txt", 5), file("b.txt", 1)],
     );
-    fs.insert_dir(r"C:\w\sub", vec![file("a.txt", 4)]);
+    fs.insert_dir(
+        Path::new(r"C:\w").join("sub"),
+        vec![file("a.txt", 4), file("c.txt", 3)],
+    );
     let shell = Arc::new(FakeShell::default());
     shell.extra_places.lock().push(crate::shell::Place {
         label: "Local Disk (C:)".to_owned(),
@@ -299,13 +304,17 @@ fn view_of(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> Entity<Explore
     ws.update(cx, |ws, _| ws.active_view().clone())
 }
 
-/// Puts the keyboard in the file list, on `a.txt`.
-fn on_a_file(ws: &Entity<Workspace>, cx: &mut VisualTestContext) {
+fn focus_file_list(ws: &Entity<Workspace>, cx: &mut VisualTestContext) {
     let view = view_of(ws, cx);
     view.update_in(cx, |v, window, cx| {
         let list = gpui::Focusable::focus_handle(v, cx);
         window.focus(&list, cx);
     });
+}
+
+/// Puts the keyboard in the file list, on `a.txt`.
+fn on_a_file(ws: &Entity<Workspace>, cx: &mut VisualTestContext) {
+    focus_file_list(ws, cx);
     cx.simulate_keystrokes("home down");
     cx.run_until_parked();
 }
@@ -536,6 +545,17 @@ const SURFACES: &[Surface] = &[
         sources: &["menu:explorer/menu/render.rs"],
     },
     Surface {
+        name: "expanded folder menu",
+        kind: Kind::FolderMenu,
+        open: |ws, cx| {
+            focus_file_list(ws, cx);
+            cx.simulate_keystrokes("home shift-f10");
+            super::popup_menus::highlight_row(cx, &t!("menu.expand_folder"));
+            cx.simulate_keystrokes("right");
+        },
+        sources: &["menu:explorer/menu/browse/panel.rs"],
+    },
+    Surface {
         name: "Home menu",
         kind: Kind::Menu,
         open: |_, cx| {
@@ -761,6 +781,7 @@ fn check(surface: &Surface, cx: &mut TestAppContext, setup: Setup) -> Vec<String
     let problems = match surface.kind {
         Kind::Dialog => check_dialog(surface, &ws, cx),
         Kind::Menu => check_menu(surface, &ws, cx),
+        Kind::FolderMenu => check_folder_menu(surface, &ws, cx),
         Kind::List => check_list(surface, &ws, cx),
         Kind::Page => check_page(surface, &ws, cx),
         Kind::Overlay => check_overlay(surface, &ws, cx),
@@ -1217,6 +1238,45 @@ fn check_menu(
     problems
 }
 
+/// The virtual menu exposes one row at a time, so check each file as the arrows reach it.
+fn check_folder_menu(
+    surface: &Surface,
+    ws: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) -> Vec<String> {
+    (surface.open)(ws, cx);
+    wait_screen(cx, "focus on the expanded folder's first file", |cx| {
+        Screen::read(cx)
+            .focused()
+            .is_some_and(|n| n.role() == "MenuItem" && n.label() == "a.txt")
+    });
+    let mut problems = Vec::new();
+    let expand = t!("menu.expand_folder");
+    for (key, label) in [
+        ("down", "c.txt"),
+        ("up", "a.txt"),
+        ("escape", expand.as_ref()),
+    ] {
+        cx.simulate_keystrokes(key);
+        let screen = Screen::read(cx);
+        let focus = screen.focused().map(|n| (n.role(), n.label()));
+        if focus != Some(("MenuItem", label)) {
+            problems.push(format!(
+                "after {key:?} expected menu item {label:?}, got {focus:?}"
+            ));
+        }
+    }
+    cx.simulate_keystrokes("escape");
+    let screen = Screen::read(cx);
+    let back = screen.focused().is_some_and(|n| {
+        n.role() == "ListBoxOption" && n.label().split(", ").next() == Some("sub")
+    });
+    if menu_root(&screen).is_some() || !back {
+        problems.push("the second Esc doesn't return to sub in the file list".to_owned());
+    }
+    problems
+}
+
 fn check_list(
     surface: &Surface,
     ws: &Entity<Workspace>,
@@ -1445,6 +1505,7 @@ keyboard_reach_tests! {
     recycle_sort_flyout_by_keyboard => "Recycle Bin sort flyout",
     view_options_by_keyboard => "view options flyout",
     file_menu_by_keyboard => "file menu",
+    expanded_folder_menu_by_keyboard => "expanded folder menu",
     home_menu_by_keyboard => "Home menu",
     recycle_menu_by_keyboard => "Recycle Bin menu",
     #[cfg_attr(not(windows), ignore = "written with Windows paths")]

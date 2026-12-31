@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, Context, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, SharedString,
-    Window, canvas, div, prelude::*, svg,
+    canvas, div, prelude::*, svg,
 };
 
 use super::{Contents, ContextMenu, Explorer, Level, input::Hit, popup};

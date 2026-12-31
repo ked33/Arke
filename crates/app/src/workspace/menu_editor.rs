@@ -3285,7 +3285,7 @@ mod tests {
         &[
             (
                 K::Folder,
-                "open new_tab - new_folder new search_folder - archive move_new_folder - panes \
+                "open expand_folder new_tab - new_folder new search_folder - archive move_new_folder - panes \
                  - new_window open_split paste_into target pin search_network terminal tags shelf cloud \
                  copy_path copy_file_name copy_file_name_without_extension relative_path reveal properties - more_options",
             ),
@@ -3295,7 +3295,7 @@ mod tests {
             ),
             (
                 K::Side,
-                "new_tab - new_window open_split paste_into pin move_place move_group \
+                "expand_folder new_tab - new_window open_split paste_into pin move_place move_group \
                  rename_place hide_place disconnect eject format cleanup search_network forget secure terminal \
                  copy_path reveal properties - more_options - remove_recent",
             ),
@@ -3335,7 +3335,7 @@ mod tests {
             ),
             (
                 K::Side,
-                "new_tab - pin move_place move_group rename_place hide_place disconnect eject format \
+                "expand_folder new_tab - pin move_place move_group rename_place hide_place disconnect eject format \
                  cleanup search_network forget secure terminal - new_window open_split \
                  paste_into copy_path reveal properties - more_options - remove_recent",
             ),
@@ -3354,7 +3354,7 @@ mod tests {
             ),
             (
                 K::Folder,
-                "open new_tab - new_folder new search_folder - archive move_new_folder - panes \
+                "open expand_folder new_tab - new_folder new search_folder - archive move_new_folder - panes \
                  - new_window open_split paste_into target tags shelf cloud copy_path copy_file_name copy_file_name_without_extension \
                  relative_path reveal terminal - pin search_network properties - more_options",
             ),
@@ -3382,7 +3382,7 @@ mod tests {
             ),
             (
                 K::Side,
-                "new_tab - new_window open_split paste_into copy_path reveal terminal \
+                "expand_folder new_tab - new_window open_split paste_into copy_path reveal terminal \
                  - pin move_place move_group rename_place hide_place disconnect eject format cleanup \
                  search_network forget secure properties - more_options - remove_recent",
             ),
@@ -3402,7 +3402,7 @@ mod tests {
             ),
             (
                 K::Folder,
-                "open new_tab new_window open_split - new_folder new search_folder - archive \
+                "open expand_folder new_tab new_window open_split - new_folder new search_folder - archive \
                  move_new_folder - panes - pin - search_network - terminal reveal paste_into \
                  target tags shelf cloud copy_path copy_file_name copy_file_name_without_extension relative_path properties more_options",
             ),

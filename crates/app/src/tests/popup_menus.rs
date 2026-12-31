@@ -2468,24 +2468,52 @@ fn directory_retry_and_late_results_never_replace_another_level(cx: &mut TestApp
 #[gpui::test]
 fn large_folder_keys_scroll_to_real_items_beyond_the_menu_stride(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
-    let docs = Path::new(r"C:\m").join("docs");
-    fs.insert_dir(r"C:\m", vec![dir("docs")]);
+    // insert_many appends. Give each size its own folder, in the pane's name order.
+    let folders = [1_001, 10_000, 100_000].map(|count| {
+        let docs = Path::new(r"C:\m").join(format!("docs_{count:06}"));
+        fs.insert_many(&docs, count);
+        (docs, count)
+    });
     let shell = Arc::new(FakeShell::default());
     let (view, cx) = setup(cx, Arc::clone(&fs), Arc::clone(&shell), r"C:\m");
     wait_until(cx, &view, "load", loaded(r"C:\m"));
-    for count in [1001, 10_000, 100_000] {
-        fs.insert_many(&docs, count);
-        right_click(&view, cx, Some(0));
+    for (row, (docs, count)) in folders.into_iter().enumerate() {
+        right_click(&view, cx, Some(row));
         run_command(&view, cx, MenuCommand::ExpandFolder);
-        let mut panel = folder_popup(cx, "folder-item-1-0");
+        let first = "folder-item-1-0";
+        let mut panel = folder_popup(cx, first);
         let last: &'static str = format!("folder-item-1-{}", count - 1).leak();
-        assert!(panel.debug_bounds(last).is_none(), "only visible rows are drawn");
-        cx.simulate_keystrokes("end home up");
-        wait(cx, "last row", |_| panel.debug_bounds(last).is_some());
+        assert!(
+            panel.debug_bounds(last).is_none(),
+            "{count} items: only visible rows are drawn"
+        );
+        for (keys, visible, hidden) in [
+            ("end", last, first),
+            ("home", first, last),
+            ("up", last, first),
+            ("down", first, last),
+            ("end home up", last, first),
+        ] {
+            cx.simulate_keystrokes(keys);
+            let step = format!("{count} items after {keys}: {visible} in view");
+            wait(cx, &step, |_| panel.debug_bounds(visible).is_some());
+            let viewport = kit::bounds(&mut panel, "file-list-scroll");
+            let item = kit::bounds(&mut panel, visible);
+            assert!(viewport.contains(&item.center()), "{step}: {item:?} in {viewport:?}");
+            assert!(
+                panel.debug_bounds(hidden).is_none(),
+                "{step}, {hidden} still drawn"
+            );
+        }
         shell.opened.lock().clear();
         cx.simulate_keystrokes("enter");
-        wait_shell("the last file", || !shell.opened.lock().is_empty());
-        assert_eq!(*shell.opened.lock(), [docs.join(format!("file_{:06}.txt", count - 1))]);
+        wait_shell(&format!("last of {count} files"), || {
+            !shell.opened.lock().is_empty()
+        });
+        assert_eq!(
+            *shell.opened.lock(),
+            [docs.join(format!("file_{:06}.txt", count - 1))]
+        );
         assert!(popups(cx).is_empty());
         assert_eq!(fs.watcher_count(&docs), 0);
     }
