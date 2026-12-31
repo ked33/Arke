@@ -294,6 +294,7 @@ fn matches(rows: &[Row], query: &str, english: &dyn Fn(&str) -> Vec<String>) -> 
         }
         out
     };
+    let backend = crate::_rust_i18n_backend();
     let mut seen = std::collections::HashSet::new();
     let mut found: Vec<(bool, Row)> = Vec::new();
     for row in rows {
@@ -310,18 +311,19 @@ fn matches(rows: &[Row], query: &str, english: &dyn Fn(&str) -> Vec<String>) -> 
             all.push('\n');
             all.push_str(&texts(desc));
         }
-        for word in row.keywords {
+        for &word in row.keywords {
             all.push('\n');
-            // A locale key: its words in the UI language, and in English (#1118).
-            if [
-                "settings.", "layout.", "sidebar.", "ops.", "window.", "nav.", "sel.",
-            ]
-            .iter()
-            .any(|prefix| word.starts_with(*prefix))
+            // Use the translation table for keys from any namespace. Dotted aliases that
+            // aren't keys still match literally.
+            if word.contains('.')
+                && let Some(en) = backend.translate("en", word)
             {
-                all.push_str(&t!(*word).to_lowercase());
-                all.push('\n');
-                all.push_str(&t!(*word, locale = "en").to_lowercase());
+                let shown = t!(word);
+                all.push_str(&shown.to_lowercase());
+                if shown != en {
+                    all.push('\n');
+                    all.push_str(&en.to_lowercase());
+                }
             } else {
                 all.push_str(word);
             }
@@ -781,6 +783,19 @@ mod tests {
             ["Dark mode for code", "Theme"]
         );
         assert!(matches(&rows, "quicklook", &none).is_empty());
+    }
+
+    #[test]
+    fn keywords_use_translated_labels_and_keep_literal_dotted_aliases() {
+        let rows = [Row {
+            keywords: &["view.options", "tag.turn_off", "example.txt"],
+            ..row(0, "Layout", None)
+        }];
+        let find = |query: &str| matches(&rows, query, &|_| Vec::new());
+        assert_eq!(titles(&find(&t!("view.options"))), ["Layout"]);
+        assert_eq!(titles(&find(&t!("tag.turn_off", locale = "en"))), ["Layout"]);
+        assert_eq!(titles(&find("example.txt")), ["Layout"]);
+        assert!(find("view.options").is_empty());
     }
 
     #[test]
