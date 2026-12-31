@@ -779,6 +779,8 @@ pub(super) static ROWS: &[Row] = &[
         "window.close",
         "nav.up",
         "sel.more",
+        "layout.view",
+        "view.options",
         "ellipsis",
         "sidebar.tabs_to_side",
         "move tabs to sidebar",

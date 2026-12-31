@@ -178,6 +178,9 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
 - In Edit layout, click "Up" before the path box or "More actions" (⋯) after the selection's
   buttons to hide it. Click the faded button to bring it back. Both panes share these choices.
   Alt+Up still opens the parent folder, and right-clicking a selection still opens its menu.
+- Move or hide "View options" separately from the view switcher. It appears as a small arrow
+  when placed immediately after the switcher and as a separate button elsewhere or when the
+  switcher folds. If you hide it, the command palette and assigned shortcuts still open the panel.
 - The sidebar can be made wider by dragging its edge and collapses to a column of icons (Ctrl+B,
   or its edge dragged most of the way in; the column's edge drags it open again), which can open
   over the content when you rest the pointer on it, or only at the window's left edge (off by

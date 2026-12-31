@@ -193,6 +193,49 @@ fn a_hidden_button_comes_back_from_show_hidden_items(cx: &mut TestAppContext) {
     assert!(labels(cx).is_none(), "the menu closed");
 }
 
+/// The chevron has its own context menu and keyboard position even when inside the switcher.
+#[gpui::test]
+fn view_options_moves_and_hides_separately_from_the_modes(cx: &mut TestAppContext) {
+    let (_ws, view, cx) = open(cx);
+    assert!(bounds(cx, "view-switcher").contains(&bounds(cx, "view-options").center()));
+    side_menus::right_click(cx, "view-options");
+    pick(cx, &t!("layout.hide_item", name = t!("view.options")));
+    assert_eq!(current(cx).pane_bar_hidden, ["view_options"]);
+    assert!(drawn(cx, "view-switcher") && !drawn(cx, "view-options"));
+    side_menus::right_click(cx, "sort-options");
+    pick(cx, &t!("layout.show_hidden"));
+    pick(cx, &t!("view.options"));
+    keyboard_to(cx, &view, "view-options");
+    cx.simulate_keystrokes("alt-shift-left");
+    settle(cx);
+    assert!(keyboard_on(cx, "view-options"));
+    assert!(bounds(cx, "view-options").right() <= bounds(cx, "view-switcher").left());
+    cx.simulate_keystrokes("alt-shift-right");
+    settle(cx);
+    assert!(current(cx).pane_bar_order.is_empty());
+    assert!(bounds(cx, "view-switcher").contains(&bounds(cx, "view-options").center()));
+}
+
+/// A command can open the panel without a button, even when no view tools are left.
+#[gpui::test]
+fn hidden_view_options_returns_to_the_invoking_toolbar_stop(cx: &mut TestAppContext) {
+    let (_ws, view, cx) = open(cx);
+    change(cx, |s| {
+        for &item in crate::layout::Region::PaneTools.items() {
+            crate::layout::set_hidden(s, item, true);
+        }
+    });
+    keyboard_to(cx, &view, "new-folder");
+    cx.dispatch_action(crate::explorer::ViewOptions);
+    settle(cx);
+    assert!(!drawn(cx, "view-options") && drawn(cx, "vo-details"));
+    assert!(view.update(cx, |v, _| v.view_options.is_open()));
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert!(!view.update(cx, |v, _| v.view_options.is_open()));
+    assert!(keyboard_on(cx, "new-folder"));
+}
+
 /// The toolbar skips a hidden Up. The parent folder remains reachable by its shortcut.
 #[gpui::test]
 fn hiding_up_keeps_alt_up_working(cx: &mut TestAppContext) {

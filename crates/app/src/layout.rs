@@ -11,7 +11,7 @@
 //! empty list is the built-in order, drawn just as before.
 //!
 //! The pane bar has two segments that are ordered apart (R-3): its actions (the folder's and the
-//! selection's, which take turns) and its view tools. Up, the path bar, View options and "⋯" stay
+//! selection's, which take turns) and its view tools. Up, the path bar and "⋯" stay
 //! where they are. Up and the selection's "⋯" can be hidden without changing the folding order
 //! (`explorer/fold.rs`). Both panes of a split tab share one arrangement. The Recycle Bin, the
 //! Shelf and the Windows folders are sections of their own since 0.13 (#1026, #1028, #1081): an
@@ -109,8 +109,10 @@ pub(crate) enum Item {
     /// The selection's overflow menu, fixed after its actions. The folder's menu is separate.
     SelectionMore,
     Sort,
-    /// The view switcher (Details, Icons, Columns); hidden, View options stands in for it.
+    /// The strip of view modes, when there is room for it.
     View,
+    /// The flyout, normally drawn as the chevron at the end of the strip.
+    ViewOptions,
     /// Synchronized browsing, in split view.
     Sync,
     /// Compare folders, in split view.
@@ -158,6 +160,7 @@ impl Region {
             Self::PaneTools => &[
                 Item::Sort,
                 Item::View,
+                Item::ViewOptions,
                 Item::Sync,
                 Item::Compare,
                 Item::Preview,
@@ -239,7 +242,7 @@ impl Area {
 
 impl Item {
     /// Every item.
-    pub(crate) const ALL: [Self; 36] = [
+    pub(crate) const ALL: [Self; 37] = [
         Self::Back,
         Self::Forward,
         Self::Refresh,
@@ -265,6 +268,7 @@ impl Item {
         Self::SelectionMore,
         Self::Sort,
         Self::View,
+        Self::ViewOptions,
         Self::Sync,
         Self::Compare,
         Self::Preview,
@@ -306,6 +310,7 @@ impl Item {
             Self::SelectionMore => "selection_more",
             Self::Sort => "sort",
             Self::View => "view",
+            Self::ViewOptions => "view_options",
             Self::Sync => "sync",
             Self::Compare => "compare",
             Self::Preview => "preview",
@@ -346,9 +351,13 @@ impl Item {
             | Self::Rename
             | Self::Delete
             | Self::SelectionMore => Region::PaneActions,
-            Self::Sort | Self::View | Self::Sync | Self::Compare | Self::Preview | Self::Split => {
-                Region::PaneTools
-            }
+            Self::Sort
+            | Self::View
+            | Self::ViewOptions
+            | Self::Sync
+            | Self::Compare
+            | Self::Preview
+            | Self::Split => Region::PaneTools,
             Self::Home
             | Self::Favorites
             | Self::RecycleBin
@@ -412,6 +421,7 @@ impl Item {
             Self::SelectionMore => t!("sel.more"),
             Self::Sort => t!("view.sort"),
             Self::View => t!("layout.view"),
+            Self::ViewOptions => t!("view.options"),
             Self::Sync => t!("compare.sync_tip"),
             Self::Compare => t!("compare.compare_tip"),
             Self::Preview => t!("layout.preview"),
@@ -470,9 +480,10 @@ impl Item {
             "sel-delete" => Self::Delete,
             "sel-more" => Self::SelectionMore,
             "sort-options" => Self::Sort,
-            // View options is part of the switcher, and stands in for it when it is hidden.
-            "view-details" | "view-list" | "view-icons" | "view-columns" | "view-photos"
-            | "view-options" => Self::View,
+            "view-details" | "view-list" | "view-icons" | "view-columns" | "view-photos" => {
+                Self::View
+            }
+            "view-options" => Self::ViewOptions,
             "toggle-sync" => Self::Sync,
             "toggle-compare" => Self::Compare,
             "toggle-preview" => Self::Preview,
@@ -1115,7 +1126,8 @@ mod tests {
         }
         assert_eq!(Item::of_button("sel-move-peer"), Some(Item::Peer));
         assert_eq!(Item::of_button("sel-more"), Some(Item::SelectionMore));
-        assert_eq!(Item::of_button("view-options"), Some(Item::View));
+        assert_eq!(Item::of_button("view-details"), Some(Item::View));
+        assert_eq!(Item::of_button("view-options"), Some(Item::ViewOptions));
         assert_eq!(Item::of_button("up"), Some(Item::Up));
         assert_eq!(Item::of_button("row-more"), None);
     }
@@ -1142,6 +1154,33 @@ mod tests {
         assert_eq!(hidden_items(Area::PaneBar, &read), items);
         set_hidden(&mut read, Item::Up, false);
         assert_eq!(hidden_items(Area::PaneBar, &read), [Item::SelectionMore]);
+    }
+
+    /// Old orders kept the flyout at the switcher's position even with the switcher hidden.
+    #[test]
+    fn view_options_inherits_the_old_position_then_moves_independently() {
+        let mut s = Settings {
+            pane_bar_order: vec!["split".to_owned(), "sort".to_owned(), "view".to_owned()],
+            pane_bar_hidden: vec!["view".to_owned()],
+            ..Settings::default()
+        };
+        let bar = Bar::of(&s);
+        assert!(!bar.shows(Item::View) && bar.shows(Item::ViewOptions));
+        assert_eq!(
+            &bar.tools[..4],
+            &[Item::Split, Item::Sort, Item::View, Item::ViewOptions]
+        );
+        move_among(&mut s, Item::ViewOptions, &bar.tools, KeyMove::First).expect("moves");
+        set_hidden(&mut s, Item::ViewOptions, true);
+        set_hidden(&mut s, Item::View, false);
+        let mut read: Settings = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
+        let bar = Bar::of(&read);
+        assert_eq!(bar.tools[0], Item::ViewOptions);
+        assert!(bar.shows(Item::View) && !bar.shows(Item::ViewOptions));
+        let undo = reset(&mut read, Area::PaneBar);
+        assert_eq!(Bar::of(&read), Bar::of(&Settings::default()));
+        undo.restore(&mut read);
+        assert_eq!(Bar::of(&read), bar);
     }
 
     /// The Shelf and the Recycle Bin are in the sidebar's bottom row unless the user had put them
@@ -1252,7 +1291,7 @@ mod tests {
         );
         assert_eq!(
             keys(&order(Region::PaneTools, &s)),
-            ["sort", "view", "sync", "compare", "split", "preview"]
+            ["sort", "view", "view_options", "sync", "compare", "split", "preview"]
         );
     }
 
@@ -1417,7 +1456,7 @@ mod tests {
         move_among(&mut s, Item::NewFolder, &actions, KeyMove::Earlier);
         assert_eq!(
             keys(&order(Region::PaneTools, &s)),
-            ["split", "sort", "view", "sync", "compare", "preview"]
+            ["split", "sort", "view", "view_options", "sync", "compare", "preview"]
         );
         assert_eq!(
             keys(&order(Region::PaneActions, &s))[..2],

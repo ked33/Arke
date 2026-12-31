@@ -1399,6 +1399,36 @@ fn hiding_selection_more_leaves_the_folder_menu_alone(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("sel-more").is_none());
 }
 
+/// Hiding either view control frees its own space. Folding and splitting never unhide a button.
+#[gpui::test]
+fn the_view_strip_respects_both_visibility_settings(cx: &mut TestAppContext) {
+    use crate::layout::{Item, set_hidden};
+    let (ws, left, cx) = open_deep(cx, 1600.);
+    let mut widths = Vec::new();
+    for (modes, options) in [(true, true), (true, false), (false, true), (false, false)] {
+        super::kit::change_and_settle(cx, |s| {
+            set_hidden(s, Item::View, !modes);
+            set_hidden(s, Item::ViewOptions, !options);
+        });
+        assert_eq!(cx.debug_bounds("view-switcher").is_some(), modes);
+        assert_eq!(cx.debug_bounds("view-options").is_some(), options);
+        widths.push(bounds(cx, "path-bar").size.width);
+    }
+    assert!(widths.windows(2).all(|w| w[0] < w[1]), "{widths:?}");
+    super::kit::change_and_settle(cx, |s| set_hidden(s, Item::View, false));
+    cx.simulate_resize(size(px(500.), px(650.)));
+    settle(cx);
+    assert!(cx.debug_bounds("view-switcher").is_none());
+    assert!(cx.debug_bounds("view-options").is_none());
+    cx.simulate_resize(size(px(1600.), px(650.)));
+    settle(cx);
+    let _right = split(&ws, &left, cx);
+    assert!(cx.debug_bounds("view-switcher").is_none());
+    assert!(cx.debug_bounds("view-options").is_none());
+    super::kit::change_and_settle(cx, |s| set_hidden(s, Item::ViewOptions, false));
+    assert!(cx.debug_bounds("view-options").is_some());
+}
+
 /// #179: the Sort button sits in the pane row before the view switcher, and stays in split panes
 /// (where the switcher folds into the view options button), opening its own pane's flyout.
 #[gpui::test]

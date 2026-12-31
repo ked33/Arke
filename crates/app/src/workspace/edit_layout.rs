@@ -98,6 +98,7 @@ pub(in crate::workspace) const fn item_icon(item: Item) -> Icon {
         Item::SelectionMore => Icon::More,
         Item::Sort => Icon::Sort,
         Item::View => Icon::ViewList,
+        Item::ViewOptions => Icon::ViewGrid,
         Item::Sync => Icon::Link,
         Item::Compare => Icon::Compare,
         Item::Preview => Icon::Preview,

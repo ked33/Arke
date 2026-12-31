@@ -170,6 +170,8 @@ fn chinese_and_english_find_the_same_setting(cx: &mut TestAppContext) {
         "window.close",
         "nav.up",
         "sel.more",
+        "layout.view",
+        "view.options",
     ] {
         for query in [t!(key), t!(key, locale = "en")] {
             let found = search(cx, &query);

@@ -674,6 +674,7 @@ impl Explorer {
             .begin(held, held && window.last_input_was_keyboard());
         // Up, the folder's or the selection's actions, the view buttons.
         let up = self.render_up_button(window, cx);
+        let has_up = up.is_some();
         let info = match fold.selection {
             Some(layout) if selecting => self.render_selection_actions(layout, cx),
             _ => self.render_folder_actions(self.compact_bar(), cx),
@@ -703,7 +704,6 @@ impl Explorer {
             .flex()
             .flex_none()
             .items_center()
-            .gap(theme::s_4())
             .h(theme::h_ctx())
             .pl(theme::s_8())
             .pr(theme::s_12())
@@ -713,6 +713,8 @@ impl Explorer {
                     .relative()
                     .flex()
                     .flex_1()
+                    .when(has_up, |d| d.ml(theme::s_4()))
+                    .mr(theme::s_4())
                     .min_w(if self.pane.split {
                         path_min_split()
                     } else {
@@ -725,7 +727,6 @@ impl Explorer {
                     .child(path),
             )
             .child(info)
-            .child(super::view::buttons::vertical_divider())
             .child(view)
             .into_any_element()
     }

@@ -602,6 +602,18 @@ impl Explorer {
             return;
         }
         self.flyout.enter(at, &self.toolbar, window, cx);
+        // A command can open View options from another toolbar stop with its own button
+        // hidden. Preserve that stop, or return to the list if the toolbar is empty.
+        if button == "view-options"
+            && !self.display.bar.shows(crate::layout::Item::ViewOptions)
+            && self.flyout.back.is_none()
+        {
+            self.flyout.back = Some(if self.toolbar.at.is_some() {
+                self.toolbar.focus.clone()
+            } else {
+                self.list_focus.clone()
+            });
+        }
         cx.notify();
     }
 

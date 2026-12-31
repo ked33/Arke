@@ -135,7 +135,11 @@ fn a_hidden_item_listed_in_settings_shows_again(cx: &mut TestAppContext) {
     assert!(drawn(cx, "win-max"));
     assert!(!drawn(cx, "settings-layout-show-WindowMaximize"));
 
-    for item in [layout::Item::Up, layout::Item::SelectionMore] {
+    for item in [
+        layout::Item::Up,
+        layout::Item::SelectionMore,
+        layout::Item::ViewOptions,
+    ] {
         change(cx, |s| layout::set_hidden(s, item, true));
         let show = format!("settings-layout-show-{item:?}");
         click(cx, &show);

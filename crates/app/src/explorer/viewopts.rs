@@ -1,5 +1,5 @@
-//! View options flyout, opened from the chevron at the end of the view switcher (in split panes,
-//! where the switcher is hidden, from a button showing the current view). Like the Files app's
+//! View options flyout, opened from the switcher's chevron, a standalone button showing the
+//! current view, or the View options command even with the button hidden. Like the Files app's
 //! layout flyout, it gathers everything about how the folder is shown:
 //!
 //! - the layout (Details, List, Icons, Columns, Photos);
@@ -210,8 +210,19 @@ impl Explorer {
             .when(!open, |d| {
                 d.tooltip_below(crate::commands::with_key(t!("view.options"), "view_options", cx))
             });
-        let mut root = div().relative().flex_none().child(button);
-        if open {
+        self.with_view_options_flyout(div().relative().flex_none().child(button), window, cx)
+            .into_any_element()
+    }
+
+    /// Anchor the same panel to the end of the pane row when its button is hidden. A command
+    /// can still open it there, without adding an invisible button to the keyboard order.
+    pub(super) fn with_view_options_flyout(
+        &self,
+        mut root: gpui::Div,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        if self.view_options.open {
             let viewport = window.viewport_size();
             let close = cx.listener(|this, _: &MouseDownEvent, window, cx| {
                 this.close_view_options(cx);
@@ -234,7 +245,7 @@ impl Explorer {
             );
             root = root.child(Self::view_options_flyout(panel));
         }
-        root.into_any_element()
+        root
     }
 
     /// The flyout's place under its button, right-aligned and kept inside the window (the sort

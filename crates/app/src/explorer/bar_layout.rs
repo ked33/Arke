@@ -230,7 +230,7 @@ impl Explorer {
     }
 
     /// A right click on the pane bar where no button of its own takes it (the room between its
-    /// buttons, View options, the folder's "⋯"): the bar's menu, without the rows for one button.
+    /// buttons, the folder's "⋯"): the bar's menu, without the rows for one button.
     pub(super) fn bar_space(el: gpui::Div, cx: &Context<Self>) -> gpui::Div {
         el.on_mouse_down(
             MouseButton::Right,
@@ -262,12 +262,14 @@ impl Explorer {
                 .filter(|item| {
                     let present = match item {
                         Item::Sort => !self.search.mode,
+                        Item::View => {
+                            !self.pane.split && self.row_fold.row.is_none_or(|row| row.switcher())
+                        }
                         Item::Sync => self.pane.pair_toggles && self.pane.syncable,
                         Item::Compare => self.pane.pair_toggles,
                         _ => true,
                     };
-                    // Hidden, the view switcher still has View options in its place.
-                    present && (bar.shows(*item) || *item == Item::View)
+                    present && bar.shows(*item)
                 })
                 .collect(),
             // The navigation group's buttons put here, which move among themselves.

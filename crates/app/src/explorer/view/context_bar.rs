@@ -43,6 +43,43 @@ fn peer_labels_min() -> gpui::Pixels {
     crate::theme::width_for_text(600.)
 }
 
+/// How the two independently arranged view controls share the row. Measurement and drawing
+/// must agree even when the switcher folds or the options button was moved away from it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OptionsPlace {
+    Hidden,
+    Chevron,
+    Standalone,
+}
+
+struct ViewStrip {
+    switcher: bool,
+    options: OptionsPlace,
+}
+
+/// The current view's icon and the chevron, also the size of Sort.
+fn menu_width() -> Pixels {
+    theme::s_6() * 2. + theme::icon() + theme::s_2() + theme::icon_sm()
+}
+
+impl ViewStrip {
+    /// Each separate tool includes its leading gap. The joined chevron uses the strip's gap.
+    fn width(&self) -> Pixels {
+        let modes = if self.switcher {
+            // Five modes, four gaps and the padding at either end.
+            theme::s_4() + theme::scaled_px(28.) * 5. + theme::s_2() * 6.
+        } else {
+            px(0.)
+        };
+        let options = match self.options {
+            OptionsPlace::Hidden => px(0.),
+            OptionsPlace::Chevron => theme::s_2() + theme::s_20(),
+            OptionsPlace::Standalone => theme::s_4() + menu_width(),
+        };
+        modes + options
+    }
+}
+
 impl Explorer {
     /// The search box at `width` (see [`super::super::top_bar`]). At the width of a button it
     /// shows only its magnifier until clicked (or Ctrl+F). Its conditions are tokens before the
@@ -363,10 +400,27 @@ impl Explorer {
             .children(buttons)
     }
 
-    /// View tools: sort, details/icons/columns with the view options flyout, synchronized
+    /// Only a button immediately after the switcher in the saved order joins it. Space
+    /// changes and temporary tools disappearing should never change the user's grouping.
+    fn view_strip(&self, expanded: bool) -> ViewStrip {
+        let bar = &self.display.bar;
+        let switcher = expanded && !self.pane.split && bar.shows(Item::View);
+        let options = if !bar.shows(Item::ViewOptions) {
+            OptionsPlace::Hidden
+        } else if switcher
+            && bar.tools.windows(2).any(|pair| pair == [Item::View, Item::ViewOptions])
+        {
+            OptionsPlace::Chevron
+        } else {
+            OptionsPlace::Standalone
+        };
+        ViewStrip { switcher, options }
+    }
+
+    /// View tools: sort, view modes and options, synchronized
     /// browsing and compare (split view), preview pane, split, in the order arranged and without
     /// the hidden ones (`layout.rs`). Sort, the switcher and the dual pane toggles fold as `fold`
-    /// says (#474): the switcher gives way to the view options button alone, Sort and the toggles
+    /// says (#474): the switcher folds, View options stays if shown, Sort and the toggles
     /// move into "⋯" (the selection's, or one here with nothing selected), which stays first. The
     /// preview and split toggles never fold; they are measured with the rest
     /// ([`Self::row_layout`] counts them in).
@@ -377,10 +431,7 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let bar = &self.display.bar;
-        // Split panes are half width: the switcher is always folded into the view options button
-        // there (the flyout has the same choices), leaving room for Copy to/Move to. Hidden, View
-        // options stands in for it too.
-        let switcher = fold.switcher() && !self.pane.split && bar.shows(Item::View);
+        let strip = self.view_strip(fold.switcher());
         let mut tools: Vec<AnyElement> = Vec::new();
         if fold.tools_more() {
             tools.push(more_button("row-more", cx).into_any_element());
@@ -393,12 +444,16 @@ impl Explorer {
                     let sort = self.render_sort_options(window, cx);
                     tools.push(self.bar_item(Item::Sort, sort, cx));
                 }
-                Item::View if switcher => {
-                    let views = self.render_view_switcher(window, cx).into_any_element();
+                Item::View if strip.switcher => {
+                    let views = self
+                        .render_view_switcher(strip.options == OptionsPlace::Chevron, window, cx)
+                        .into_any_element();
                     tools.push(self.bar_item(Item::View, views, cx));
                 }
-                // View options, which is never hidden: its right click is the bar's own menu.
-                Item::View => tools.push(self.render_view_options(false, window, cx)),
+                Item::ViewOptions if strip.options == OptionsPlace::Standalone => {
+                    let options = self.render_view_options(false, window, cx);
+                    tools.push(self.bar_item(Item::ViewOptions, options, cx));
+                }
                 Item::Sync
                     if shown
                         && self.pane.pair_toggles
@@ -440,29 +495,33 @@ impl Explorer {
                 _ => {}
             }
         }
-        let tools = div()
+        // The divider belongs to the tools so that folding the last one frees its space too.
+        // Keep the zero-width probe and flyout anchor even if no tool remains.
+        let row = div()
             .relative()
             .child(self.tools_probe())
             .flex()
             .flex_none()
             .items_center()
+            .h(theme::h_ctl_sm())
             .gap(theme::s_4())
-            .children(tools);
-        Self::bar_space(
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(theme::s_4())
-                .child(tools),
-            cx,
-        )
-        .id("view-tools")
+            .when(!tools.is_empty(), |d| {
+                d.pl(theme::s_4()).child(vertical_divider())
+            })
+            .children(tools)
+            .when(strip.options == OptionsPlace::Hidden, |d| {
+                self.with_view_options_flyout(d, window, cx)
+            });
+        Self::bar_space(row, cx).id("view-tools")
     }
 
-    /// Details, List, Icons, Columns and the photo wall, with the view options flyout's chevron at
-    /// the end.
-    fn render_view_switcher(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The five modes, optionally followed by the separately addressable chevron.
+    fn render_view_switcher(
+        &self,
+        chevron: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         // The shared segmented control, as the search scope strip: a recessed track with the
         // current view raised in it.
         crate::components::Segmented::new()
@@ -513,7 +572,10 @@ impl Explorer {
                     this.view_photos(&super::super::ViewPhotos, w, cx);
                 }),
             ))
-            .child(self.render_view_options(true, window, cx))
+            .when(chevron, |d| {
+                let options = self.render_view_options(true, window, cx);
+                d.child(self.bar_item(Item::ViewOptions, options, cx))
+            })
     }
 
     /// A click on a Delete button: Shift deletes permanently after asking, as in File Explorer.
@@ -768,27 +830,15 @@ impl Explorer {
         // The preview and split toggles, which never fold, unless hidden.
         let fixed = toggle
             * f32::from(u8::from(bar.shows(Item::Preview)) + u8::from(bar.shows(Item::Split)));
-        // The view options button: padding, the view's icon, a gap and the chevron.
-        let view = theme::s_6() * 2. + theme::icon() + theme::s_2() + theme::icon_sm();
         let parts = RowParts {
-            // Padding, Details, List, Icons, Columns and Photos, the chevron, 2 px apart; View
-            // options alone in a split pane or with the switcher hidden.
-            switcher: f32::from(
-                (if self.pane.split || !bar.shows(Item::View) {
-                    view
-                } else {
-                    theme::s_2() * 2.
-                        + theme::scaled_px(28.) * 5.
-                        + theme::s_20()
-                        + theme::s_2() * 5.
-                }) + fixed,
-            ),
-            view: f32::from(view + fixed),
-            // As wide as the view options button, and a gap.
+            // The 1 px divider with both margins and the padding before it.
+            divider: f32::from(px(1.) + theme::s_4() * 3.),
+            switcher: f32::from(self.view_strip(true).width() + fixed),
+            view: f32::from(self.view_strip(false).width() + fixed),
             sort: if self.search.mode || !bar.shows(Item::Sort) {
                 0.
             } else {
-                f32::from(view + theme::s_4())
+                f32::from(menu_width() + theme::s_4())
             },
             toggles: f32::from(toggles),
             more: f32::from(theme::h_ctl_sm() + theme::s_4()),

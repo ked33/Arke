@@ -936,6 +936,28 @@ fn selection_more_toggles_in_place_without_opening_the_file_menu(cx: &mut TestAp
     assert_eq!(current(cx).pane_bar_hidden, ["selection_more"]);
 }
 
+/// The options chevron has its own movable handle, including when the preview uses split panes.
+#[gpui::test]
+fn view_options_has_its_own_layout_handle(cx: &mut TestAppContext) {
+    let (_ws, _view, cx) = open(cx);
+    let handle = "layout-piece-view_options";
+    edit(cx);
+    assert!(drawn(cx, "layout-piece-view") && drawn(cx, handle));
+    click(cx, "layout-scene-split");
+    drag(cx, handle, "layout-tray");
+    assert_eq!(current(cx).pane_bar_hidden, ["view_options"]);
+    assert!(drawn(cx, handle));
+    click(cx, handle);
+    assert!(current(cx).pane_bar_hidden.is_empty());
+    cx.simulate_keystrokes("alt-shift-home");
+    settle(cx);
+    let tools = crate::layout::order(crate::layout::Region::PaneTools, &current(cx));
+    assert_eq!(&tools[..3], &[Item::ViewOptions, Item::Sort, Item::View]);
+    click(cx, "layout-done");
+    assert!(bounds(cx, "view-options").right() <= bounds(cx, "sort-options").left());
+    assert!(bounds(cx, "sort-options").right() <= bounds(cx, "view-switcher").left());
+}
+
 /// With the tabs on top and every section hidden, the sidebar has nothing to show: its column
 /// goes, the panes take the window's width, its top row's buttons go to the pane bar and the
 /// title row starts with the mark and Settings. While the layout editor is open the column comes

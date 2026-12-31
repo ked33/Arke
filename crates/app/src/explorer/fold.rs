@@ -16,9 +16,8 @@
 //!
 //! 1. everything: the view switcher, Sort, synchronized browsing and compare (split view), every
 //!    button;
-//! 2. the view switcher (Details, Icons, Columns, Photos and its chevron) gives way to the view
-//!    options button alone, which shows the current view and opens the same flyout, as in split
-//!    panes;
+//! 2. the view switcher folds. Unless hidden, View options stays as a standalone button showing
+//!    the current view and opening the same flyout, as in split panes;
 //! 3. Sort moves into "⋯" (its menu has "Sort by", the current column and direction checked);
 //! 4. synchronized browsing and compare move into "⋯", checked while on;
 //! 5. Copy to/Move to the other side drop their labels, then the selection's buttons move into
@@ -28,8 +27,8 @@
 //!
 //! At most one "⋯" shows per row: the selection's (unless hidden in Edit layout), or with
 //! nothing selected one among the view tools. New folder is the first of the selection's
-//! buttons to fold (#2385). The view options button,
-//! the preview and split toggles, and with nothing selected new folder and paste, never fold: the
+//! buttons to fold (#2385). When shown, the view options button, the preview and split toggles,
+//! and with nothing selected new folder and paste, never fold: the
 //! flyout holds settings found nowhere else in the row's menus, and a toggle that changes the
 //! pane's width would fold away under the pointer that pressed it (and is the way out of a narrow
 //! pane).
@@ -163,10 +162,11 @@ pub(super) enum Info {
 /// The widths the pane row's layouts are made of, as drawn, the path bar's aside.
 #[derive(Clone, Debug)]
 pub(super) struct RowParts {
-    /// The view switcher.
+    /// The divider and its spacing before a nonempty group of tools.
+    pub(super) divider: f32,
+    /// View controls with room for the switcher, including the fixed toggles.
     pub(super) switcher: f32,
-    /// The view options button that stands in for it (as wide as the switcher: there is none,
-    /// in split panes).
+    /// The fixed toggles and View options if shown, without the switcher.
     pub(super) view: f32,
     /// Sort, with the gap after it (zero: there is none, while searching).
     pub(super) sort: f32,
@@ -184,7 +184,7 @@ pub(super) struct RowParts {
 pub(super) enum Tools {
     /// Everything drawn.
     All,
-    /// The view switcher gave way to the view options button.
+    /// The view switcher folded. View options stays unless hidden.
     ViewButton,
     /// Sort is in "⋯" too.
     SortFolded,
@@ -281,7 +281,8 @@ impl RowParts {
             self.toggles
         };
         let more = if layout.tools_more() { self.more } else { 0. };
-        (info, view + sort + toggles + more)
+        let tools = view + sort + toggles + more;
+        (info, if tools > 0. { self.divider + tools } else { 0. })
     }
 
     /// Whether `layout` leaves the path bar its share `path_bar` (see [`path_bar_width`]) out of
@@ -379,6 +380,7 @@ mod tests {
     /// A row with nothing to fold but the selection (no Sort, no view switcher).
     fn selection_only(parts: &SelectionParts) -> RowParts {
         RowParts {
+            divider: 0.,
             switcher: 30.,
             view: 30.,
             sort: 0.,
@@ -519,6 +521,7 @@ mod tests {
     #[test]
     fn the_view_tools_give_way_before_the_selection() {
         let parts = RowParts {
+            divider: 0.,
             switcher: 114.,
             view: 42.,
             sort: 46.,
@@ -562,6 +565,7 @@ mod tests {
     #[test]
     fn nothing_selected_folds_the_view_tools() {
         let parts = RowParts {
+            divider: 0.,
             switcher: 114.,
             view: 42.,
             sort: 46.,
@@ -587,11 +591,35 @@ mod tests {
         assert!(at(683.).squeezed && !at(683.).tools_more());
     }
 
+    /// Without View options or fixed toggles, folding can remove the tools entirely.
+    #[test]
+    fn the_divider_only_takes_space_with_a_visible_tool() {
+        let mut parts = RowParts {
+            divider: 13.,
+            switcher: 156.,
+            view: 0.,
+            sort: 46.,
+            toggles: 0.,
+            more: 30.,
+            info: Info::Folder { rest: 0. },
+        };
+        assert_eq!(parts.widths(&parts.everything()), (0., 215.));
+        assert_eq!(parts.widths(&parts.folded()), (0., 43.), "folder menu");
+        parts.info = Info::Selection(measured());
+        let row = row_layout(SHARE + 186., SHARE, &parts);
+        assert!(row.sort_folded() && !row.squeezed);
+        assert_eq!(parts.widths(&row), (186., 0.), "selection holds Sort");
+        parts.sort = 0.;
+        assert_eq!(parts.widths(&parts.everything()), (156., 169.));
+        assert_eq!(parts.widths(&parts.at(Tools::ViewButton)), (156., 0.));
+    }
+
     /// #474: a row from the machine's log, with the share as wide as the path was then (532.6).
     /// A room of exactly the share, the info (in whole pixels) and the view tools fits.
     #[test]
     fn a_room_that_fits_exactly_keeps_the_share() {
         let tools = |info| RowParts {
+            divider: 0.,
             switcher: 114.,
             view: 42.,
             sort: 46.,
@@ -630,6 +658,7 @@ mod tests {
     #[test]
     fn a_split_pane_folds_its_toggles_before_the_share() {
         let parts = RowParts {
+            divider: 0.,
             switcher: 42.,
             view: 42.,
             sort: 46.,
@@ -680,6 +709,7 @@ mod tests {
     #[test]
     fn a_960_px_window_keeps_the_buttons_in_a_deep_folder() {
         let parts = RowParts {
+            divider: 0.,
             switcher: 114.,
             view: 42.,
             sort: 46.,
@@ -737,7 +767,7 @@ mod tests {
                 parts().prop_map(Info::Selection),
             ],
         ) -> RowParts {
-            RowParts { switcher: view + switcher, view, sort, toggles, more, info }
+            RowParts { divider: 0., switcher: view + switcher, view, sort, toggles, more, info }
         }
     }
 
