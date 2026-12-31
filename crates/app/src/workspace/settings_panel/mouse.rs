@@ -321,28 +321,20 @@ pub(super) fn draw(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement 
             }
             cx.notify();
         };
-        let head =
-            Button::new(SharedString::from(id.clone()), region.to_string())
-                .selector(id.clone())
-                .key_stop()
-                .tooltip(crate::workspace::tooltip(region.to_string()))
-                .on_click(cx.listener(move |panel, _: &ClickEvent, _, cx| toggle(panel, cx)))
-                .into_div()
-                .a11y_open_close(open, cx.entity().downgrade(), move |panel, _, cx| {
-                    toggle(panel, cx);
-                })
-                .min_w_0()
-                .flex_shrink_1()
-                .overflow_hidden()
-                .child(
-                    gpui::svg()
-                        .path(Icon::ChevronRight.path())
-                        .size(theme::icon_sm())
-                        .flex_none()
-                        .with_transformation(gpui::Transformation::rotate(gpui::percentage(
-                            if open { 0.25 } else { 0. },
-                        ))),
-                );
+        let arrow = if open { '↑' } else { '↓' };
+        let head = Button::new(SharedString::from(id.clone()), format!("{region} {arrow}"))
+            .selector(id.clone())
+            .key_stop()
+            .tooltip(crate::workspace::tooltip(region.to_string()))
+            .on_click(cx.listener(move |panel, _: &ClickEvent, _, cx| toggle(panel, cx)))
+            .into_div()
+            .aria_label(region.to_string())
+            .a11y_open_close(open, cx.entity().downgrade(), move |panel, _, cx| {
+                toggle(panel, cx);
+            })
+            .min_w_0()
+            .flex_shrink_1()
+            .overflow_hidden();
         let header = div()
             .flex()
             .items_center()
