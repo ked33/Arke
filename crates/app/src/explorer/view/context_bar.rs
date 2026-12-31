@@ -544,59 +544,47 @@ impl Explorer {
         if layout.folded() {
             row = row.flex_none();
         } else {
-            row = self.selection_buttons(row.min_w_0().overflow_hidden(), layout, cx);
+            row = row.min_w_0().overflow_hidden();
+            // Fold by priority, then draw the remaining actions in the user's order.
+            let order = self.selection_order();
+            let shows = |act: Act| {
+                order
+                    .iter()
+                    .position(|a| *a == act)
+                    .is_some_and(|ix| layout.shows(ix))
+            };
+            let actions = &self.display.bar.actions;
+            // Only separate Copy to/Move to from a visible action or the overflow menu.
+            let after_peer = layout.more()
+                || actions
+                    .iter()
+                    .skip_while(|item| **item != Item::Peer)
+                    .skip(1)
+                    .filter_map(|item| Act::of(*item))
+                    .any(&shows);
+            for &item in actions {
+                if item == Item::Peer {
+                    if let Some(peer) = self.render_peer_actions(
+                        layout.labels,
+                        (shows(Act::CopyToPeer), shows(Act::MoveToPeer)),
+                        after_peer,
+                        cx,
+                    ) {
+                        row = row.child(self.bar_item(item, peer, cx));
+                    }
+                } else if let Some(button) = Act::of(item)
+                    .filter(|act| shows(*act))
+                    .and_then(|act| self.selection_button(act, cx))
+                {
+                    row = row.child(self.bar_item(item, button, cx));
+                }
+            }
         }
         // Build this last so the toolbar's keyboard order matches the visible buttons.
         if layout.more() {
             row = row.child(self.bar_item(Item::SelectionMore, more_button("sel-more", cx), cx));
         }
         Self::bar_space(row, cx).into_any_element()
-    }
-
-    /// The selection's regular buttons in the user's order, before the fixed overflow button.
-    fn selection_buttons(
-        &self,
-        mut row: gpui::Div,
-        layout: SelectionLayout,
-        cx: &mut Context<Self>,
-    ) -> gpui::Div {
-        // Split view with both sides on different folders: Copy to/Move to take the room of the
-        // regular buttons. Same folder: they'd copy items onto themselves, so they're left out and
-        // the regular buttons come back. The ones the user hid aren't drawn at all.
-        let order = self.selection_order();
-        let shows = |act: Act| {
-            order
-                .iter()
-                .position(|a| *a == act)
-                .is_some_and(|ix| layout.shows(ix))
-        };
-        let actions = &self.display.bar.actions;
-        // The divider that ends Copy to/Move to goes only between them and what follows.
-        let after_peer = actions
-            .iter()
-            .skip_while(|item| **item != Item::Peer)
-            .skip(1)
-            .filter_map(|item| Act::of(*item))
-            .any(&shows)
-            || layout.more();
-        for item in actions {
-            if *item == Item::Peer {
-                if let Some(peer) = self.render_peer_actions(
-                    layout.labels,
-                    (shows(Act::CopyToPeer), shows(Act::MoveToPeer)),
-                    after_peer,
-                    cx,
-                ) {
-                    row = row.child(self.bar_item(Item::Peer, peer, cx));
-                }
-            } else if let Some(button) = Act::of(*item)
-                .filter(|act| shows(*act))
-                .and_then(|act| self.selection_button(act, cx))
-            {
-                row = row.child(self.bar_item(*item, button, cx));
-            }
-        }
-        row
     }
 
     /// The selection's buttons in the order they move into "⋯" ([`hide_order`]): of items in an

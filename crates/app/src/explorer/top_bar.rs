@@ -40,7 +40,7 @@ use gpui::{
 
 use super::layout::{self, SearchBox};
 use super::scope::Scope;
-use super::toolbar::ToolbarKeys;
+use super::toolbar::{ToolbarKeys, ToolbarStop as _};
 use super::{Explorer, ExplorerEvent, FocusFilter, GoUp};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
@@ -619,13 +619,18 @@ impl Explorer {
         if !(self.display.bar.shows(Item::Up) || (home && marks::on_in(window))) {
             return None;
         }
-        let button = super::ghost_button(
-            "up",
-            Icon::ArrowUp,
-            !home && self.can_go_up(cx),
-            crate::commands::with_key(t!("nav.up"), "go_up", cx),
-            cx.listener(|this, _: &ClickEvent, w, cx| this.go_up(&GoUp, w, cx)),
-        );
+        let enabled = !home && self.can_go_up(cx);
+        let tip = crate::commands::with_key(t!("nav.up"), "go_up", cx);
+        let button = crate::components::IconButton::new("up", Icon::ArrowUp, tip.clone())
+            .disabled(!enabled)
+            .into_div()
+            .when(enabled, |d| {
+                d.toolbar_button(
+                    "up",
+                    cx.listener(|this, _: &ClickEvent, w, cx| this.go_up(&GoUp, w, cx)),
+                )
+            })
+            .tooltip_below(tip);
         Some(self.bar_item(Item::Up, button, cx))
     }
 
