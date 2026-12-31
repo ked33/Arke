@@ -960,8 +960,7 @@ pub(crate) struct ContextMenu {
     /// Where the pinned Windows commands are drawn among Arke's rows, before "Show more options":
     /// right above it unless the layout places them.
     pin_rows: submenus::PinRows,
-    /// The icon row's buttons have no names under them, but one for the one under the pointer or
-    /// the keys: the user put another command among the ones it is built with (#2350).
+    /// Compact buttons show their names only on hover or keyboard focus (#2350).
     icons_only: bool,
     /// Pinned commands whose program is not on this PC any more: no button is held for one.
     absent: Vec<String>,

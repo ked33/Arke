@@ -550,8 +550,11 @@ impl Explorer {
         });
         // Known as the menu opens, so the names under the icons never go while it is open (#2350).
         menu.icons_only = plan.as_ref().is_some_and(|plan| {
-            let hidden = &settings.menu_hidden;
-            !plan.names_buttons(if menu.extended { &[] } else { hidden })
+            if menu.extended {
+                !plan.names_buttons(&[], &[])
+            } else {
+                !plan.names_buttons(&settings.menu_hidden, &settings.menu_more_items)
+            }
         });
         // The pinned commands go where the layout puts them among Arke's rows (#1431).
         if menu.shell_slot.is_some() {

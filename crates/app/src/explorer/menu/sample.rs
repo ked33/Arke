@@ -283,7 +283,7 @@ pub(super) fn defaults(kind: MenuKind, settings: &Settings) -> Vec<Shown> {
     // The places the rows have in the layout, as built too: what a drag moves.
     let own_plan = Plan::of(&layout);
     let places: &Plan = plan.as_deref().unwrap_or(&own_plan);
-    let named = places.names_buttons(&settings.menu_hidden);
+    let named = places.names_buttons(&settings.menu_hidden, &settings.menu_more_items);
     let mut icons = take_buttons(&mut entries, places, named);
     let more = entries
         .iter()

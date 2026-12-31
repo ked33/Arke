@@ -61,8 +61,7 @@ pub(crate) const ENTRIES: [&str; ENTRY_DEFS.len()] = {
     keys
 };
 
-/// The entries that are buttons of the icon row as built, and can be rows instead. While the row has
-/// no other, its buttons have their names under them ([`Plan::names_buttons`]).
+/// The default buttons. Which layouts keep labels is decided by [`Plan::names_buttons`].
 pub(crate) const BUTTONS: [&str; 4] = ["cut", "copy", "rename", "delete"];
 
 /// Whether the entry `key` can be a button of the icon row (#2350): one click, with an icon.
@@ -803,18 +802,28 @@ impl Plan {
         self.icons.iter().enumerate().filter_map(pin)
     }
 
-    /// Whether the icon row's buttons have their names under them: only while it has none but the
-    /// ones it is built with (#2350). It goes by what was put into the row, the ones of `hidden`
-    /// (`Settings::menu_hidden`) aside, not by what the menu at hand has of it or how long the
-    /// names are, so the row looks the same in every menu and every language.
-    pub(crate) fn names_buttons(&self, hidden: &[String]) -> bool {
-        let is_hidden = |key: &str| {
+    /// Expand can replace a default button and keep the four labelled slots. Other commands
+    /// and longer rows use compact icons (#2350). Decide once for the shared layout, excluding
+    /// hidden buttons and the slots retained for commands moved to More options.
+    pub(crate) fn names_buttons(&self, hidden: &[String], more: &[String]) -> bool {
+        let use_more = !more.is_empty() && !hidden.iter().any(|key| key == "more_options");
+        let omitted = |key: &str| {
             button_pin(key).map_or_else(
-                || hidden.iter().any(|h| h == key),
+                || {
+                    hidden.iter().any(|h| h == key)
+                        || (use_more && more.iter().any(|m| m == key))
+                },
                 |pin| hidden.iter().any(|h| item_of(h) == Some(pin)),
             )
         };
-        (self.icons.iter()).all(|key| BUTTONS.contains(key) || is_hidden(key))
+        self.icons
+            .iter()
+            .copied()
+            .filter(|key| !omitted(key))
+            .enumerate()
+            .all(|(ix, key)| {
+                ix < BUTTONS.len() && (key == "expand_folder" || BUTTONS.contains(&key))
+            })
     }
 
     /// The pinned commands that are rows, by pin key, with their places, in the layout's order.
@@ -1351,13 +1360,12 @@ mod tests {
         assert_eq!(plan.pins().len(), 1);
     }
 
-    /// The names go by what is in the icon row alone (#2350): the four it is built with, or fewer,
-    /// have them; one other takes them all away, and hidden it isn't in the row.
+    /// Other commands and pins use compact icons unless hidden (#2350).
     #[test]
     fn the_buttons_have_names_while_only_the_first_four_are_there() {
         let pinned = texts(&["A"]);
         let names = |stored: &[&str], hidden: &[&str]| {
-            Plan::of(&resolve(&texts(stored), &pinned)).names_buttons(&texts(hidden))
+            Plan::of(&resolve(&texts(stored), &pinned)).names_buttons(&texts(hidden), &[])
         };
         assert!(names(&["icon:cut", "icon:copy"], &[]));
         assert!(names(&["cut", "copy", "rename", "delete"], &[]));
@@ -1365,6 +1373,25 @@ mod tests {
         assert!(!names(&["icon:pin:A"], &[]));
         assert!(names(&["icon:shelf", "icon:pin:A"], &["shelf", "item:A"]));
         assert!(!names(&["icon:shelf", "icon:pin:A"], &["shelf"]));
+    }
+
+    #[test]
+    fn expand_keeps_labels_when_it_replaces_a_button() {
+        let plan = |keys: &[&str]| Plan::of(&resolve(&texts(keys), &[]));
+        let four = plan(&[
+            "icon:expand_folder",
+            "icon:copy",
+            "icon:delete",
+            "icon:cut",
+            "rename",
+        ]);
+        assert!(four.names_buttons(&[], &[]));
+        let five = plan(&["icon:expand_folder"]);
+        assert!(!five.names_buttons(&[], &[]));
+        let rename = texts(&["rename"]);
+        assert!(five.names_buttons(&rename, &[]));
+        assert!(five.names_buttons(&[], &rename));
+        assert!(!five.names_buttons(&texts(&["more_options"]), &rename));
     }
 
     /// The rows that were not entries of their own once (#2240): each went with the row before it.

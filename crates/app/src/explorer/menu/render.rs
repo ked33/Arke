@@ -617,11 +617,9 @@ impl Explorer {
             .children(button_key(access, menu.cues).map(|key| key_badge(key, enabled, command)))
     }
 
-    /// The row of icon buttons, at the top or the bottom of the level (#671): icon above label,
-    /// equal widths; the icon alone, with its name while the pointer rests on it or the keys are on
-    /// it, once the user put another command there (`ContextMenu::icons_only`). Resting on one
-    /// closes a submenu left open by the row beside it, as resting on any row without a submenu
-    /// does (#549).
+    /// The row of icon buttons at the top or bottom of the level (#671). Compact rows show
+    /// names on hover or keyboard focus (`ContextMenu::icons_only`). Resting on a button
+    /// without a submenu closes the submenu of the adjacent row (#549).
     fn render_action_row(
         menu: &ContextMenu,
         level: usize,

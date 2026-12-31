@@ -2298,6 +2298,66 @@ fn expand_is_a_single_folder_command_and_a_movable_button(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+fn expand_replacing_rename_keeps_four_full_size_buttons(cx: &mut TestAppContext) {
+    use crate::explorer::{MenuKind, Shown, menu_sample};
+
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\m", vec![dir("docs")]);
+    fs.insert_dir(Path::new(r"C:\m").join("docs"), vec![file("a.txt", 1)]);
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\m");
+    wait_until(cx, &view, "load", loaded(r"C:\m"));
+    rust_i18n::set_locale("zh-CN");
+    right_click(&view, cx, Some(0));
+    let mut built = folder_popup(cx, "menu-action-Copy");
+    let height = kit::bounds(&mut built, "menu-action-Copy").size.height;
+    cx.simulate_keystrokes("escape");
+
+    kit::change(cx, |s| {
+        s.menu_layout = [
+            "icon:expand_folder",
+            "icon:copy",
+            "icon:delete",
+            "icon:cut",
+            "rename",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    });
+    let expected = ["menu.expand_folder", "menu.copy", "menu.delete", "menu.cut"]
+        .map(|key| t!(key).into_owned());
+    let preview = menu_sample(MenuKind::Folder, &kit::current(cx));
+    let Some(Shown::Icons(buttons)) = preview.first() else {
+        panic!("the settings preview has no icon row");
+    };
+    assert!(buttons.iter().all(|b| b.named));
+    let labels: Vec<_> = buttons.iter().map(|b| b.label.to_string()).collect();
+    assert_eq!(labels, expected);
+
+    right_click(&view, cx, Some(0));
+    let mut menu = folder_popup(cx, "menu-action-ExpandFolder");
+    let (compact, buttons) = menu_customize::icon_buttons(&view, cx);
+    assert!(!compact);
+    let labels: Vec<_> = buttons.into_iter().map(|(label, _)| label).collect();
+    assert_eq!(labels, expected);
+    let expand = kit::bounds(&mut menu, "menu-action-ExpandFolder");
+    assert_eq!(expand.size.height, height);
+    for selector in ["menu-action-Copy", "menu-action-Delete", "menu-action-Cut"] {
+        let other = kit::bounds(&mut menu, selector);
+        assert_eq!(other.size.height, height, "{selector}");
+        assert!(
+            (other.size.width - expand.size.width).abs() <= px(1.),
+            "{selector}"
+        );
+    }
+    press(&mut menu, expand.center());
+    let _panel = folder_popup(cx, "folder-item-1-0");
+    cx.simulate_keystrokes("escape escape");
+    assert!(popups(cx).is_empty());
+    rust_i18n::set_locale("en");
+}
+
+#[gpui::test]
 fn folder_hover_is_delayed_and_cancelled_before_listing(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     let root = Path::new(r"C:\m");
