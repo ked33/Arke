@@ -1250,7 +1250,7 @@ menuorder.title:
 menuorder.access:
   en: "Access keys"
   zh-TW: "存取鍵"
-  zh-CN: "访问键"
+  zh-CN: "快捷键"
   de: "Zugriffstasten"
   es: "Teclas de acceso"
   pt-BR: "Teclas de acesso"

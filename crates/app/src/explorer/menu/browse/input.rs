@@ -188,7 +188,7 @@ impl Explorer {
         } else if let Some(activate) = middle {
             cx.emit(ExplorerEvent::OpenInNewTab { path: hit.path.clone(), activate });
         } else {
-            self.navigate_in_place(hit.path.clone(), cx);
+            self.navigate(hit.path.clone(), arke_core::NavKind::New, cx);
         }
         cx.notify();
     }

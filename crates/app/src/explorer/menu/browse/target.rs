@@ -140,8 +140,9 @@ impl Explorer {
         let Some(level) = parent.browse.levels.get(menu.child_level) else { return true };
         let dir = &level.path;
         match command {
-            C::Open if *folder => self.navigate_in_place(path.clone(), cx),
-            C::Open => self.open_file_elsewhere(path.clone(), cx),
+            // Folders use the regular Open command and its tab reuse policy. Files here
+            // are outside the pane's listing and have no view order to pass to the shell.
+            C::Open if !*folder => self.open_file_elsewhere(path.clone(), cx),
             C::Copy => self.put_paths_on_clipboard(vec![path.clone()], cx),
             C::Cut => self.cut_folder(path.clone(), cx),
             C::Rename => self.rename_child(path.clone(), window, cx),

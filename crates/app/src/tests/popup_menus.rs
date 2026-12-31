@@ -2469,6 +2469,73 @@ fn middle_click_preserves_the_chain_and_reuses_tabs(cx: &mut TestAppContext) {
     wait_until(cx, &active, "opened child", loaded(book.to_str().unwrap()));
 }
 
+/// Open docs/book from the menu on docs while a second tab already shows book.
+fn check_expanded_folder_open(
+    cx: &mut TestAppContext,
+    reuse: bool,
+    open: impl FnOnce(&Entity<Explorer>, &mut VisualTestContext, &mut VisualTestContext),
+) {
+    let fs = FakeFs::new();
+    let docs = Path::new(r"C:\m").join("docs");
+    let book = docs.join("book");
+    fs.insert_dir(r"C:\m", vec![dir("docs")]);
+    fs.insert_dir(&docs, vec![dir("book")]);
+    fs.insert_dir(&book, Vec::new());
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\m");
+    kit::change(cx, |s| s.one_tab_per_folder = reuse);
+    let source = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &source, "load", loaded(r"C:\m"));
+    let path = book.to_str().unwrap();
+    kit::open_tabs(&ws, cx, &[path]);
+    let existing = ws.update(cx, |ws, _| ws.active_view().clone());
+    ws.update_in(cx, |ws, window, cx| ws.activate(0, window, cx));
+    right_click(&source, cx, Some(0));
+    run_command(&source, cx, MenuCommand::ExpandFolder);
+    let mut panel = folder_popup(cx, "folder-item-1-0");
+    open(&source, cx, &mut panel);
+    cx.run_until_parked();
+    assert!(popups(cx).is_empty());
+    if reuse {
+        ws.update(cx, |ws, _| {
+            assert_eq!(ws.tab_views().count(), 1);
+            assert!(ws.active_view() == &existing);
+        });
+    } else {
+        wait_until(cx, &source, "opened in place", loaded(path));
+        ws.update(cx, |ws, cx| {
+            assert!(ws.active_view() == &source);
+            assert_eq!(tab_paths(ws, cx), [Some(book.clone()), Some(book)]);
+        });
+    }
+}
+
+#[gpui::test]
+fn clicking_an_expanded_folder_reuses_its_tab(cx: &mut TestAppContext) {
+    check_expanded_folder_open(cx, true, |_, _, panel| {
+        let at = kit::bounds(panel, "folder-item-1-0").center();
+        press(panel, at);
+    });
+}
+
+#[gpui::test]
+fn opening_an_expanded_folder_from_its_context_menu_reuses_its_tab(cx: &mut TestAppContext) {
+    check_expanded_folder_open(cx, true, |source, cx, panel| {
+        let at = kit::bounds(panel, "folder-item-1-0").center();
+        right_press(panel, at);
+        run_command(source, cx, MenuCommand::Open);
+    });
+}
+
+#[gpui::test]
+fn enter_on_an_expanded_folder_reuses_its_tab(cx: &mut TestAppContext) {
+    check_expanded_folder_open(cx, true, |_, cx, _| cx.simulate_keystrokes("enter"));
+}
+
+#[gpui::test]
+fn enter_on_an_expanded_folder_respects_disabled_tab_reuse(cx: &mut TestAppContext) {
+    check_expanded_folder_open(cx, false, |_, cx, _| cx.simulate_keystrokes("enter"));
+}
+
 #[gpui::test]
 fn folder_listing_filters_hidden_items_and_stops_ancestor_links(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
