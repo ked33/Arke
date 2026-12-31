@@ -872,6 +872,70 @@ fn the_preview_shows_the_bar_of_one_state(cx: &mut TestAppContext) {
     assert!(drawn(cx, "layout-piece-paste") && drawn(cx, "layout-piece-sync"));
 }
 
+/// The editor draws Up before the path box in a folder and over Home's disabled Up.
+#[gpui::test]
+fn up_can_be_hidden_in_a_folder_and_restored_on_home(cx: &mut TestAppContext) {
+    let (_ws, _view, cx) = open(cx);
+    let before = bounds(cx, "path-bar");
+    edit(cx);
+    tab_to(cx, &t!("nav.up"));
+    cx.simulate_keystrokes("space");
+    settle(cx);
+    assert!(drawn(cx, "layout-piece-up"));
+    assert_eq!(current(cx).pane_bar_hidden, ["up"]);
+    click(cx, "layout-done");
+    assert!(!drawn(cx, "up"));
+    let after = bounds(cx, "path-bar");
+    assert!(after.left() < before.left() && after.size.width > before.size.width);
+
+    open_home(cx, true);
+    settle(cx);
+    assert!(drawn(cx, "home-path-row") && !drawn(cx, "up"));
+    cx.dispatch_action(EditLayout);
+    settle(cx);
+    assert!(over(cx, "layout-piece-up", "up"));
+    assert!(!drawn(cx, "layout-piece-selection_more"));
+    click(cx, "layout-piece-up");
+    click(cx, "layout-done");
+    assert!(current(cx).pane_bar_hidden.is_empty());
+    assert!(drawn(cx, "up") && drawn(cx, "home-path-row"));
+}
+
+/// The overflow handle stays available even when a wide pane has nothing to fold.
+#[gpui::test]
+fn selection_more_toggles_in_place_without_opening_the_file_menu(cx: &mut TestAppContext) {
+    let (_ws, view, cx) = open(cx);
+    let handle = "layout-piece-selection_more";
+    edit(cx);
+    tab_to(cx, &read_as("sel.more", "layout.tag_selection"));
+    cx.simulate_keystrokes("alt-shift-left");
+    settle(cx);
+    assert!(current(cx).pane_bar_order.is_empty());
+    click(cx, "layout-scene-plain");
+    assert!(!drawn(cx, handle));
+    click(cx, "layout-scene-selected");
+    click(cx, handle);
+    assert!(drawn(cx, handle));
+    assert_eq!(current(cx).pane_bar_hidden, ["selection_more"]);
+    click(cx, "layout-done");
+
+    select_one(cx, &view);
+    edit(cx);
+    click(cx, "layout-scene-split");
+    click(cx, handle);
+    assert!(current(cx).pane_bar_hidden.is_empty());
+    assert!(view.update(cx, |v, _| v.context_menu.open.is_none()));
+    cx.simulate_keystrokes("delete");
+    settle(cx);
+    assert_eq!(current(cx).pane_bar_hidden, ["selection_more"]);
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    assert!(current(cx).pane_bar_hidden.is_empty());
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert_eq!(current(cx).pane_bar_hidden, ["selection_more"]);
+}
+
 /// With the tabs on top and every section hidden, the sidebar has nothing to show: its column
 /// goes, the panes take the window's width, its top row's buttons go to the pane bar and the
 /// title row starts with the mark and Settings. While the layout editor is open the column comes
@@ -932,7 +996,11 @@ fn a_split_tab_shows_both_panes_while_editing(cx: &mut TestAppContext) {
     );
     drag(cx, "layout-piece-sort", "layout-tray");
     assert_eq!(current(cx).pane_bar_hidden, ["sort"], "for both");
+    click(cx, "layout-piece-up");
+    click(cx, "layout-piece-selection_more");
     click(cx, "layout-done");
+    assert_eq!(current(cx).pane_bar_hidden, ["sort", "up", "selection_more"]);
+    assert!(!drawn(cx, "up"));
     assert_eq!(ws.update(cx, |ws, _| ws.pane_views().len()), 2);
 }
 

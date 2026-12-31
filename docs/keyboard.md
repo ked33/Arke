@@ -230,7 +230,7 @@ moved. Once it closes the keyboard goes back to where it was.
 | Home, End | First item, or Done |
 | Shift+Alt+Left, Right, Up, Down · Shift+Alt+Home, End | Move the item one place · to the first or last place; the navigation buttons go between the sidebar and the toolbar |
 | Delete | Hide the item (it stays where it is, faded) |
-| Enter or Space | Show the hidden item again; pick the choice; press the button |
+| Enter or Space | Toggle Up or the selection's More actions button, restore a hidden item, or activate the focused control |
 | Esc | Close the editor and put everything back as it was |
 
 ## Tags

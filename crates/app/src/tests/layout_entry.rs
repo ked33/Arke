@@ -135,6 +135,14 @@ fn a_hidden_item_listed_in_settings_shows_again(cx: &mut TestAppContext) {
     assert!(drawn(cx, "win-max"));
     assert!(!drawn(cx, "settings-layout-show-WindowMaximize"));
 
+    for item in [layout::Item::Up, layout::Item::SelectionMore] {
+        change(cx, |s| layout::set_hidden(s, item, true));
+        let show = format!("settings-layout-show-{item:?}");
+        click(cx, &show);
+        assert!(!drawn(cx, &show));
+        assert_eq!(current(cx).pane_bar_hidden, ["cut"]);
+    }
+
     click(cx, "settings-layout-show-Cut");
     assert!(current(cx).pane_bar_hidden.is_empty(), "Cut is shown again");
     assert!(!drawn(cx, "settings-layout-show-Cut"), "and off the list");

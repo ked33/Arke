@@ -193,6 +193,56 @@ fn a_hidden_button_comes_back_from_show_hidden_items(cx: &mut TestAppContext) {
     assert!(labels(cx).is_none(), "the menu closed");
 }
 
+/// The toolbar skips a hidden Up. The parent folder remains reachable by its shortcut.
+#[gpui::test]
+fn hiding_up_keeps_alt_up_working(cx: &mut TestAppContext) {
+    let (_ws, view, cx) = open(cx);
+    view.update(cx, |e, cx| {
+        e.navigate(PathBuf::from(OTHER), NavKind::New, cx);
+    });
+    wait_until(cx, &view, "sub", loaded(OTHER));
+    settle(cx);
+    side_menus::right_click(cx, "up");
+    pick(cx, &t!("layout.hide_item", name = t!("nav.up")));
+    assert!(!drawn(cx, "up"));
+    view.update_in(cx, Explorer::focus_toolbar);
+    settle(cx);
+    assert!(!keyboard_on(cx, "up"));
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    cx.simulate_keystrokes("alt-up");
+    wait_until(cx, &view, "parent", loaded(HERE));
+    assert_eq!(current(cx).pane_bar_hidden, ["up"]);
+}
+
+/// With all regular actions hidden, the fixed menu can go too. It has no move commands.
+#[gpui::test]
+fn the_last_selection_button_can_be_hidden_and_restored(cx: &mut TestAppContext) {
+    let (_ws, view, cx) = open(cx);
+    change(cx, |s| {
+        for &item in crate::layout::Region::PaneActions.items() {
+            crate::layout::set_hidden(s, item, true);
+        }
+    });
+    select_one(cx, &view);
+    let before = bounds(cx, "path-bar").size.width;
+    let hide = t!("layout.hide_item", name = t!("sel.more")).into_owned();
+    side_menus::right_click(cx, "sel-more");
+    let rows = labels(cx).expect("the selection overflow button's layout menu");
+    assert!(rows.contains(&hide));
+    assert!(!rows.contains(&t!("layout.move_left").into_owned()));
+    assert!(!rows.contains(&t!("layout.move_right").into_owned()));
+    pick(cx, &hide);
+    assert!(!drawn(cx, "sel-more") && !drawn(cx, "row-more"));
+    assert!(bounds(cx, "path-bar").size.width > before);
+    assert_eq!(view.update(cx, |v, _| v.selection.len()), 1);
+
+    side_menus::right_click(cx, "toggle-preview");
+    pick(cx, &t!("layout.show_hidden"));
+    pick(cx, &t!("sel.more"));
+    assert!(drawn(cx, "sel-more") && !drawn(cx, "sel-delete"));
+}
+
 /// Shift+Alt with Up on a section's heading moves the section among the ones shown: saved, the
 /// keyboard stays on the heading and a screen reader hears where it went. The tabs are a section
 /// too: moved above Network, Network is drawn below them.

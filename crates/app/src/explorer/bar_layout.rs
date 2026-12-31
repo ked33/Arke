@@ -230,7 +230,7 @@ impl Explorer {
     }
 
     /// A right click on the pane bar where no button of its own takes it (the room between its
-    /// buttons, View options, "⋯"): the bar's menu, without the rows for one button.
+    /// buttons, View options, the folder's "⋯"): the bar's menu, without the rows for one button.
     pub(super) fn bar_space(el: gpui::Div, cx: &Context<Self>) -> gpui::Div {
         el.on_mouse_down(
             MouseButton::Right,
@@ -284,7 +284,9 @@ impl Explorer {
         by_key: bool,
         cx: &mut Context<Self>,
     ) {
-        let shown = item.map_or_else(Vec::new, |item| self.bar_shown(item.region()));
+        let shown = item
+            .filter(|item| item.orderable())
+            .map_or_else(Vec::new, |item| self.bar_shown(item.region()));
         cx.emit(ExplorerEvent::LayoutMenu {
             item,
             shown,

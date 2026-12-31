@@ -26,8 +26,9 @@
 //! 6. with all of that folded, the path bar gives up its share and takes what is left
 //!    ([`RowLayout::squeezed`]).
 //!
-//! "⋯" is one per row: the selection's, or with nothing selected one among the view tools. With a
-//! selection, new folder is the first of its buttons to fold (#2385). The view options button,
+//! At most one "⋯" shows per row: the selection's (unless hidden in Edit layout), or with
+//! nothing selected one among the view tools. New folder is the first of the selection's
+//! buttons to fold (#2385). The view options button,
 //! the preview and split toggles, and with nothing selected new folder and paste, never fold: the
 //! flyout holds settings found nowhere else in the row's menus, and a toggle that changes the
 //! pane's width would fold away under the pointer that pressed it (and is the way out of a narrow
@@ -60,7 +61,7 @@ pub(super) struct SelectionParts {
     pub(super) buttons: Vec<f32>,
     /// What Copy to/Move to's labels add to the buttons (zero: they have none).
     pub(super) labels: f32,
-    /// "⋯".
+    /// Width of the selection's "⋯", zero when hidden in Edit layout.
     pub(super) more: f32,
     /// The gap between the row's pieces.
     pub(super) gap: f32,
@@ -75,9 +76,10 @@ pub(super) struct SelectionLayout {
     pub(super) hidden: usize,
     /// How many buttons there are.
     pub(super) buttons: usize,
-    /// Some of the view tools (Sort, the dual pane toggles) are in the selection's "⋯" too,
-    /// which shows even with every button drawn.
+    /// Some view tools (Sort, the dual pane toggles) have folded too.
     pub(super) tools: bool,
+    /// Whether the selection's overflow button is allowed to appear.
+    more_enabled: bool,
 }
 
 impl SelectionLayout {
@@ -86,12 +88,12 @@ impl SelectionLayout {
         ix >= self.hidden && ix < self.buttons
     }
 
-    /// "⋯" is drawn: some button, or some view tool, is in it.
+    /// Folded actions and tools share "⋯". It also stands in for an empty action list.
     pub(super) const fn more(&self) -> bool {
-        self.hidden > 0 || self.tools
+        self.more_enabled && (self.hidden > 0 || self.tools || self.buttons == 0)
     }
 
-    /// Every button is in "⋯": only "⋯" is drawn.
+    /// No regular selection button remains.
     pub(super) const fn folded(&self) -> bool {
         self.hidden >= self.buttons
     }
@@ -100,12 +102,12 @@ impl SelectionLayout {
 impl SelectionParts {
     /// How wide `layout` is drawn.
     pub(super) fn width(&self, layout: &SelectionLayout) -> f32 {
+        let more = if layout.more() { self.more } else { 0. };
         if layout.folded() {
-            return self.more;
+            return more;
         }
         let shown = &self.buttons[layout.hidden.min(self.buttons.len())..];
         let labels = if layout.labels { self.labels } else { 0. };
-        let more = if layout.more() { self.more } else { 0. };
         // The buttons and "⋯", a gap apart.
         let pieces = shown.len() + usize::from(layout.more());
         let buttons: f32 = shown.iter().sum();
@@ -117,17 +119,14 @@ impl SelectionParts {
     /// one before: the labels go, then the buttons one by one. `tools`: some view tools are in
     /// "⋯".
     fn steps(&self, tools: bool) -> impl Iterator<Item = SelectionLayout> + use<> {
-        let buttons = self.buttons.len();
-        let labels = self.labels > 0.;
-        let layout = move |labels, hidden| SelectionLayout {
-            labels,
-            hidden,
-            buttons,
-            tools,
+        let full = self.everything(tools);
+        let icons = SelectionLayout {
+            labels: false,
+            ..full
         };
-        [layout(labels, 0), layout(false, 0)]
+        [full, icons]
             .into_iter()
-            .chain((1..=buttons).map(move |hidden| layout(false, hidden)))
+            .chain((1..=full.buttons).map(move |hidden| SelectionLayout { hidden, ..icons }))
     }
 
     /// Everything drawn.
@@ -137,16 +136,16 @@ impl SelectionParts {
             hidden: 0,
             buttons: self.buttons.len(),
             tools,
+            more_enabled: self.more > 0.,
         }
     }
 
-    /// Just "⋯".
+    /// Just "⋯", or nothing if it was hidden.
     const fn folded(&self, tools: bool) -> SelectionLayout {
         SelectionLayout {
             labels: false,
             hidden: self.buttons.len(),
-            buttons: self.buttons.len(),
-            tools,
+            ..self.everything(tools)
         }
     }
 }
@@ -402,6 +401,7 @@ mod tests {
             hidden,
             buttons: 5,
             tools: false,
+            more_enabled: true,
         };
         (selection, false)
     }
@@ -431,6 +431,35 @@ mod tests {
         let squeezed = (layout(5).0, true);
         assert_eq!(at(517.), squeezed);
         assert_eq!(at(0.), squeezed);
+    }
+
+    #[test]
+    fn hiding_more_frees_the_button_and_its_gap_even_when_tools_fold() {
+        let parts = SelectionParts {
+            more: 0.,
+            ..measured()
+        };
+        let tools = parts.everything(true);
+        assert!(!tools.more());
+        assert!((parts.width(&tools) - 156.).abs() < 0.01);
+
+        // At this width the default layout has room only for "⋯". Delete now fits.
+        let (last, squeezed) = selection_at(SHARE + 28., SHARE, &parts);
+        assert!(!squeezed && last.hidden == 4 && !last.more());
+        let (empty, squeezed) = selection_at(SHARE, SHARE, &parts);
+        assert!(!squeezed && empty.folded() && !empty.more());
+        assert!(parts.width(&empty).abs() < 0.01);
+    }
+
+    #[test]
+    fn hiding_all_regular_actions_keeps_more_until_it_too_is_hidden() {
+        let mut parts = SelectionParts {
+            buttons: Vec::new(),
+            ..measured()
+        };
+        assert!(selection_at(1000., SHARE, &parts).0.more());
+        parts.more = 0.;
+        assert!(!selection_at(1000., SHARE, &parts).0.more());
     }
 
     /// #528: 0.10.1 folded every button anywhere between "● 1 ⋯" and everything fitting. Now
@@ -685,7 +714,7 @@ mod tests {
         fn parts()(
             buttons in prop::collection::vec(16_f32..120., 1..=6),
             labels in prop_oneof![Just(0_f32), 20_f32..240.],
-            more in 20_f32..32.,
+            more in prop_oneof![Just(0_f32), 20_f32..32.],
             gap in 0_f32..8.,
         ) -> SelectionParts {
             SelectionParts { buttons, labels, more, gap }
@@ -936,9 +965,8 @@ mod tests {
             }
         }
 
-        /// "⋯" shows exactly when something is in it: Sort, the toggles, or some of the
-        /// selection's buttons; once, with the selection's if there is one. The labels go before
-        /// any button.
+        /// Unless hidden, "⋯" holds Sort, the toggles or the selection's folded buttons.
+        /// The labels go before any button.
         #[test]
         fn more_shows_with_what_is_in_it(
             parts in row(),
@@ -946,9 +974,10 @@ mod tests {
             room in 0_f32..1600.,
         ) {
             let layout = row_layout(room, share, &parts);
-            if let Some(selection) = layout.selection {
+            if let (Info::Selection(parts), Some(selection)) = (&parts.info, layout.selection) {
                 let hidden = (0..selection.buttons).filter(|&ix| !selection.shows(ix)).count();
-                prop_assert_eq!(selection.more(), hidden > 0 || layout.tools_folded());
+                let needed = hidden > 0 || layout.tools_folded();
+                prop_assert_eq!(selection.more(), parts.more > 0. && needed);
                 prop_assert!(!layout.tools_more());
                 prop_assert_eq!(!selection.folded(), hidden < selection.buttons);
                 if hidden > 0 {

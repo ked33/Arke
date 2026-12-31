@@ -45,6 +45,7 @@ use super::{Explorer, ExplorerEvent, FocusFilter, GoUp};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::chrome::ChromeExt as _;
+use crate::layout::{Item, marks};
 use crate::theme;
 use crate::workspace::TooltipBelowExt as _;
 
@@ -149,7 +150,7 @@ pub(crate) fn title_name_width(name: &str, window: &Window) -> Pixels {
 
 /// Where a page's search box goes with the tabs in the title bar: its distance from the page's
 /// left edge and its width, those of the folder tab's path box in its pane bar as last drawn.
-/// Before any folder was drawn, the pane row's usual start (padding, Up, gap) and a usual width.
+/// Before any folder was drawn, use the pane row's padding and the space for Up if visible.
 fn page_search_slot(cx: &gpui::App) -> (Pixels, Pixels) {
     let bounds = cx
         .try_global::<PathBoxSlot>()
@@ -157,10 +158,17 @@ fn page_search_slot(cx: &gpui::App) -> (Pixels, Pixels) {
         .filter(|(path, _)| path.size.width > px(0.));
     match bounds {
         Some((path, bar)) => ((path.left() - bar.left()).max(px(0.)), path.size.width),
-        None => (
-            theme::s_8() + theme::h_ctl() + theme::s_4(),
-            theme::scaled_px(280.),
-        ),
+        None => {
+            let hidden = cx
+                .try_global::<crate::settings::GlobalSettings>()
+                .is_some_and(|g| crate::layout::is_hidden(Item::Up, &g.0.read(cx).settings));
+            let up = if hidden {
+                px(0.)
+            } else {
+                theme::h_ctl() + theme::s_4()
+            };
+            (theme::s_8() + up, theme::scaled_px(280.))
+        }
     }
 }
 
@@ -604,6 +612,23 @@ impl Explorer {
 
     // ───────────────────────── Pane row ─────────────────────────
 
+    /// Up precedes the path box. Home has no parent, but its disabled button keeps the
+    /// same alignment and provides a handle while editing there.
+    fn render_up_button(&self, window: &Window, cx: &Context<Self>) -> Option<AnyElement> {
+        let home = self.path_bar.home.is_some();
+        if !(self.display.bar.shows(Item::Up) || (home && marks::on_in(window))) {
+            return None;
+        }
+        let button = super::ghost_button(
+            "up",
+            Icon::ArrowUp,
+            !home && self.can_go_up(cx),
+            crate::commands::with_key(t!("nav.up"), "go_up", cx),
+            cx.listener(|this, _: &ClickEvent, w, cx| this.go_up(&GoUp, w, cx)),
+        );
+        Some(self.bar_item(Item::Up, button, cx))
+    }
+
     /// The pane's first row: Up, the path bar, the folder's or the selection's buttons, and the
     /// view buttons. What the pane is searched for is the search box's (`search_tokens.rs`).
     pub(super) fn render_pane_row(
@@ -613,8 +638,6 @@ impl Explorer {
     ) -> AnyElement {
         // The bar is the pane's own again, not Home's.
         self.path_bar.home = None;
-        // From a drive's root Up goes to Home (#878).
-        let can_up = self.can_go_up(cx);
         // How the row fits (#388, #474, #528), from the pane's width alone: the path bar keeps
         // its share whatever folder it shows, and collapses levels to fit its box.
         let selecting = !self.search.mode && !self.selection.is_empty();
@@ -645,14 +668,7 @@ impl Explorer {
         self.toolbar
             .begin(held, held && window.last_input_was_keyboard());
         // Up, the folder's or the selection's actions, the view buttons.
-        let up = super::ghost_button(
-            "up",
-            Icon::ArrowUp,
-            can_up,
-            crate::commands::with_key(t!("nav.up"), "go_up", cx),
-            cx.listener(|this, _: &ClickEvent, w, cx| this.go_up(&GoUp, w, cx)),
-        )
-        .into_any_element();
+        let up = self.render_up_button(window, cx);
         let info = match fold.selection {
             Some(layout) if selecting => self.render_selection_actions(layout, cx),
             _ => self.render_folder_actions(self.compact_bar(), cx),
@@ -664,8 +680,7 @@ impl Explorer {
             window.request_animation_frame();
         }
         let this = cx.entity().downgrade();
-        // A right click no button of the row takes (Up, the room around it) opens the bar's menu
-        // too, so "Edit layout…" is within reach of the whole bar.
+        // A right click between buttons opens the bar's menu too.
         Self::bar_space(div(), cx)
             .id("pane-row")
             .debug_selector(|| "pane-row".to_owned())
@@ -687,7 +702,7 @@ impl Explorer {
             .h(theme::h_ctx())
             .pl(theme::s_8())
             .pr(theme::s_12())
-            .child(up)
+            .children(up)
             .child(
                 div()
                     .relative()
@@ -727,18 +742,11 @@ impl Explorer {
         self.path_bar.home = Some(home);
         let path = self.render_path_slot(false, false, window, cx);
         let overlays = self.render_path_overlays(window, cx);
-        let up = super::ghost_button(
-            "up",
-            Icon::ArrowUp,
-            false,
-            crate::commands::with_key(t!("nav.up"), "go_up", cx),
-            |_, _, _| {},
-        )
-        .into_any_element();
+        let up = self.render_up_button(window, cx);
         // The navigation group where a folder's pane bar has it (moved there, or there because
         // the sidebar isn't drawn): Back steps through the pane's history, Home included, as
         // Alt+Left does here. Not while the layout editor is open, which arranges the pane bar.
-        let nav = (self.has_pane_nav(window, cx) && !crate::layout::marks::on_in(window))
+        let nav = (self.has_pane_nav(window, cx) && !marks::on_in(window))
             .then(|| self.render_pane_nav(window, cx))
             .flatten();
         let row = div()
@@ -752,7 +760,7 @@ impl Explorer {
             .h(theme::h_ctx())
             .pl(theme::s_8())
             .pr(theme::s_12())
-            .child(up)
+            .children(up)
             .child(div().flex().flex_1().min_w(path_min()).h_full().child(path))
             .children(search.map(crate::page_filter::title_slot))
             .children(overlays);

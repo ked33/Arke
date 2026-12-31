@@ -313,9 +313,11 @@ fn matches(rows: &[Row], query: &str, english: &dyn Fn(&str) -> Vec<String>) -> 
         for word in row.keywords {
             all.push('\n');
             // A locale key: its words in the UI language, and in English (#1118).
-            if ["settings.", "layout.", "sidebar.", "ops.", "window."]
-                .iter()
-                .any(|prefix| word.starts_with(*prefix))
+            if [
+                "settings.", "layout.", "sidebar.", "ops.", "window.", "nav.", "sel.",
+            ]
+            .iter()
+            .any(|prefix| word.starts_with(*prefix))
             {
                 all.push_str(&t!(*word).to_lowercase());
                 all.push('\n');

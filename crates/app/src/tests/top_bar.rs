@@ -1380,6 +1380,25 @@ fn a_narrow_pane_folds_the_selection_actions_into_a_menu(cx: &mut TestAppContext
     assert_eq!(menus(cx), 1, "⋯ opens the selection's menu");
 }
 
+/// Hiding the selection's menu applies to both panes, including the fully folded layout.
+/// With nothing selected the folder still has its own menu for folded tools.
+#[gpui::test]
+fn hiding_selection_more_leaves_the_folder_menu_alone(cx: &mut TestAppContext) {
+    let (ws, left, cx) = open_deep(cx, 1000.);
+    let right = split(&ws, &left, cx);
+    select_one(cx, &left);
+    select(cx, &right, true);
+    assert!(folded(cx));
+    super::kit::change_and_settle(cx, |s| {
+        crate::layout::set_hidden(s, crate::layout::Item::SelectionMore, true);
+    });
+    assert!(cx.debug_bounds("sel-more").is_none());
+    assert!(cx.debug_bounds("row-more").is_none());
+    select(cx, &right, false);
+    assert!(cx.debug_bounds("row-more").is_some());
+    assert!(cx.debug_bounds("sel-more").is_none());
+}
+
 /// #179: the Sort button sits in the pane row before the view switcher, and stays in split panes
 /// (where the switcher folds into the view options button), opening its own pane's flyout.
 #[gpui::test]

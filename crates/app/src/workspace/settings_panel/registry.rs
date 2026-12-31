@@ -777,6 +777,8 @@ pub(super) static ROWS: &[Row] = &[
         "window.maximize",
         "window.restore",
         "window.close",
+        "nav.up",
+        "sel.more",
         "ellipsis",
         "sidebar.tabs_to_side",
         "move tabs to sidebar",

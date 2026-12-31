@@ -533,13 +533,37 @@ impl Explorer {
         layout: SelectionLayout,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        // Keep measuring the slot even when every action folds and "⋯" is hidden.
+        let mut row = div()
+            .debug_selector(|| "selection-actions".to_owned())
+            .relative()
+            .child(self.info_probe())
+            .flex()
+            .items_center()
+            .gap(theme::s_4());
+        if layout.folded() {
+            row = row.flex_none();
+        } else {
+            row = self.selection_buttons(row.min_w_0().overflow_hidden(), layout, cx);
+        }
+        // Build this last so the toolbar's keyboard order matches the visible buttons.
+        if layout.more() {
+            row = row.child(self.bar_item(Item::SelectionMore, more_button("sel-more", cx), cx));
+        }
+        Self::bar_space(row, cx).into_any_element()
+    }
+
+    /// The selection's regular buttons in the user's order, before the fixed overflow button.
+    fn selection_buttons(
+        &self,
+        mut row: gpui::Div,
+        layout: SelectionLayout,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
         // Split view with both sides on different folders: Copy to/Move to take the room of the
         // regular buttons. Same folder: they'd copy items onto themselves, so they're left out and
         // the regular buttons come back. The ones the user hid aren't drawn at all.
         let order = self.selection_order();
-        if layout.folded() {
-            return self.render_folded_selection(cx);
-        }
         let shows = |act: Act| {
             order
                 .iter()
@@ -555,15 +579,6 @@ impl Explorer {
             .filter_map(|item| Act::of(*item))
             .any(&shows)
             || layout.more();
-        let mut row = div()
-            .debug_selector(|| "selection-actions".to_owned())
-            .relative()
-            .child(self.info_probe())
-            .flex()
-            .min_w_0()
-            .items_center()
-            .gap(theme::s_4())
-            .overflow_hidden();
         for item in actions {
             if *item == Item::Peer {
                 if let Some(peer) = self.render_peer_actions(
@@ -581,13 +596,7 @@ impl Explorer {
                 row = row.child(self.bar_item(*item, button, cx));
             }
         }
-        Self::bar_space(
-            row
-                // The buttons that didn't fit, in the selection's menu.
-                .when(layout.more(), |d| d.child(more_button("sel-more", cx))),
-            cx,
-        )
-        .into_any_element()
+        row
     }
 
     /// The selection's buttons in the order they move into "⋯" ([`hide_order`]): of items in an
@@ -728,7 +737,11 @@ impl Explorer {
         SelectionParts {
             buttons,
             labels: f32::from(labels),
-            more: f32::from(theme::h_ctl_sm()),
+            more: if self.display.bar.shows(Item::SelectionMore) {
+                f32::from(theme::h_ctl_sm())
+            } else {
+                0.
+            },
             gap: f32::from(theme::s_4()),
         }
     }
@@ -907,20 +920,6 @@ impl Explorer {
         self.row_fold.menu_from_more = true;
         self.open_context_menu(position, window, cx);
         self.row_fold.menu_from_more = false;
-    }
-
-    /// The selection in a narrow pane: "⋯" alone, which opens the selection's context menu under
-    /// it: open, cut, copy, rename, delete, copy or move to the other side are all there.
-    fn render_folded_selection(&self, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .debug_selector(|| "selection-actions".to_owned())
-            .relative()
-            .child(self.info_probe())
-            .flex()
-            .flex_none()
-            .items_center()
-            .child(more_button("sel-more", cx))
-            .into_any_element()
     }
 
     /// The other pane's folder, when copying or moving there makes sense: split view with the other

@@ -15,8 +15,8 @@
 //!   editor doesn't arrange (the file list) is faded, and each region has a faint accent wash
 //!   and edge with its name on a label at a corner clear of the other names. As the editor
 //!   opens the regions fade in lit and settle (not with animations off). Tooltips stay hidden.
-//! - The pane bar is the editor's own, over the pane's from after Up: a faded stand-in for the
-//!   path box, then every one of its buttons in the order arranged, the actions, a divider, the
+//! - The pane bar is the editor's own, over the pane's: Up, a faded stand-in for the path box,
+//!   then every one of its buttons in the order arranged, the actions, a divider, the
 //!   view tools, whether the bar draws them now or not. One the bar draws only in some state
 //!   has that state's badge; "Preview" in the dock shows the bar as it is with nothing
 //!   selected, with a selection, or in split view. A split tab shows both panes: the editor's
@@ -88,12 +88,14 @@ pub(in crate::workspace) const fn item_icon(item: Item) -> Icon {
         Item::WindowMaximize => Icon::WinMax,
         Item::WindowClose => Icon::WinClose,
         Item::SidebarToggle => Icon::Sidebar,
+        Item::Up => Icon::ArrowUp,
         Item::Paste => Icon::Paste,
         Item::NewFolder => Icon::FolderPlus,
         Item::Peer | Item::Copy => Icon::Copy,
         Item::Open => Icon::Open,
         Item::Cut => Icon::Cut,
         Item::Delete | Item::RecycleBin => Icon::Trash,
+        Item::SelectionMore => Icon::More,
         Item::Sort => Icon::Sort,
         Item::View => Icon::ViewList,
         Item::Sync => Icon::Link,
@@ -126,17 +128,21 @@ enum Scene {
 impl Scene {
     const ALL: [Self; 4] = [Self::All, Self::Plain, Self::Selected, Self::Split];
 
+    /// The items shown only with a selection, including the fixed overflow button.
+    const fn selection_only(item: Item) -> bool {
+        matches!(
+            item,
+            Item::Open | Item::Cut | Item::Copy | Item::Rename | Item::Delete | Item::SelectionMore
+        )
+    }
+
     /// Whether the pane bar draws `item` in this state.
     const fn shows(self, item: Item) -> bool {
         let folder = matches!(item, Item::Paste | Item::NewFolder);
-        let selection = matches!(
-            item,
-            Item::Open | Item::Cut | Item::Copy | Item::Rename | Item::Delete
-        );
         let split = matches!(item, Item::Peer | Item::Sync | Item::Compare);
         match self {
             Self::All => true,
-            Self::Plain => !selection && !split,
+            Self::Plain => !Self::selection_only(item) && !split,
             Self::Selected => !folder && !split,
             Self::Split => !folder,
         }
@@ -429,10 +435,12 @@ impl Arrangement {
             }
             sections.push(item);
         }
+        // Up has its own place before the path box, outside the two segments.
         let bar = |region| {
             layout::order(region, s)
                 .into_iter()
-                .filter(|i| scene.shows(*i))
+                .chain(region.fixed().iter().copied())
+                .filter(|i| *i != Item::Up && scene.shows(*i))
                 .collect()
         };
         let nav = layout::Navigation::of(s);
@@ -472,9 +480,10 @@ impl Arrangement {
         let mut stops: Vec<Stop> = self.nav_top.iter().map(|i| Stop::Piece(*i)).collect();
         stops.extend(places::with_places(&self.sections, &self.places));
         stops.extend(self.foot.iter().map(|i| Stop::Piece(*i)));
-        stops.extend(Item::FIXED_NAV.map(Stop::Piece));
+        stops.extend(Region::Nav.fixed().iter().copied().map(Stop::Piece));
         stops.extend(self.header.iter().copied().map(Stop::Piece));
         stops.extend(self.nav_pane.iter().map(|i| Stop::Piece(*i)));
+        stops.push(Stop::Piece(Item::Up));
         stops.extend(
             self.actions
                 .iter()
@@ -492,12 +501,13 @@ impl Arrangement {
     /// would be nowhere, with no ring and nothing read.
     fn drawn_stops(&self, drawn: &Drawn) -> Vec<Stop> {
         let mut stops = self.stops();
+        let pane_bar = drawn.contains_key(&Mark::PaneBar);
         stops.retain(|stop| match stop {
-            Stop::Piece(item) if self.window_pieces().any(|piece| piece == *item) => {
+            Stop::Piece(item) if self.window_pieces(pane_bar).any(|piece| piece == *item) => {
                 drawn.contains_key(&Mark::Item(*item))
             }
             // On the editor's own bar, drawn over the pane's.
-            Stop::Piece(_) => drawn.contains_key(&Mark::PaneBar),
+            Stop::Piece(_) => pane_bar,
             Stop::Place(key) => drawn.contains_key(&Mark::Place(*key)),
             Stop::Scene(_) | Stop::Tabs(_) | Stop::Reset | Stop::Cancel
             | Stop::Done => true,
@@ -506,15 +516,17 @@ impl Arrangement {
     }
 
     /// The items the window draws itself, which the editor puts its handles over: the
-    /// navigation group's and the sidebar's sections (the pane bar's are the editor's own).
-    fn window_pieces(&self) -> impl Iterator<Item = Item> + '_ {
+    /// navigation group, sidebar sections and Home's Up. In a folder the editor draws Up
+    /// on its own pane bar instead.
+    fn window_pieces(&self, pane_bar: bool) -> impl Iterator<Item = Item> + '_ {
         self.nav_top
             .iter()
             .chain(&self.header)
             .chain(&self.sections)
             .chain(&self.foot)
             .copied()
-            .chain(Item::FIXED_NAV)
+            .chain(Region::Nav.fixed().iter().copied())
+            .chain((!pane_bar).then_some(Item::Up))
     }
 }
 
@@ -841,7 +853,7 @@ fn over<E: Styled>(el: E, bounds: Bounds<Pixels>) -> E {
 /// locale key saying which.
 const fn context(item: Item) -> Option<&'static str> {
     Some(match item {
-        Item::Open | Item::Cut | Item::Copy | Item::Rename | Item::Delete => "layout.tag_selection",
+        _ if Scene::selection_only(item) => "layout.tag_selection",
         Item::Peer | Item::Sync | Item::Compare => "layout.tag_split",
         Item::Paste => "layout.tag_paste",
         _ => return None,
@@ -1641,6 +1653,9 @@ impl Paint {
             });
         // Where its label shows while the pointer is on it.
         let el = marks::mark(el, Mark::Tile(item));
+        if !item.orderable() {
+            return el.into_any_element();
+        }
         let el = self.drops(el, item, Target::Item(item), cx);
         self.reorder.item(item, el)
     }
@@ -1826,10 +1841,10 @@ impl Paint {
         Some(label.into_any_element())
     }
 
-    /// The handles over the window's own controls: the navigation group's and the sidebar's.
+    /// The handles over the window's own controls.
     fn pieces(&self, arrangement: &Arrangement, cx: &Context<Workspace>) -> Vec<AnyElement> {
         arrangement
-            .window_pieces()
+            .window_pieces(self.drawn.contains_key(&Mark::PaneBar))
             .filter_map(|item| {
                 let bounds = self.bounds(item)?;
                 Some(self.real(item, bounds, arrangement.is_hidden(item), cx))
@@ -1849,8 +1864,8 @@ impl Paint {
     }
 
     /// The editor's own pane bar over the active pane's, laid out as the pane's: the navigation
-    /// group's buttons put there (with "Drop here" while one is dragged and none are), Up and
-    /// the path box as faded stand-ins, then every one of its buttons in the order arranged (as
+    /// group's buttons put there (with "Drop here" while one is dragged and none are), Up,
+    /// the path box as a faded stand-in, then every one of its buttons in the order arranged (as
     /// `scene` shows the bar), the actions, a divider, the view tools, hidden ones faded. It
     /// wraps under the bar when the pane is too narrow. Each segment takes a button let go on
     /// it.
@@ -1897,7 +1912,11 @@ impl Paint {
                 .size_full(),
             )
             .children(nav)
-            .child(bar_lead())
+            .child(bar_lead(self.bar_tile(
+                Item::Up,
+                arrangement.is_hidden(Item::Up),
+                cx,
+            )))
             .child(tiles(
                 "layout-region-actions",
                 t!("layout.region_actions").into(),
@@ -1919,6 +1938,15 @@ impl Paint {
     /// on the active pane's (it takes no pointer of its own).
     fn other_pane_bar(&self, arrangement: &Arrangement) -> Option<AnyElement> {
         let area = Self::bar_area(*self.drawn.get(&Mark::OtherPaneBar)?);
+        let tile = |item: Item| {
+            let hidden = arrangement.is_hidden(item);
+            let tag = (!hidden && self.scene == Scene::All)
+                .then(|| context(item))
+                .flatten();
+            bar_button(item, hidden, tag.is_some())
+                .when(hidden, |d| d.child(badge("hidden")))
+                .when_some(tag, |d, tag| d.child(badge(tag)))
+        };
         let tiles = |items: &[Item]| {
             div()
                 .flex()
@@ -1927,23 +1955,20 @@ impl Paint {
                 .items_center()
                 .gap(theme::s_2())
                 .p(theme::s_2())
-                .children(items.iter().filter(|item| !item.window_button()).map(|item| {
-                    let hidden = arrangement.is_hidden(*item);
-                    let tag = (!hidden && self.scene == Scene::All)
-                        .then(|| context(*item))
-                        .flatten();
-                    bar_button(*item, hidden, tag.is_some())
-                        .relative()
-                        .when(hidden, |d| d.child(badge("hidden")))
-                        .when_some(tag, |d, tag| d.child(badge(tag)))
-                }))
+                .children(
+                    items
+                        .iter()
+                        .copied()
+                        .filter(|item| !item.window_button())
+                        .map(tile),
+                )
         };
         Some(
             bar_frame("layout-pane-bar-other", area)
                 .when(!arrangement.nav_pane.is_empty(), |d| {
                     d.child(tiles(&arrangement.nav_pane))
                 })
-                .child(bar_lead())
+                .child(bar_lead(tile(Item::Up)))
                 .child(tiles(&arrangement.actions))
                 .child(bar_divider())
                 .child(tiles(&arrangement.tools))
@@ -1985,29 +2010,15 @@ fn drop_slot() -> Div {
         )
 }
 
-/// Up and the path box as the editor's bar shows them: faded stand-ins in their places, which
-/// don't move.
-fn bar_lead() -> Div {
+/// Up stays before the path box, interactive on the active side only.
+fn bar_lead(up: impl IntoElement) -> Div {
     div()
         .flex()
         .flex_1()
         .min_w(theme::scaled_px(80.))
         .items_center()
         .gap(theme::s_4())
-        .child(
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .size(theme::h_ctl())
-                .child(
-                    svg()
-                        .path(Icon::ArrowUp.path())
-                        .size(theme::icon())
-                        .text_color(theme::text_disabled()),
-                ),
-        )
+        .child(up)
         .child(
             div()
                 .flex_1()
@@ -2400,8 +2411,7 @@ impl Workspace {
         self.layout_said(said, cx);
     }
 
-    /// Click, Enter or Space restores a hidden slot. For the fixed tab and window
-    /// buttons the same action also hides a visible one.
+    /// Click, Enter or Space restores a hidden slot. Fixed toggle buttons also hide this way.
     fn activate_layout_item(&mut self, item: Item, cx: &mut Context<Self>) {
         let said = change(cx, |s| {
             let hidden = layout::is_hidden(item, s);
@@ -2901,13 +2911,18 @@ mod tests {
                 Item::Cut,
                 Item::Copy,
                 Item::Rename,
-                Item::Delete
+                Item::Delete,
+                Item::SelectionMore,
             ]
         );
         assert!(!selected.tools.contains(&Item::Sync));
         let split = Arrangement::of(&s, Scene::Split);
         assert!(split.actions.contains(&Item::Peer) && split.tools.contains(&Item::Compare));
-        assert_eq!(Arrangement::of(&s, Scene::All).actions.len(), 8);
+        assert_eq!(split.actions.last(), Some(&Item::SelectionMore));
+        let all = Arrangement::of(&s, Scene::All);
+        let (last, movable) = all.actions.split_last().unwrap();
+        assert_eq!(*last, Item::SelectionMore);
+        assert_eq!(movable, Region::PaneActions.items());
     }
 
     /// Tab walks the sidebar's column first (its top row, its sections), the pane bar, the

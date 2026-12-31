@@ -12,7 +12,7 @@
 //!
 //! The pane bar has two segments that are ordered apart (R-3): its actions (the folder's and the
 //! selection's, which take turns) and its view tools. Up, the path bar, View options and "⋯" stay
-//! where they are; the pane bar folds into "⋯" by its own fixed ranks, whatever the order
+//! where they are. Up and the selection's "⋯" can be hidden without changing the folding order
 //! (`explorer/fold.rs`). Both panes of a split tab share one arrangement. The Recycle Bin, the
 //! Shelf and the Windows folders are sections of their own since 0.13 (#1026, #1028, #1081): an
 //! order stored before puts them after the favorites, where they were. The navigation group's
@@ -65,7 +65,7 @@ pub(crate) enum Area {
 pub(crate) enum Region {
     /// Ordered controls of the window and pane navigation groups.
     Nav,
-    /// The pane bar's actions, after the path bar.
+    /// The pane bar's actions, including Up before the path bar.
     PaneActions,
     /// The pane bar's view tools, after the divider.
     PaneTools,
@@ -95,6 +95,8 @@ pub(crate) enum Item {
     /// (#948): it can be hidden (Ctrl+B still works) but stays where it is, so it is in no
     /// region's order.
     SidebarToggle,
+    /// Fixed immediately before the address bar in folders and on Home.
+    Up,
     Paste,
     NewFolder,
     /// Copy to and Move to the other side, in split view (one item, as their divider ends them).
@@ -104,6 +106,8 @@ pub(crate) enum Item {
     Copy,
     Rename,
     Delete,
+    /// The selection's overflow menu, fixed after its actions. The folder's menu is separate.
+    SelectionMore,
     Sort,
     /// The view switcher (Details, Icons, Columns); hidden, View options stands in for it.
     View,
@@ -171,6 +175,21 @@ impl Region {
         }
     }
 
+    /// Controls with a visibility preference but no place in the stored order.
+    pub(crate) const fn fixed(self) -> &'static [Item] {
+        match self {
+            Self::Nav => &[
+                Item::SidebarToggle,
+                Item::CloseTab,
+                Item::WindowMinimize,
+                Item::WindowMaximize,
+                Item::WindowClose,
+            ],
+            Self::PaneActions => &[Item::Up, Item::SelectionMore],
+            Self::PaneTools | Self::Sidebar => &[],
+        }
+    }
+
     /// Whether its items sit side by side (moved left and right) rather than one above another.
     pub(crate) const fn across(self) -> bool {
         !matches!(self, Self::Sidebar)
@@ -189,11 +208,9 @@ impl Area {
 
     /// The items that can be hidden in it, including the fixed buttons outside the order.
     fn hideable(self) -> impl Iterator<Item = Item> {
-        let fixed = (self == Self::Nav).then_some(Item::FIXED_NAV);
         self.regions()
             .iter()
-            .flat_map(|r| r.items().iter().copied())
-            .chain(fixed.into_iter().flatten())
+            .flat_map(|r| r.items().iter().chain(r.fixed()).copied())
             // The optional tab buttons start off. Their placeholders in the editor
             // control visibility without populating "Show hidden items" on a fresh install.
             .filter(|item| {
@@ -221,17 +238,8 @@ impl Area {
 }
 
 impl Item {
-    /// Fixed handles that never participate in navigation placement or ordering.
-    pub(crate) const FIXED_NAV: [Self; 5] = [
-        Self::SidebarToggle,
-        Self::CloseTab,
-        Self::WindowMinimize,
-        Self::WindowMaximize,
-        Self::WindowClose,
-    ];
-
     /// Every item.
-    pub(crate) const ALL: [Self; 34] = [
+    pub(crate) const ALL: [Self; 36] = [
         Self::Back,
         Self::Forward,
         Self::Refresh,
@@ -245,6 +253,7 @@ impl Item {
         Self::WindowMaximize,
         Self::WindowClose,
         Self::SidebarToggle,
+        Self::Up,
         Self::Paste,
         Self::NewFolder,
         Self::Peer,
@@ -253,6 +262,7 @@ impl Item {
         Self::Copy,
         Self::Rename,
         Self::Delete,
+        Self::SelectionMore,
         Self::Sort,
         Self::View,
         Self::Sync,
@@ -284,6 +294,7 @@ impl Item {
             Self::WindowMaximize => "win_max",
             Self::WindowClose => "win_close",
             Self::SidebarToggle => "sidebar_toggle",
+            Self::Up => "up",
             Self::Paste => "paste",
             Self::NewFolder => "new_folder",
             Self::Peer => "peer",
@@ -292,6 +303,7 @@ impl Item {
             Self::Copy => "copy",
             Self::Rename => "rename",
             Self::Delete => "delete",
+            Self::SelectionMore => "selection_more",
             Self::Sort => "sort",
             Self::View => "view",
             Self::Sync => "sync",
@@ -324,14 +336,16 @@ impl Item {
             | Self::WindowMaximize
             | Self::WindowClose
             | Self::SidebarToggle => Region::Nav,
-            Self::Paste
+            Self::Up
+            | Self::Paste
             | Self::NewFolder
             | Self::Peer
             | Self::Open
             | Self::Cut
             | Self::Copy
             | Self::Rename
-            | Self::Delete => Region::PaneActions,
+            | Self::Delete
+            | Self::SelectionMore => Region::PaneActions,
             Self::Sort | Self::View | Self::Sync | Self::Compare | Self::Preview | Self::Split => {
                 Region::PaneTools
             }
@@ -354,16 +368,13 @@ impl Item {
     }
 
     /// Fixed controls toggle visibility directly in the layout editor.
-    pub(crate) const fn click_toggles(self) -> bool {
-        matches!(
-            self,
-            Self::CloseTab | Self::WindowMinimize | Self::WindowMaximize | Self::WindowClose
-        )
+    pub(crate) fn click_toggles(self) -> bool {
+        self != Self::SidebarToggle && !self.orderable()
     }
 
     /// Fixed controls cannot be dragged, swapped or moved with the keyboard.
-    pub(crate) const fn orderable(self) -> bool {
-        !matches!(self, Self::SidebarToggle) && !self.click_toggles()
+    pub(crate) fn orderable(self) -> bool {
+        !self.region().fixed().contains(&self)
     }
 
     /// These controls are shared by the whole window, even in split view.
@@ -389,6 +400,7 @@ impl Item {
             }
             Self::WindowClose => t!("window.close"),
             Self::SidebarToggle => t!("layout.sidebar_toggle"),
+            Self::Up => t!("nav.up"),
             Self::Paste => t!("ctx.paste"),
             Self::NewFolder => t!("ctx.new_folder"),
             Self::Peer => t!("layout.peer"),
@@ -397,6 +409,7 @@ impl Item {
             Self::Copy => t!("sel.copy"),
             Self::Rename => t!("sel.rename"),
             Self::Delete => t!("sel.delete"),
+            Self::SelectionMore => t!("sel.more"),
             Self::Sort => t!("view.sort"),
             Self::View => t!("layout.view"),
             Self::Sync => t!("compare.sync_tip"),
@@ -439,13 +452,14 @@ impl Item {
     }
 
     /// The item a pane bar button is (its toolbar id, `explorer/toolbar.rs`); `None` for the ones
-    /// that stay where they are (Up, "⋯").
+    /// that have no layout setting, such as the folder's "⋯".
     pub(crate) fn of_button(id: &str) -> Option<Self> {
         Some(match id {
             "back" => Self::Back,
             "forward" => Self::Forward,
             "refresh" => Self::Refresh,
             "edit-layout" => Self::EditLayout,
+            "up" => Self::Up,
             "paste" => Self::Paste,
             "new-folder" => Self::NewFolder,
             "sel-copy-peer" | "sel-move-peer" => Self::Peer,
@@ -454,6 +468,7 @@ impl Item {
             "sel-copy" => Self::Copy,
             "sel-rename" => Self::Rename,
             "sel-delete" => Self::Delete,
+            "sel-more" => Self::SelectionMore,
             "sort-options" => Self::Sort,
             // View options is part of the switcher, and stands in for it when it is hidden.
             "view-details" | "view-list" | "view-icons" | "view-columns" | "view-photos"
@@ -1092,14 +1107,41 @@ mod tests {
                 1,
                 "{item:?}"
             );
-            if item.orderable() {
-                assert!(item.region().items().contains(&item), "{item:?}");
-            }
+            assert_eq!(
+                item.region().items().contains(&item),
+                item.orderable(),
+                "{item:?}"
+            );
         }
         assert_eq!(Item::of_button("sel-move-peer"), Some(Item::Peer));
+        assert_eq!(Item::of_button("sel-more"), Some(Item::SelectionMore));
         assert_eq!(Item::of_button("view-options"), Some(Item::View));
-        assert_eq!(Item::of_button("up"), None);
+        assert_eq!(Item::of_button("up"), Some(Item::Up));
         assert_eq!(Item::of_button("row-more"), None);
+    }
+
+    #[test]
+    fn fixed_pane_buttons_save_visibility_independently_of_order() {
+        let mut s = Settings::default();
+        let items = [Item::Up, Item::SelectionMore];
+        for item in items {
+            assert!(item.click_toggles() && !item.orderable());
+            assert!(Bar::of(&s).shows(item));
+            set_hidden(&mut s, item, true);
+        }
+        assert_eq!(s.pane_bar_hidden, ["up", "selection_more"]);
+        assert!(s.pane_bar_order.is_empty());
+        assert!(s.nav_hidden.is_empty());
+        let bytes = serde_json::to_vec(&s).unwrap();
+        let mut read: Settings = serde_json::from_slice(&bytes).unwrap();
+        let bar = Bar::of(&read);
+        assert!(items.into_iter().all(|item| !bar.shows(item)));
+        let undo = reset(&mut read, Area::PaneBar);
+        assert!(is_builtin(Area::PaneBar, &read));
+        undo.restore(&mut read);
+        assert_eq!(hidden_items(Area::PaneBar, &read), items);
+        set_hidden(&mut read, Item::Up, false);
+        assert_eq!(hidden_items(Area::PaneBar, &read), [Item::SelectionMore]);
     }
 
     /// The Shelf and the Recycle Bin are in the sidebar's bottom row unless the user had put them
