@@ -185,14 +185,6 @@ macro_rules! settings {
             $(own_commands(&mut file, stringify!($commands), $commands);)*
             let File { mut keys, mut unread, kept: left } = file;
             *kept = left;
-            // A later valid entry for a chord wins, even across unknown entries.
-            let mut seen = [[[false; 8]; 6]; crate::mouse::MouseRegion::ALL.len()];
-            settings.mouse_shortcuts.reverse();
-            settings.mouse_shortcuts.retain(|b| {
-                let slots = &mut seen[b.region as usize][b.gesture as usize];
-                !std::mem::replace(&mut slots[usize::from(b.modifiers)], true)
-            });
-            settings.mouse_shortcuts.reverse();
             // What is left has no setting here. `HANDLED_KEYS`: migrations read those from the
             // raw file, or this version writes them itself, so keeping them would write them
             // twice or bring an old switch back. `OLD_KEYS`: the session an older version kept
@@ -203,6 +195,14 @@ macro_rules! settings {
                 !HANDLED_KEYS.contains(&key.as_str()) && !OLD_KEYS.contains(&key.as_str())
             });
             *other = keys;
+            // A later valid entry for a chord wins, even across unknown entries.
+            let mut seen = [[[false; 8]; 6]; crate::mouse::MouseRegion::ALL.len()];
+            settings.mouse_shortcuts.reverse();
+            settings.mouse_shortcuts.retain(|b| {
+                let slots = &mut seen[b.region as usize][b.gesture as usize];
+                !std::mem::replace(&mut slots[usize::from(b.modifiers)], true)
+            });
+            settings.mouse_shortcuts.reverse();
             // Keep the icon and close button usable, even for settings edited by hand.
             if !matches!(settings.tab_max_width, 0 | super::TAB_MIN_WIDTH..=4096) {
                 settings.tab_max_width = 0;

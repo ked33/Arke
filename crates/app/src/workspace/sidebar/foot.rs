@@ -115,23 +115,21 @@ pub(super) fn recycle_events<E: InteractiveElement + StatefulInteractiveElement>
     el: E,
     sidebar: &Sidebar,
 ) -> E {
-    el.map(|d| {
-        bind(
-            d,
-            Hit::Recycle,
-            sidebar.on_window(|this, e: &ClickEvent, window, cx| {
-                if !this.ctrl_clicked_page(PageKind::Recycle, e.modifiers(), window, cx) {
-                    this.open_recycle(false, window, cx);
-                }
-            }),
-            sidebar.on_window(|this, e: &MouseDownEvent, window, cx| {
-                this.open_page_in_background(PageKind::Recycle, e.modifiers.control, window, cx);
-            }),
-            sidebar.on_window(|this, e: &MouseDownEvent, _, cx| {
-                this.open_sidebar_menu(e.position, super::recycle_menu(cx), cx);
-            }),
-        )
-    })
+    bind(
+        el,
+        Hit::Recycle,
+        sidebar.on_window(|this, e: &ClickEvent, window, cx| {
+            if !this.ctrl_clicked_page(PageKind::Recycle, e.modifiers(), window, cx) {
+                this.open_recycle(false, window, cx);
+            }
+        }),
+        sidebar.on_window(|this, e: &MouseDownEvent, window, cx| {
+            this.open_page_in_background(PageKind::Recycle, e.modifiers.control, window, cx);
+        }),
+        sidebar.on_window(|this, e: &MouseDownEvent, _, cx| {
+            this.open_sidebar_menu(e.position, super::recycle_menu(cx), cx);
+        }),
+    )
 }
 
 impl Sidebar {
