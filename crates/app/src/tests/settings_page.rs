@@ -988,6 +988,31 @@ fn a_folder_of_your_choice_is_asked_for(cx: &mut TestAppContext) {
     assert_eq!(settings(cx).start_location, StartLocation::Folder);
     assert_eq!(settings(cx).start_folder, Some(p(r"C:\mine")));
     assert_eq!(dialogs(), asked);
+
+    #[cfg(windows)]
+    {
+        use crate::settings::WinELocation;
+        cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(1400.)));
+        settings_category(cx, &t!("settings.page_integration"));
+        press_as(cx, "Switch", &t!("settings.win_e"));
+        let title = t!("settings.win_e_location").into_owned();
+        shell.picks.lock().push(None);
+        list(cx, &title, "down");
+        let cancelled = wait(cx, &|_| dialogs() == asked + 1);
+        assert_eq!(cancelled.win_e_location, WinELocation::NewWindow);
+        assert!(cancelled.win_e_folder.is_none());
+
+        shell.picks.lock().push(Some(p(r"D:\my downloads")));
+        list(cx, &title, "down");
+        let now = wait(cx, &|s| s.win_e_folder.is_some());
+        assert_eq!(now.win_e_location, WinELocation::Folder);
+        assert_eq!(now.win_e_folder, Some(p(r"D:\my downloads")));
+        assert_eq!(now.start_folder, Some(p(r"C:\mine")));
+        assert_eq!(now.new_tab_folder, Some(p(r"C:\tabs")));
+        let requests = shell.pick_requests.lock();
+        let last = requests.last().unwrap();
+        assert!(last.folders && last.folder.is_none());
+    }
 }
 
 /// #1408: the weights the chosen font comes in are listed under it and apply at once; another

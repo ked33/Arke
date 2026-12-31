@@ -17,7 +17,7 @@ use super::{
     own_commands, reset, search, search_page, shortcuts, sorting, startup, tabs_sidebar,
 };
 use crate::assets::Icon;
-use crate::settings::{HomePart, Language, NewTabAction, Settings, StartLocation};
+use crate::settings::{HomePart, Language, NewTabAction, Settings, StartLocation, WinELocation};
 use crate::theme;
 
 use GroupId as G;
@@ -1563,6 +1563,31 @@ pub(super) static ROWS: &[Row] = &[
     // A key and an icon only Windows has.
     .when(|_| cfg!(windows))
     .holds(on_off!(win_e_opens_arke)),
+    Row::new(
+        (P::Integration, G::WindowsShell, 21),
+        "win-e-location",
+        "settings.win_e_location",
+        startup::win_e_location,
+    )
+    .sub()
+    .windows()
+    .when(|p| cfg!(windows) && p.s.win_e_opens_arke_now(crate::paths::is_portable()))
+    .holds(plain!(win_e_location, |s| label_of(
+        &startup::win_e_options(s.home_on()),
+        &s.win_e_location
+    ))),
+    Row::new(
+        (P::Integration, G::WindowsShell, 22),
+        "win-e-folder",
+        "settings.folder_to_open",
+        startup::win_e_folder,
+    )
+    .sub()
+    .when(|p| {
+        cfg!(windows)
+            && p.s.win_e_location == WinELocation::Folder
+            && p.s.win_e_opens_arke_now(crate::paths::is_portable())
+    }),
     Row::new(
         (P::Integration, G::WindowsShell, 30),
         "start-menu",

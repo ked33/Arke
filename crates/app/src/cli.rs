@@ -118,10 +118,8 @@ pub(crate) fn parse_args_from(mut it: impl Iterator<Item = std::ffi::OsString>) 
             Some("--no-resident") => args.resident = false,
             Some("--quit") => args.quit = true,
             Some("--background") => args.background = true,
-            // Win+E's registration (platform/windows/folder_handler.rs). It used to open Home; now
-            // Win+E starts like Arke itself, last tabs included (#73). The name stays: it is in the
-            // registry.
-            Some("--home") => {}
+            // Keep the registered Win+E verb distinct from a normal launch through handoff.
+            Some("--home") => args.page = Some(Page::Home),
             Some("--restore-explorer") => args.restore_explorer = true,
             Some(NEW_WINDOW_ARG) => args.new_window = true,
             Some(PLACE_ARG) => {
@@ -155,6 +153,10 @@ pub(crate) fn parse_args_from(mut it: impl Iterator<Item = std::ffi::OsString>) 
             _ if arg.is_empty() => {}
             _ => args.path = Some(path_arg(&arg)),
         }
+    }
+    // A specific command-line request always wins over the shell's default destination.
+    if args.path.is_some() || args.search.is_some() || args.bench.is_some() || args.new_window {
+        args.page = None;
     }
     // Updated in the background with no window open: the next window opens where the settings
     // say, as after any background start; there were no tabs to bring back.
@@ -305,7 +307,13 @@ mod arg_tests {
     #[test]
     fn home_and_restore_flags_are_not_paths() {
         let args = parse(&["--home"]);
-        assert!(args.page.is_none() && args.path.is_none() && !args.restore_explorer);
+        assert_eq!(args.page, Some(Page::Home));
+        assert!(args.path.is_none() && !args.restore_explorer);
+        for args in [["--home", "folder"], ["folder", "--home"]] {
+            let explicit = parse(&args);
+            assert_eq!(explicit.path, Some(PathBuf::from("folder")));
+            assert!(explicit.page.is_none());
+        }
         let args = parse(&["--restore-explorer"]);
         assert!(args.restore_explorer && args.path.is_none() && args.page.is_none());
     }

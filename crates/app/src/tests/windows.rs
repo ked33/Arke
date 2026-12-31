@@ -927,6 +927,69 @@ fn win_e_with_no_window_open_brings_back_the_last_session(cx: &mut TestAppContex
     assert_eq!(saved_firsts(cx), [p(r"C:\a"), p(r"C:\c")]);
 }
 
+/// The resident hook and the shell verb share the same choice. A normal launch still uses
+/// the new-window setting, and an explicit Home wins even with no previous window.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn win_e_has_its_own_destination_and_reuses_the_folder_tab(cx: &mut TestAppContext) {
+    use crate::open_request::{handle_open, open_win_e};
+    use crate::settings::WinELocation;
+    no_window_yet(cx);
+    let services = services(&fake_fs());
+    settings(cx, |s| {
+        s.single_window = true;
+        s.one_tab_per_folder = true;
+        s.start_location = StartLocation::Folder;
+        s.start_folder = Some(p(r"C:\a"));
+        s.win_e_location = WinELocation::HomePage;
+    });
+    assert!(cx.update(|cx| open_win_e(cx, &services, Instant::now())));
+    settle(cx);
+    let window = workspaces(cx)[0];
+    assert_eq!(page_of(window, cx), Some(t!("home.title").into_owned()));
+
+    settings(cx, |s| {
+        s.win_e_location = WinELocation::Folder;
+        s.win_e_folder = Some(p(r"C:\b"));
+    });
+    let shell = OpenRequest {
+        page: Some(crate::instance::Page::Home),
+        ..request(None, false)
+    };
+    assert!(cx.update(|cx| handle_open(cx, &services, shell, Instant::now())));
+    settle(cx);
+    assert_eq!(active_tab(window, cx), Some(p(r"C:\b")));
+    assert!(cx.update(|cx| handle_open(cx, &services, request(None, false), Instant::now())));
+    settle(cx);
+    assert_eq!(active_tab(window, cx), Some(p(r"C:\a")));
+    let before = tabs_of(window, cx).len();
+    assert!(cx.update(|cx| open_win_e(cx, &services, Instant::now())));
+    settle(cx);
+    assert_eq!(workspaces(cx).len(), 1);
+    assert_eq!(active_tab(window, cx), Some(p(r"C:\b")));
+    assert_eq!(tabs_of(window, cx).len(), before);
+}
+
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn win_e_uses_the_destination_even_when_settings_arrive_late(cx: &mut TestAppContext) {
+    no_window_yet(cx);
+    let services = services(&fake_fs());
+    assert!(cx.update(|cx| crate::open_request::open_win_e(cx, &services, Instant::now())));
+    cx.run_until_parked();
+    let window = workspaces(cx)[0];
+    settings(cx, |s| {
+        s.start_location = StartLocation::HomePage;
+        s.win_e_location = crate::settings::WinELocation::Folder;
+        s.win_e_folder = Some(p(r"C:\d"));
+    });
+    until(cx, "the Win+E folder", |cx| {
+        active_tab(window, cx) == Some(p(r"C:\d"))
+    });
+    assert_eq!(workspaces(cx).len(), 1);
+    assert_eq!(page_of(window, cx), None);
+}
+
 /// #2953: a window with a pinned tab is closed while another is open, then that one: the pinned tab
 /// comes back at the next start, in front of what the last window had. Unpinned there, it is gone
 /// for good.

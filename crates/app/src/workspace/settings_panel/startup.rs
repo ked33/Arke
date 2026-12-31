@@ -11,7 +11,7 @@ use gpui::{AnyElement, App, ClickEvent, Context, div, prelude::*};
 use super::rows::{Ui, card, choice_with, needs, set, sub_row, sub_row_with, switch, text_button};
 use super::{Browse, Page, SettingsEvent, SettingsPanel};
 use crate::assets::Icon;
-use crate::settings::{Settings, StartLocation};
+use crate::settings::{Settings, StartLocation, WinELocation};
 
 /// The locale keys of the start at login row and the application menu row: each system's own
 /// words ("Windows sign-in" and "Start menu" are not what Linux calls them).
@@ -259,30 +259,65 @@ fn admin_line(row: AnyElement, on: bool, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// Win+E too: a line of "Open folders in Arke", which it turns on.
+/// The portable copy takes only the key, without enabling the folder handler.
 pub(super) fn win_e(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
-    unless_portable(sub_row_with(
+    let portable = crate::paths::is_portable();
+    sub_row_with(
         t!("settings.win_e"),
-        Some(if p.s.keep_running {
-            t!("settings.win_e_desc")
-        } else {
+        Some(if !p.s.keep_running {
             t!("settings.also_keeps_running")
+        } else if portable {
+            t!("settings.win_e_portable")
+        } else {
+            t!("settings.win_e_desc")
         }),
-        // Off while Arke doesn't open folders, whatever was chosen before: it does nothing then
-        // (#34). The choice is kept for when folders open in Arke again.
-        switch(
-            "win-e",
-            p.s.win_e_opens_arke_now() && !crate::paths::is_portable(),
-            |st| {
-                let on = !st.win_e_opens_arke_now();
-                st.win_e_opens_arke = on;
-                // Only means something while Arke opens folders.
-                if on {
-                    st.open_folders(true);
-                }
+        switch("win-e", p.s.win_e_opens_arke_now(portable), move |st| {
+            st.toggle_win_e(portable);
+        }),
+    )
+}
+
+pub(super) fn win_e_options(home: bool) -> [(WinELocation, Cow<'static, str>); 3] {
+    [
+        (WinELocation::NewWindow, t!("settings.win_e_default")),
+        (
+            WinELocation::HomePage,
+            if home {
+                t!("home.title")
+            } else {
+                t!("settings.start_home")
             },
         ),
-    ))
+        (WinELocation::Folder, t!("settings.chosen_folder")),
+    ]
+}
+
+pub(super) fn win_e_location(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    sub_row(
+        t!("settings.win_e_location"),
+        choice_with(
+            "win-e-location",
+            &win_e_options(p.s.home_on()),
+            p.s.win_e_location,
+            unless_folder(
+                (WinELocation::Folder, p.s.win_e_folder_path().is_some()),
+                Browse::WinEFolder,
+                |st, v| st.win_e_location = v,
+                p.ui,
+            ),
+            None,
+            p.ui,
+        ),
+    )
+}
+
+pub(super) fn win_e_folder(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
+    folder_row(
+        "win-e-folder",
+        p.s.win_e_folder_path(),
+        Browse::WinEFolder,
+        cx,
+    )
 }
 
 /// The Start menu shortcut; not shown for an installed copy, whose installer made one.

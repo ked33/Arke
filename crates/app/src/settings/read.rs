@@ -228,7 +228,7 @@ settings! {
         sidebar_split show_hidden show_extensions show_thumbnails network_thumbnails status_marks
         tags_on tag_names
         sort_descending default_icon_size remember_folder_views keep_running open_folders_in_arke
-        win_e_opens_arke single_window swipe_nav fast_recycle optimize_delete fast_copy confirm_recycle
+        win_e_opens_arke win_e_folder single_window swipe_nav fast_recycle optimize_delete fast_copy confirm_recycle
         warn_extension_change queue_same_drive verify_copies external_copy
         folder_sizes hide_dotfiles show_protected single_click point_to_select archives_as_folders show_checkboxes
         status_chip group_rows group_folders_own details_tree full_dates show_modified show_created column_widths
@@ -245,7 +245,7 @@ settings! {
     lenient:
         tab_layout tab_strip_place edit_layout_swap arke_logo_place new_tab last_tab density
         search_default theme dark_shade file_icons accent
-        tint material copy_path_style start_location sort_by folders default_view nav_scope
+        tint material copy_path_style start_location win_e_location sort_by folders default_view nav_scope
         language drag_default update_channel_choice group_by;
     lists:
         mouse_shortcuts pinned favorite_groups favorite_files search_network search_network_excluded

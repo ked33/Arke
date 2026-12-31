@@ -380,6 +380,8 @@ enum Startup {
     Done,
     /// Opened without a path: go where "New windows open to" says.
     Default,
+    /// The shell's Win+E action arrived before the destination was read.
+    WinE,
     /// The first window, opened on a folder before the settings were read, or a window opened for
     /// a search: with "Last tabs" the last session comes back around it, otherwise only the pinned
     /// tabs.

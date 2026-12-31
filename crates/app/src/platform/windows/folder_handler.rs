@@ -234,11 +234,16 @@ fn settings_dir() -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-/// Whether this process may change how the shell opens folders (the registration, the Win+E
-/// hook); live checks and test runs turn it off through the environment.
+/// Whether this process may register shell verbs.
 pub(crate) fn shell_allowed() -> bool {
-    // A portable copy leaves the registry alone, even to undo (#345).
     !crate::paths::is_portable() && allowed_here(|name| std::env::var_os(name).is_some())
+}
+
+/// Portable copies can take the key without changing the registry. Live checks can explicitly
+/// opt into just the hook while leaving shell registration disabled.
+pub(crate) fn key_hook_allowed() -> bool {
+    std::env::var_os("ARKE_WIN_E_HOOK").is_some()
+        || allowed_here(|name| std::env::var_os(name).is_some())
 }
 
 /// Live checks (`ARKE_TAKEOVER_TEST_ROOT`) and `ARKE_NO_FOLDER_HANDLER` never touch the shell

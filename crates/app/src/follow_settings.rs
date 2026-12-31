@@ -10,7 +10,7 @@ use gpui::App;
 
 use crate::explorer::Services;
 use crate::global_search::GlobalSearch;
-use crate::open_request::{answer_taken_over, note_open_by, open_fresh};
+use crate::open_request::{answer_taken_over, note_open_by, open_win_e};
 use crate::{
     child_hosts, drive_check, explorer, media, menu_rows, paths, platform, remote_shell, settings,
     system_look, theme, type_facts, update, update_route, workspace,
@@ -259,115 +259,54 @@ pub(crate) fn follow_takeover_setting(
         .detach();
 }
 
-/// "Win+E opens Arke too" on PCs where Windows sends Win+E straight to File Explorer instead of
-/// asking the registration (`platform/src/windows/e_hook.rs`, #34): while the setting is on and Arke stays in the
-/// background, a keyboard hook takes Win+E there. Everywhere else the registration does the job and
-/// no hook runs. Windows can switch that path on or off when Explorer restarts, so it is read again
-/// when the registry says it changed or Explorer restarted (`DirectLaunchWatch`), not on a timer, and
-/// only while the setting is on (one registry read, off the UI thread).
+/// Take Win+E in the resident process on every Windows version. The shell verb remains a
+/// fallback when the hook can't receive the key. Changing the destination needs no reinstall.
 pub(crate) fn follow_win_e_hook(
     store: &gpui::Entity<settings::SettingsStore>,
     services: &Services,
     cx: &mut App,
 ) {
-    use std::cell::{Cell, RefCell};
-    use std::rc::Rc;
-    // `ARKE_WIN_E_HOOK` acts as if Windows sent Win+E straight to File Explorer, so the hook can be
-    // checked end to end on a PC without that (live checks also set `ARKE_NO_FOLDER_HANDLER`).
-    let forced = std::env::var_os("ARKE_WIN_E_HOOK").is_some();
-    if !forced && !platform::takeover::registration_allowed() {
+    if !platform::takeover::key_hook_allowed() {
         return;
     }
+    let portable = paths::is_portable();
     let (tx, rx) = flume::bounded::<()>(4);
     let services = services.clone();
+    let current = store.downgrade();
     cx.spawn(async move |cx| {
         while rx.recv_async().await.is_ok() {
-            // Logged here rather than in the hook, which must answer Windows at once. Only this
-            // key is ever logged.
-            note_open_by("Win+E hook", "took Win+E");
-            // Like starting Arke: where Settings › "New windows open to" says, last tabs
-            // included (#73); in single window mode, a tab there.
-            cx.update(|cx| open_fresh(cx, &services, Instant::now()));
+            let Some(store) = current.upgrade() else {
+                break;
+            };
+            cx.update(|cx| {
+                // A queued release may arrive after the switch was turned off.
+                if !store.read(cx).settings.win_e_opens_arke_now(portable) {
+                    return;
+                }
+                note_open_by("Win+E hook", "took Win+E");
+                if !open_win_e(cx, &services, Instant::now()) {
+                    platform::tray::notify("Arke", &t!("settings.win_e_failed"));
+                }
+            });
         }
     })
     .detach();
-    let hook: Rc<RefCell<Option<platform::takeover::KeyHook>>> = Rc::default();
-    // `None` until first read, so the first answer is logged as well as each change: a report
-    // then says which way Win+E was meant to go even where the hook never ran (#1384).
-    let direct_launch = Rc::new(Cell::new(None::<bool>));
-    // A request to read the state again, from the watch below.
-    let (recheck_tx, recheck_rx) = flume::bounded::<()>(1);
-    // Only while the setting is on: with it off nobody needs the state.
-    let watch: Rc<RefCell<Option<platform::takeover::DirectLaunchWatch>>> = Rc::default();
-    let apply = {
-        let direct_launch = Rc::clone(&direct_launch);
-        move |store: &settings::SettingsStore| {
-            // Before settings load the values are defaults.
-            if !store.loaded {
-                return;
-            }
-            let on = store.settings.win_e_opens_arke_now();
-            // The platform logs a File Explorer at Home or This PC with no hook running only
-            // while Win+E is to open Arke.
-            platform::takeover::set_key_wanted(on);
-            let mut watch = watch.borrow_mut();
-            if on && watch.is_none() {
-                *watch = platform::takeover::DirectLaunchWatch::start(recheck_tx.clone());
-                if watch.is_some() {
-                    // The state may have changed while nothing watched it.
-                    let _ = recheck_tx.try_send(());
-                }
-            } else if !on {
-                *watch = None;
-            }
-            drop(watch);
-            let wanted = on && direct_launch.get() == Some(true);
-            let mut hook = hook.borrow_mut();
-            if wanted && hook.is_none() {
-                *hook = platform::takeover::KeyHook::start(tx.clone());
-            } else if !wanted && hook.is_some() {
-                *hook = None;
-            }
+    let mut hook = None;
+    let mut apply = move |store: &settings::SettingsStore| {
+        if !store.loaded {
+            return;
+        }
+        let on = store.settings.win_e_opens_arke_now(portable);
+        platform::takeover::set_key_wanted(on);
+        if on && hook.is_none() {
+            hook = platform::takeover::KeyHook::start(tx.clone());
+        } else if !on {
+            hook = None;
         }
     };
-    let apply = Rc::new(apply);
-    {
-        let apply = Rc::clone(&apply);
-        cx.observe(store, move |store, cx| apply(store.read(cx)))
-            .detach();
-    }
-    let store = store.downgrade();
-    cx.spawn(async move |cx| {
-        // Read once at the start, then whenever the watch says Windows changed the state.
-        loop {
-            let before = direct_launch.get();
-            let (active, details) = cx
-                .background_executor()
-                .spawn(async move {
-                    let active = forced || platform::takeover::key_skips_handler();
-                    // What the check read, only when its answer changes: a few registry reads.
-                    let details = (before != Some(active))
-                        .then(platform::takeover::key_skips_handler_details);
-                    (active, details)
-                })
-                .await;
-            direct_launch.set(Some(active));
-            if let Some(details) = details {
-                log::info!(
-                    "Win+E: Windows direct launch {} ({details})",
-                    if active { "on" } else { "off" }
-                );
-            }
-            let Some(store) = store.upgrade() else {
-                return;
-            };
-            cx.update(|cx| apply(store.read(cx)));
-            if recheck_rx.recv_async().await.is_err() {
-                return;
-            }
-        }
-    })
-    .detach();
+    apply(store.read(cx));
+    cx.observe(store, move |store, cx| apply(store.read(cx)))
+        .detach();
 }
 
 /// The pinned and recent folders the jump list shows.

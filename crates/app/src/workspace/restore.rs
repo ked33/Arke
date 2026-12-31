@@ -262,8 +262,14 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        let startup = match std::mem::replace(&mut self.startup, Startup::Done) {
+            Startup::WinE => {
+                let target = store.read(cx).settings.win_e_target();
+                self.start_win_e(target, window, cx)
+            }
+            startup => startup,
+        };
         let store = store.read(cx);
-        let startup = std::mem::replace(&mut self.startup, Startup::Done);
         let start = crate::update::start_location(store.settings.start_location);
         crate::update::start_handled();
         // The last session, as read with the settings: a copy, so nothing holds it while the tabs
@@ -408,6 +414,31 @@ impl Workspace {
             Startup::Default
         };
         self.place_from_settings(startup, start, settings, last, cx)
+    }
+
+    /// Keep the shell's destination pending until the normal settings read completes.
+    pub(crate) fn win_e_when_read(&mut self) {
+        if self.startup == Startup::Default {
+            self.startup = Startup::WinE;
+        }
+    }
+
+    /// Resolve a late Win+E destination before restoring pinned tabs or the last session.
+    fn start_win_e(
+        &mut self,
+        target: Option<arke_core::takeover::Target>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Startup {
+        match target {
+            None => return Startup::Default,
+            Some(arke_core::takeover::Target::Folder(path)) => {
+                self.active_view()
+                    .update(cx, |v, cx| v.navigate_in_place(path, cx));
+            }
+            Some(page) => self.show_taken_over(page, Vec::new(), window, cx),
+        }
+        Startup::AroundAsked
     }
 
     /// The first window, opened on a folder before the settings were read: once they are, the last

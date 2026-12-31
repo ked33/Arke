@@ -35,7 +35,7 @@ use crate::assets::Icon;
 use crate::keynav::KeyStop as _;
 use crate::redraw::Stores;
 use crate::scrollbar::ScrollbarDrag;
-use crate::settings::{Accent, NewTabAction, Settings, SettingsStore, StartLocation};
+use crate::settings::{Accent, NewTabAction, Settings, SettingsStore, StartLocation, WinELocation};
 use crate::text_input::TextInput;
 use crate::theme;
 
@@ -285,6 +285,8 @@ pub(super) enum Browse {
     ImportSettings,
     /// The folder new windows open on (#1841).
     StartFolder,
+    /// The folder requested by Win+E, independent of new windows and tabs.
+    WinEFolder,
     /// The folder new tabs open on (#781).
     NewTabFolder,
 }
@@ -299,6 +301,7 @@ impl Browse {
         };
         let (title, filter_name, patterns, folder) = match self {
             Self::StartFolder => return folder_request(&s.start_folder),
+            Self::WinEFolder => return folder_request(&s.win_e_folder),
             Self::NewTabFolder => return folder_request(&s.new_tab_folder),
             Self::BackgroundImage => (
                 t!("settings.background_pick_title"),
@@ -649,6 +652,10 @@ impl Workspace {
             Browse::StartFolder => set(cx, |s| {
                 s.start_folder = Some(path);
                 s.start_location = StartLocation::Folder;
+            }),
+            Browse::WinEFolder => set(cx, |s| {
+                s.win_e_folder = Some(path);
+                s.win_e_location = WinELocation::Folder;
             }),
             Browse::NewTabFolder => set(cx, |s| {
                 s.new_tab_folder = Some(path);

@@ -410,10 +410,11 @@ fn open_target_in(
     {
         return Some(host);
     }
-    // Win+E (File Explorer's Home) with no window open: Arke starting, as "New windows open to"
-    // says (the last session, say).
-    let asked =
-        (target != Target::Home || last_window(cx).is_some()).then_some(Asked { target, select });
+    // An Explorer window taken over at Home can stand for ordinary startup. An explicit
+    // request for Arke's Home must show it even when no window is open yet.
+    let implicit_home =
+        explorer_thread.is_some() && target == Target::Home && last_window(cx).is_none();
+    let asked = (!implicit_home).then_some(Asked { target, select });
     let window = open_explorer_window(cx, services, asked, None, Instant::now(), received)?;
     let shown = window.update(cx, |_, window, _| {
         bring_to_front(window, explorer_thread);
@@ -456,7 +457,30 @@ fn show_in_tab(
     shown.is_ok()
 }
 
-/// Arke asked to open with no folder (Win+E, Arke started again): in single window mode a tab in
+/// Both the hook and the registered shell verb reach this process with no folder argument.
+/// Resolve the live preference here, keeping normal startup and ordinary launches independent.
+pub(crate) fn open_win_e(cx: &mut App, services: &Services, received: Instant) -> bool {
+    let store = settings::SettingsStore::global(cx);
+    if !store.read(cx).loaded {
+        // A slow settings file shouldn't delay the first window or cause a second disk read.
+        let Some(handle) = open_explorer_window(cx, services, None, None, received, Some(received))
+        else {
+            return false;
+        };
+        let shown = handle.update(cx, |workspace, window, _| {
+            workspace.win_e_when_read();
+            bring_to_front(window, None);
+        });
+        cx.activate(true);
+        return shown.is_ok();
+    }
+    match store.read(cx).settings.win_e_target() {
+        Some(target) => open_target_timed(cx, services, target, &[], None, Some(received)),
+        None => open_fresh(cx, services, received),
+    }
+}
+
+/// Arke asked to open with no folder (Win+E by default). In single window mode, a tab in
 /// the window used last, on what "New windows open to" says ([`fresh_tab`]); otherwise a window
 /// started like Arke itself.
 pub(crate) fn open_fresh(cx: &mut App, services: &Services, received: Instant) -> bool {
@@ -505,7 +529,9 @@ pub(crate) fn handle_open(
     // there, at the cost of File Explorer's "Open in new window" giving a tab too (#2300). Arke's
     // own "Open in new window" and `--new-window` don't come from the handler.
     let new_window = open.new_window && !(open.from_handler && tab_host(cx).is_some());
-    if let Some(page) = open.page {
+    if open.page == Some(Page::Home) {
+        !act_on(cx, &Target::Home) || open_win_e(cx, services, received)
+    } else if let Some(page) = open.page {
         // A request that keeps coming back opens nothing more; it counts as handled, or the
         // sender would open a window itself.
         !act_on(cx, &page.target()) || open_target(cx, services, page.target(), &[], None)

@@ -28,8 +28,8 @@ use gpui::{App, Entity};
 use parking_lot::Mutex;
 
 pub(crate) use super::super::unported::takeover::{
-    DirectLaunchWatch, KeyHook, ShowInFolder, Watcher, admin_programs_status, catch_show_in_folder,
-    fix_admin_programs, key_skips_handler, key_skips_handler_details, set_key_wanted,
+    KeyHook, ShowInFolder, Watcher, admin_programs_status, catch_show_in_folder,
+    fix_admin_programs, key_skips_handler, set_key_wanted,
 };
 
 use crate::instance::{self, OpenRequest, Request, SendOutcome};

@@ -1,4 +1,4 @@
-//! Win+E where Windows no longer asks the registration (#34).
+//! Resident Win+E handling, including Windows versions that skip the registration (#34).
 //!
 //! "Win+E opens Arke too" registers Arke for the `opennewwindow` verb of
 //! `{52205fd8-...}` (`folder_handler.rs`). Since late 2026 Windows rolls out a "direct launch"
@@ -6,8 +6,8 @@
 //! `HKCU\...\Explorer\SessionInfo\<session>\DirectLaunchHandlers` (`microsoft.windows.explorer`)
 //! and never looks at the verb, so the registration is in place but File Explorer opens anyway.
 //!
-//! Only on those PCs, and only while Arke keeps running in the background, a low-level keyboard
-//! hook takes Win+E before Explorer sees it and opens an Arke window instead. Nothing flashes:
+//! While enabled, the resident hook handles Win+E in process on both paths. It masks Start on
+//! the first E down, absorbs repeats and requests one open on E up, even if Win came up first.
 //! Explorer never gets the key. Other programs' keyboard hooks still see it, only see it, so a
 //! launcher that opens on the Windows key alone knows it wasn't alone (`answer`, #1143); the
 //! Start menu gets an unassigned key instead (`mask_start_menu`). The hook acts on nothing but
@@ -46,10 +46,9 @@
 //!   Arke's answer is late and Windows may remove Arke's hook for it. The hook times its whole
 //!   answer and is installed again when one took too long (`SLOW_BY`).
 //!
-//! Where no hook runs because Windows doesn't seem to send Win+E straight to File Explorer, a File
-//! Explorer opening at Home or This PC while "Win+E opens Arke too" is on logs what the check read
-//! (`direct_launch_details`), so a report shows why Win+E went past the registration (#1384).
+//! If the hook cannot run, the registered shell verb still works on PCs without direct launch.
 
+use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -73,7 +72,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{Owned, PCWSTR};
 
-use super::reg_watch::{Event, RegistryWatch, Watched};
+use super::reg_watch::Event;
 
 const VK_E: u16 = 0x45;
 const VK_LWIN: u16 = 0x5B;
@@ -204,9 +203,11 @@ pub(crate) fn describe_direct_launch(
 pub(crate) enum Verdict {
     /// Not ours: Windows and the foreground program get it as usual.
     Pass,
-    /// Win+E: keep it from Explorer and open Arke.
+    /// First E down: block Explorer and mask Start before either key can come up.
+    Arm,
+    /// Matching E up: block it and request one open.
     Open,
-    /// The rest of a Win+E already handled (key repeat, the E release): keep it from Explorer.
+    /// A repeat of the E we already took.
     Swallow,
 }
 
@@ -246,7 +247,7 @@ pub(crate) fn decide(
     }
     if !down {
         return if std::mem::take(e_taken) {
-            Verdict::Swallow
+            Verdict::Open
         } else {
             Verdict::Pass
         };
@@ -256,9 +257,9 @@ pub(crate) fn decide(
     }
     // Plain Win+E only: Win+Shift+E, Ctrl+Win+E and the like belong to other programs.
     let win = win_seen || held(VK_LWIN) || held(VK_RWIN);
-    if win && !held(VK_SHIFT) && !held(VK_CONTROL) && !held(VK_MENU) {
+    if win && !held(VK_E) && !held(VK_SHIFT) && !held(VK_CONTROL) && !held(VK_MENU) {
         *e_taken = true;
-        Verdict::Open
+        Verdict::Arm
     } else {
         Verdict::Pass
     }
@@ -312,7 +313,7 @@ pub(crate) fn step(
     Step {
         verdict,
         late,
-        by_seen: verdict == Verdict::Open && !held(VK_LWIN) && !held(VK_RWIN),
+        by_seen: verdict == Verdict::Arm && !held(VK_LWIN) && !held(VK_RWIN),
     }
 }
 
@@ -383,11 +384,13 @@ pub(crate) fn plan(since_ms: u64, late: bool, asked: bool) -> Plan {
     }
 }
 
-/// Where the hook sends Win+E presses; set while a hook runs.
-static TARGET: OnceLock<Mutex<Option<flume::Sender<()>>>> = OnceLock::new();
-static E_TAKEN: AtomicBool = AtomicBool::new(false);
-/// When the hook saw a Windows key go down; 0 when none is ([`win_seen`]).
-static WIN_AT: AtomicU32 = AtomicU32::new(0);
+// Windows runs the callback on the installing thread. A reinstall on that thread keeps the
+// press, while switching off and on (a new thread) cannot inherit an unfinished chord.
+thread_local! {
+    static PRESS: Cell<Press> = const { Cell::new(Press { win_at: 0, e_taken: false }) };
+    // Delivered after returning to the message loop, outside the keyboard callback.
+    static RELEASES: Cell<u32> = const { Cell::new(0) };
+}
 /// A Win+E was taken that only [`win_seen`] knew of: the hook thread logs it after the hook has
 /// answered.
 static BY_SEEN: AtomicBool = AtomicBool::new(false);
@@ -405,10 +408,6 @@ static WANTED: AtomicBool = AtomicBool::new(false);
 static REFRESH_ASKED: AtomicBool = AtomicBool::new(false);
 /// Wakes the running hook's thread for [`refresh`]; set while a hook runs.
 static WAKE: OnceLock<Mutex<Option<Arc<Event>>>> = OnceLock::new();
-
-fn target() -> &'static Mutex<Option<flume::Sender<()>>> {
-    TARGET.get_or_init(Mutex::default)
-}
 
 fn wake() -> &'static Mutex<Option<Arc<Event>>> {
     WAKE.get_or_init(Mutex::default)
@@ -647,9 +646,9 @@ impl Took {
             return Self::MASK_SEEN | when(kept, Self::MASK_KEPT);
         }
         match verdict {
-            Verdict::Open => when(kept, Self::E_KEPT) | when(event.injected, Self::E_SENT),
+            Verdict::Arm => when(kept, Self::E_KEPT) | when(event.injected, Self::E_SENT),
             Verdict::Swallow => when(event.down && event.injected, Self::E_SENT_AGAIN),
-            Verdict::Pass => 0,
+            Verdict::Pass | Verdict::Open => 0,
         }
     }
 
@@ -747,7 +746,7 @@ pub fn refresh(before: impl FnOnce() -> UsedBefore) {
             "Win+E: File Explorer opened at Home or This PC and no Win+E hook runs; direct launch \
              {} ({})",
             if direct_launch_active() {
-                "on now, the hook starts when the change is noticed"
+                "on, the shell bypasses the registration"
             } else {
                 "off, Win+E is left to the registration"
             },
@@ -782,52 +781,6 @@ pub fn set_wanted(wanted: bool) {
     WANTED.store(wanted, Ordering::Relaxed);
 }
 
-/// Where the direct launch state can change, deepest first: the handlers key (its values, no
-/// subkeys), else the session's key, else `SessionInfo`, both with their subkeys so the key
-/// appearing below is heard. Each is tried in turn when the watch is armed, since a key that
-/// doesn't exist can't be watched.
-fn watch_candidates(session: &str) -> [Watched; 3] {
-    [
-        (handlers_key(session), false),
-        (format!(r"{SESSION_INFO}\{session}"), true),
-        (SESSION_INFO.to_owned(), true),
-    ]
-}
-
-/// Follows the state [`direct_launch_active`] reads without a timer: the registry tells when
-/// Windows changes it, and so does Explorer restarting (the taskbar is created again, which is
-/// when Windows rewrites it). Each of those sends a request on the channel given to
-/// [`Self::start`]; the one who gets it reads the state. Dropping this ends the thread.
-pub struct DirectLaunchWatch {
-    _registry: RegistryWatch,
-}
-
-impl DirectLaunchWatch {
-    /// Starts watching; each change arrives on `tx`. The state isn't read here, so the first read
-    /// is up to the caller.
-    pub fn start(tx: flume::Sender<()>) -> Option<Self> {
-        let thread_tx = tx.clone();
-        let registry = RegistryWatch::start(
-            "direct-launch-watch",
-            watch_candidates(&session().to_string()).into(),
-            move || {
-                // Ignored: a request is already waiting when the queue is full.
-                let _ = thread_tx.try_send(());
-            },
-        )?;
-        super::tray::follow_taskbar_restarts(Some(tx));
-        Some(Self {
-            _registry: registry,
-        })
-    }
-}
-
-impl Drop for DirectLaunchWatch {
-    fn drop(&mut self) {
-        super::tray::follow_taskbar_restarts(None);
-    }
-}
-
 /// The running hook; dropping it removes the hook and ends its thread.
 pub struct Hook {
     stopped: Arc<AtomicBool>,
@@ -842,15 +795,13 @@ impl Hook {
     pub fn start(tx: flume::Sender<()>) -> Option<Self> {
         let stop = Event::new(true)?;
         let refresh = Event::new(false)?;
-        *target().lock() = Some(tx);
         *wake().lock() = Some(Arc::clone(&refresh));
         let stopped = Arc::new(AtomicBool::new(false));
         let (event, flag) = (Arc::clone(&stop), Arc::clone(&stopped));
         let spawned = std::thread::Builder::new()
             .name("win-e-hook".into())
-            .spawn(move || run(&event, &refresh, &flag));
+            .spawn(move || run(&event, &refresh, &flag, &tx));
         if spawned.is_err() {
-            *target().lock() = None;
             *wake().lock() = None;
             return None;
         }
@@ -862,7 +813,6 @@ impl Drop for Hook {
     fn drop(&mut self) {
         // Stored first: the thread looks at it each time it wakes, whatever woke it.
         self.stopped.store(true, Ordering::SeqCst);
-        *target().lock() = None;
         *wake().lock() = None;
         // SAFETY: the event lives as long as `self.stop`, which this holds.
         if let Err(err) = unsafe { SetEvent(*self.stop.0) } {
@@ -900,14 +850,13 @@ fn install() -> windows::core::Result<Owned<HHOOK>> {
     Ok(unsafe { Owned::new(hook) })
 }
 
-fn run(stop: &Event, refresh: &Event, stopped: &AtomicBool) {
+fn run(stop: &Event, refresh: &Event, stopped: &AtomicBool, tx: &flume::Sender<()>) {
     keep_responsive();
     LATE_BY.store(0, Ordering::SeqCst);
     SLOW_BY.store(0, Ordering::SeqCst);
     REFRESH_ASKED.store(false, Ordering::SeqCst);
     SEEN.clear();
     TOOK.at.store(0, Ordering::Relaxed);
-    WIN_AT.store(0, Ordering::SeqCst);
     let mut hook = match install() {
         Ok(hook) => hook,
         Err(err) => {
@@ -916,7 +865,7 @@ fn run(stop: &Event, refresh: &Event, stopped: &AtomicBool) {
         }
     };
     let mut installed = Instant::now();
-    log::info!("Win+E hook: on (Windows sends Win+E straight to File Explorer here)");
+    log::info!("Win+E hook: on (open on E release)");
     let handles = [*stop.0, *refresh.0];
     let mut msg = MSG::default();
     // Whether a failed wait was logged already.
@@ -928,6 +877,11 @@ fn run(stop: &Event, refresh: &Event, stopped: &AtomicBool) {
         // so the messages themselves need no dispatching.
         // SAFETY: msg is a valid out pointer; reads this thread's own queue.
         while unsafe { PeekMessageW(&raw mut msg, None, 0, 0, PM_REMOVE) }.as_bool() {}
+        for _ in 0..RELEASES.replace(0) {
+            if tx.try_send(()).is_err() {
+                break;
+            }
+        }
         if BY_SEEN.swap(false, Ordering::Relaxed) {
             log::info!("Win+E hook: that Win+E came with Windows saying the Windows key was up");
         }
@@ -971,7 +925,6 @@ fn run(stop: &Event, refresh: &Event, stopped: &AtomicBool) {
     }
     // Removes the hook.
     drop(hook);
-    E_TAKEN.store(false, Ordering::SeqCst);
     log::info!("Win+E hook: off");
 }
 
@@ -1015,23 +968,20 @@ unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> L
             time: info.time,
             injected: info.flags.0 & LLKHF_INJECTED.0 != 0,
         };
-        let mut press = Press {
-            win_at: WIN_AT.load(Ordering::SeqCst),
-            e_taken: E_TAKEN.load(Ordering::SeqCst),
-        };
+        let mut press = PRESS.get();
         let Step {
             verdict,
             late,
             by_seen,
         } = step(&mut press, event, now, key_held);
-        WIN_AT.store(press.win_at, Ordering::SeqCst);
-        E_TAKEN.store(press.e_taken, Ordering::SeqCst);
+        // Commit before SendInput or a later hook can reenter this callback.
+        PRESS.set(press);
         // Only how late, never which key: the thread reinstalls the hook after this returns.
         if let Some(delay) = late {
             LATE_BY.fetch_max(delay, Ordering::SeqCst);
         }
         SEEN.note(event.vk, event.down, verdict, key_held, now);
-        if verdict == Verdict::Open {
+        if verdict == Verdict::Arm {
             if by_seen {
                 BY_SEEN.store(true, Ordering::Relaxed);
             }
@@ -1041,9 +991,8 @@ unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> L
             if mask_start_menu() {
                 TOOK.how.fetch_or(Took::MASK_SENT, Ordering::Relaxed);
             }
-            if let Some(tx) = target().lock().as_ref() {
-                let _ = tx.try_send(());
-            }
+        } else if verdict == Verdict::Open {
+            RELEASES.set(RELEASES.get().saturating_add(1));
         }
         let mut later = LRESULT(0);
         let answered = answer(verdict, || {
@@ -1059,8 +1008,10 @@ unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> L
             SLOW_BY.fetch_max(took, Ordering::SeqCst);
         }
         let how = Took::bits(event, verdict, later != LRESULT(0));
-        TOOK.how.fetch_or(how, Ordering::Relaxed);
-        if verdict == Verdict::Open {
+        if how != 0 {
+            TOOK.how.fetch_or(how, Ordering::Relaxed);
+        }
+        if verdict == Verdict::Arm {
             TOOK.ms.store(done.wrapping_sub(now), Ordering::Relaxed);
             TOOK.new.store(true, Ordering::Relaxed);
         }
@@ -1082,7 +1033,7 @@ pub(crate) fn answer(verdict: Verdict, later_hooks: impl FnOnce() -> LRESULT) ->
     let later = later_hooks();
     match verdict {
         Verdict::Pass => later,
-        Verdict::Open | Verdict::Swallow => LRESULT(1),
+        Verdict::Arm | Verdict::Open | Verdict::Swallow => LRESULT(1),
     }
 }
 
@@ -1115,22 +1066,6 @@ fn mask_start_menu() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The watch goes to the narrowest key there is, and to one that sees the handlers key
-    /// appear while it doesn't exist yet.
-    #[test]
-    fn the_watch_starts_at_the_handlers_and_widens_to_where_they_would_appear() {
-        let keys = watch_candidates("2");
-        assert_eq!(
-            keys[0],
-            (handlers_key("2"), false),
-            "the values of the handlers key itself"
-        );
-        assert!(keys[1].1 && keys[1].0.ends_with(r"SessionInfo\2"));
-        assert!(keys[2].1 && keys[2].0.ends_with("SessionInfo"));
-        // Each one contains the one before it, so a key made later is below one watched.
-        assert!(keys[0].0.starts_with(&keys[1].0) && keys[1].0.starts_with(&keys[2].0));
-    }
 
     fn press(vk: u16, up: bool) -> INPUT {
         INPUT {
@@ -1176,7 +1111,6 @@ mod tests {
         drop(hook);
         assert!(got.is_ok(), "the hook should have taken Win+E");
         assert!(rx.try_recv().is_err(), "once, not per repeat or release");
-        assert!(!E_TAKEN.load(Ordering::SeqCst), "the E release was seen");
     }
 
     fn run_keys(events: &[(u16, bool)], held: &[u16]) -> Vec<Verdict> {
@@ -1203,7 +1137,7 @@ mod tests {
     /// #34: the hook gets the Windows key, then E, while Windows says no Windows key is down.
     #[test]
     fn takes_win_e_by_the_windows_key_it_saw() {
-        use Verdict::{Open, Pass, Swallow};
+        use Verdict::{Arm, Open, Pass, Swallow};
         let press = [
             (5_000, VK_LWIN, true),
             (5_100, VK_E, true),
@@ -1220,9 +1154,7 @@ mod tests {
         ];
         assert_eq!(
             run_seen(&press, &[]),
-            [
-                Pass, Open, Pass, Pass, Swallow, Open, Swallow, Pass, Pass, Pass
-            ]
+            [Pass, Arm, Pass, Pass, Open, Arm, Open, Pass, Pass, Pass]
         );
         // Held a while first: the key repeats.
         let repeated = [
@@ -1230,7 +1162,7 @@ mod tests {
             (5_900, VK_RWIN, true),
             (6_800, VK_E, true),
         ];
-        assert_eq!(run_seen(&repeated, &[]), [Pass, Pass, Open]);
+        assert_eq!(run_seen(&repeated, &[]), [Pass, Pass, Arm]);
         assert_eq!(
             run_seen(&press[..2], &[VK_SHIFT]),
             [Pass, Pass],
@@ -1254,16 +1186,16 @@ mod tests {
         assert_eq!(run_seen(&late, &[]), [Verdict::Pass; 2]);
         // The tick count wraps in between.
         let wrapped = [(u32::MAX - 50, VK_LWIN, true), (60, VK_E, true)];
-        assert_eq!(run_seen(&wrapped, &[]), [Verdict::Pass, Verdict::Open]);
+        assert_eq!(run_seen(&wrapped, &[]), [Verdict::Pass, Verdict::Arm]);
     }
 
     #[test]
     fn takes_win_e_and_its_repeats_and_release() {
-        use Verdict::{Open, Swallow};
+        use Verdict::{Arm, Open, Swallow};
         let got = run_keys(&[(VK_E, true), (VK_E, true), (VK_E, false)], &[VK_LWIN]);
-        assert_eq!(got, [Open, Swallow, Swallow]);
+        assert_eq!(got, [Arm, Swallow, Open]);
         let got = run_keys(&[(VK_E, true), (VK_E, false)], &[VK_RWIN]);
-        assert_eq!(got, [Open, Swallow], "the right Windows key too");
+        assert_eq!(got, [Arm, Open], "the right Windows key too");
     }
 
     #[test]
@@ -1293,16 +1225,33 @@ mod tests {
     }
 
     #[test]
+    fn a_repeat_of_an_already_held_letter_never_arms_win_e() {
+        use Verdict::Pass;
+        let mut keys = Keyboard::default();
+        for (vk, down) in [
+            (VK_E, true),
+            (VK_LWIN, true),
+            (VK_E, true),
+            (VK_E, false),
+            (VK_LWIN, false),
+            (VK_E, false),
+        ] {
+            assert_eq!(keys.key(vk, down, 50_000, 0).verdict, Pass);
+        }
+        assert_eq!(keys.press, Press::default());
+    }
+
+    #[test]
     fn a_release_after_win_is_let_go_still_finishes_the_press() {
         // Win released before E: the E release must still not reach Explorer alone.
         let mut taken = false;
         assert_eq!(
             decide(VK_E, true, |k| k == VK_LWIN, false, &mut taken),
-            Verdict::Open
+            Verdict::Arm
         );
         assert_eq!(
             decide(VK_E, false, |_| false, false, &mut taken),
-            Verdict::Swallow
+            Verdict::Open
         );
         assert_eq!(
             decide(VK_E, true, |_| false, false, &mut taken),
@@ -1350,7 +1299,7 @@ mod tests {
     /// of the E, and nothing counts as late. An E typed afterwards is a letter.
     #[test]
     fn a_whole_win_e_opens_once_whatever_the_time_stamps_say() {
-        use Verdict::{Open, Pass, Swallow};
+        use Verdict::{Arm, Open, Pass, Swallow};
         /// The time stamp of an event at this time.
         type Stamp = fn(u32) -> u32;
         const START: u32 = 900_000;
@@ -1363,13 +1312,13 @@ mod tests {
             for win in [VK_LWIN, VK_RWIN] {
                 for win_first in [false, true] {
                     let mut keys = vec![(win, true), (VK_E, true), (VK_E, true), (VK_E, true)];
-                    let mut expected = vec![Pass, Open, Swallow, Swallow];
+                    let mut expected = vec![Pass, Arm, Swallow, Swallow];
                     if win_first {
                         keys.extend([(win, false), (VK_E, false)]);
-                        expected.extend([Pass, Swallow]);
+                        expected.extend([Pass, Open]);
                     } else {
                         keys.extend([(VK_E, false), (win, false)]);
-                        expected.extend([Swallow, Pass]);
+                        expected.extend([Open, Pass]);
                     }
                     // Typed right after.
                     keys.extend([(VK_E, true), (VK_E, false)]);
@@ -1406,7 +1355,7 @@ mod tests {
         let mut keyboard = Keyboard::default();
         assert_eq!(keyboard.key(VK_LWIN, true, 50_000, 0).late, None);
         let late = keyboard.key(VK_E, true, 50_400, 350);
-        assert_eq!((late.verdict, late.late), (Verdict::Open, Some(350)));
+        assert_eq!((late.verdict, late.late), (Verdict::Arm, Some(350)));
         // The hooks after Arke's took 400 ms over the E; the rest of the press comes after that.
         let answered = late_by(50_400, 50_800);
         assert_eq!(answered, Some(400));
@@ -1415,7 +1364,7 @@ mod tests {
             Plan::Reinstall(Reinstall::Late)
         );
         let release = keyboard.key(VK_E, false, 50_801, 0);
-        assert_eq!((release.verdict, release.late), (Verdict::Swallow, None));
+        assert_eq!((release.verdict, release.late), (Verdict::Open, None));
 
         let sent = KeyEvent {
             vk: VK_E,
@@ -1424,7 +1373,7 @@ mod tests {
             injected: true,
         };
         let got = keyboard.event(sent, 51_000);
-        assert_eq!((got.verdict, got.late), (Verdict::Open, None));
+        assert_eq!((got.verdict, got.late), (Verdict::Arm, None));
     }
 
     /// Installed again between the E going down and coming up, the hook goes on where it was. A
@@ -1432,12 +1381,12 @@ mod tests {
     /// Arke once, and Windows gets neither the E nor its release.
     #[test]
     fn a_reinstall_in_the_middle_of_a_press_opens_once() {
-        use Verdict::{Open, Pass, Swallow};
+        use Verdict::{Arm, Open, Pass, Swallow};
         let mut keyboard = Keyboard::default();
         keyboard.key(VK_LWIN, true, 50_000, 0);
         let new = keyboard.key(VK_E, true, 50_100, 0).verdict;
         let old = keyboard.key(VK_E, true, 50_100, 0).verdict;
-        assert_eq!((new, old), (Open, Swallow), "one press, two hooks");
+        assert_eq!((new, old), (Arm, Swallow), "one press, two hooks");
         // Only the new one from here on.
         assert_eq!(keyboard.key(VK_E, true, 50_600, 0).verdict, Swallow);
         let new = keyboard.key(VK_E, false, 50_700, 0).verdict;
@@ -1449,22 +1398,24 @@ mod tests {
             injected: false,
         };
         let old = step(&mut keyboard.press, release, 50_700, |_| false).verdict;
-        assert_eq!((new, old), (Swallow, Pass));
+        assert_eq!((new, old), (Open, Pass));
         assert_eq!(
             answer(new, || answer(old, || LRESULT(0))),
             LRESULT(1),
             "the new hook answers Windows"
         );
         // The Windows key still down: the next E opens Arke again.
-        assert_eq!(keyboard.key(VK_E, true, 50_900, 0).verdict, Open);
+        assert_eq!(keyboard.key(VK_E, true, 50_900, 0).verdict, Arm);
+        assert_eq!(keyboard.key(VK_E, false, 50_950, 0).verdict, Open);
     }
 
     #[test]
     fn every_key_event_reaches_the_later_hooks() {
-        use Verdict::{Open, Pass, Swallow};
+        use Verdict::{Arm, Open, Pass, Swallow};
         // The later hooks let each key on; Windows gets the taken ones blocked all the same.
         for (verdict, windows_gets) in [
             (Pass, LRESULT(0)),
+            (Arm, LRESULT(1)),
             (Open, LRESULT(1)),
             (Swallow, LRESULT(1)),
         ] {
@@ -1581,8 +1532,8 @@ mod tests {
     fn note_taken_win_e(seen: &Seen, at: u32) {
         let held = |k| k == VK_LWIN;
         seen.note(VK_LWIN, true, Verdict::Pass, |_| false, at);
-        seen.note(VK_E, true, Verdict::Open, held, at + 190);
-        seen.note(VK_E, false, Verdict::Swallow, held, at + 260);
+        seen.note(VK_E, true, Verdict::Arm, held, at + 190);
+        seen.note(VK_E, false, Verdict::Open, held, at + 260);
         seen.note(VK_LWIN, false, Verdict::Pass, |_| false, at + 340);
     }
 
@@ -1682,7 +1633,7 @@ mod tests {
         );
         seen.clear();
         // One Arke took is not one it left.
-        seen.note(VK_E, true, Verdict::Open, |k| k == VK_LWIN, 7_000);
+        seen.note(VK_E, true, Verdict::Arm, |k| k == VK_LWIN, 7_000);
         assert!(seen.describe(7_000).ends_with("no Win+E left to Windows"));
     }
 
@@ -1701,7 +1652,7 @@ mod tests {
         // Nobody else does anything with it.
         let plain = Took::MASK_SENT
             | Took::bits(mask, Verdict::Pass, false)
-            | Took::bits(e, Verdict::Open, false)
+            | Took::bits(e, Verdict::Arm, false)
             | Took::bits(e, Verdict::Swallow, false);
         assert_eq!(
             Took::describe(plain, 0),
@@ -1712,7 +1663,7 @@ mod tests {
         let sent = event(VK_E, true, true);
         let meddled = Took::MASK_SENT
             | Took::bits(mask, Verdict::Pass, true)
-            | Took::bits(sent, Verdict::Open, true)
+            | Took::bits(sent, Verdict::Arm, true)
             | Took::bits(sent, Verdict::Swallow, true);
         assert_eq!(
             Took::describe(meddled, 120),

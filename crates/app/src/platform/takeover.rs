@@ -34,19 +34,20 @@ pub(crate) struct DirectLaunchForTest(pub(crate) bool);
 #[cfg(test)]
 impl gpui::Global for DirectLaunchForTest {}
 
-// The system's "open the file manager" key, where it skips the registration (Windows: Win+E
-// with File Explorer's direct launch): a hook that takes it, whether it is needed and what that
-// was read from (for the log), and whether the key is to open Arke at all (so the platform logs
-// a miss even with no hook running).
+// The resident hook is independent of the shell's direct launch state. The latter still
+// determines what the File Explorer icon does.
 #[cfg(not(windows))]
-pub(crate) use super::port::takeover::{
-    DirectLaunchWatch, KeyHook, key_skips_handler, key_skips_handler_details, set_key_wanted,
-};
+pub(crate) use super::port::takeover::{KeyHook, key_skips_handler, set_key_wanted};
 #[cfg(windows)]
 pub(crate) use super::windows::e_hook::{
-    DirectLaunchWatch, Hook as KeyHook, direct_launch_active as key_skips_handler,
-    direct_launch_details as key_skips_handler_details, set_wanted as set_key_wanted,
+    Hook as KeyHook, direct_launch_active as key_skips_handler, set_wanted as set_key_wanted,
 };
+#[cfg(windows)]
+pub(crate) use super::windows::folder_handler::key_hook_allowed;
+#[cfg(not(windows))]
+pub(crate) const fn key_hook_allowed() -> bool {
+    false
+}
 
 // The system calling the resident Arke to open folders (Windows: the folder verbs' COM class):
 // answering while resident, passing calls on when started for them while another Arke is

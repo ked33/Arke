@@ -496,6 +496,16 @@ pub(crate) enum StartLocation {
     Folder,
 }
 
+/// Win+E can follow normal startup (including the last session) or request a specific place.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum WinELocation {
+    #[default]
+    NewWindow,
+    HomePage,
+    Folder,
+}
+
 /// A saved tab: the folder of each of its one or two panes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct SessionTab {
@@ -1326,6 +1336,9 @@ pub(crate) struct Settings {
     /// With `open_folders_in_arke`, Win+E and File Explorer started from the taskbar or Start
     /// (the same verb) open Arke too. Off: File Explorer started on purpose stays File Explorer.
     pub(crate) win_e_opens_arke: bool,
+    pub(crate) win_e_location: WinELocation,
+    /// Kept when switching to Home or back to normal startup.
+    pub(crate) win_e_folder: Option<PathBuf>,
     /// One window: folders from other programs (#11), Win+E and Arke started again open as a tab
     /// in the window used last instead of a window of their own. "Open in new window" still opens
     /// one. Before 0.7 `open_external_in_tab` (see [`Settings::migrate_single_window`]).
@@ -1663,6 +1676,8 @@ impl Default for Settings {
             keep_running: true,
             open_folders_in_arke: false,
             win_e_opens_arke: false,
+            win_e_location: WinELocation::default(),
+            win_e_folder: None,
             single_window: true,
             nav_scope: NavScope::AcrossTabs,
             swipe_nav: true,
@@ -2215,10 +2230,42 @@ impl Settings {
         self.keep_running |= on;
     }
 
-    /// Whether Win+E and the File Explorer icon go to Arke now: [`Self::folders_open_in_arke`] and
-    /// the choice of this one.
-    pub(crate) fn win_e_opens_arke_now(&self) -> bool {
-        self.folders_open_in_arke() && self.win_e_opens_arke
+    /// In portable mode the resident hook can take the key without registering any shell verbs.
+    pub(crate) fn win_e_opens_arke_now(&self, portable: bool) -> bool {
+        self.win_e_opens_arke
+            && if portable {
+                self.keep_running
+            } else {
+                self.folders_open_in_arke()
+            }
+    }
+
+    pub(crate) fn toggle_win_e(&mut self, portable: bool) {
+        let on = !self.win_e_opens_arke_now(portable);
+        self.win_e_opens_arke = on;
+        if on && portable {
+            self.keep_running = true;
+        } else if on {
+            self.open_folders(true);
+        }
+    }
+
+    pub(crate) fn win_e_folder_path(&self) -> Option<&Path> {
+        self.win_e_folder
+            .as_deref()
+            .filter(|path| path.is_absolute())
+    }
+
+    /// An explicit destination, or normal startup. Never probe a potentially sleeping share here.
+    pub(crate) fn win_e_target(&self) -> Option<arke_core::takeover::Target> {
+        use arke_core::takeover::Target;
+        match self.win_e_location {
+            WinELocation::NewWindow => None,
+            WinELocation::HomePage => Some(Target::Home),
+            WinELocation::Folder => self
+                .win_e_folder_path()
+                .map(|path| Target::Folder(path.to_owned())),
+        }
     }
 
     /// The folder a new window opens on when `start` names one, `last` being the last visited.
@@ -3789,6 +3836,52 @@ mod tests {
         );
         s.unforget_share(Path::new(r"\\nas\docs\sub"));
         assert!(s.net_places_removed.is_empty(), "typed in the path bar");
+    }
+
+    #[test]
+    fn win_e_only_needs_the_folder_handler_outside_portable_mode() {
+        for portable in [true, false] {
+            let mut s = Settings {
+                keep_running: false,
+                ..Settings::default()
+            };
+            assert!(!s.win_e_opens_arke_now(portable));
+            s.toggle_win_e(portable);
+            assert!(s.keep_running && s.win_e_opens_arke_now(portable));
+            assert_eq!(s.open_folders_in_arke, !portable);
+            s.keep_running = false;
+            assert!(!s.win_e_opens_arke_now(portable));
+            s.keep_running = true;
+            s.toggle_win_e(portable);
+            assert!(!s.win_e_opens_arke_now(portable));
+            assert!(s.keep_running);
+            assert_eq!(s.open_folders_in_arke, !portable);
+        }
+    }
+
+    #[test]
+    fn win_e_remembers_a_folder_without_changing_startup() {
+        use arke_core::takeover::Target;
+        let mut s: Settings = serde_json::from_str(r#"{"start_location":"last_session"}"#).unwrap();
+        assert_eq!(s.win_e_target(), None);
+        s.win_e_location = WinELocation::Folder;
+        assert_eq!(s.win_e_target(), None);
+        s.win_e_folder = Some(PathBuf::from("relative"));
+        assert_eq!(s.win_e_target(), None);
+        let folder = if cfg!(windows) {
+            r"\\server\共享\my files"
+        } else {
+            "/mnt/my files"
+        };
+        s.win_e_folder = Some(PathBuf::from(folder));
+        s.win_e_location = WinELocation::HomePage;
+        let mut back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back.win_e_target(), Some(Target::Home));
+        back.win_e_location = WinELocation::Folder;
+        assert_eq!(back.win_e_target(), Some(Target::Folder(folder.into())));
+        assert_eq!(back.start_location, StartLocation::LastSession);
+        assert_eq!(back.start_folder, None);
+        assert_eq!(back.new_tab_folder, None);
     }
 
     #[test]

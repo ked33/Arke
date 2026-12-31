@@ -14,8 +14,7 @@
 //!   arke --quit                 quit the resident process
 //!   arke --api <json>           an integration API request; prints the JSON reply (see `api.rs`
 //!                               and `docs/integration.md`)
-//!   arke --home                 what Win+E runs while "Open folders in Arke" is on: opens a window
-//!                               like starting Arke (Settings › "New windows open to")
+//!   arke --home                 registered Win+E action (by default, like starting Arke)
 //!   arke --search <text>        a new window searching the whole computer for <text>
 //!   arke --restore-explorer     undo the folder handler registration and turn the setting off
 //!   arke --uninstall [--keep-settings] [--quiet] [--dry-run]
@@ -317,10 +316,10 @@ pub fn run() -> std::process::ExitCode {
                 hand_to_explorer(target);
                 return std::process::ExitCode::SUCCESS;
             }
-            // Win+E, Start or the taskbar meant "open the file explorer": start like Arke itself
-            // does, where Settings › "New windows open to" says (last tabs included) (#73).
+            // The shell's Home verb follows the same setting as the resident Win+E hook.
             arke_core::takeover::Route::Arke(Target::Home) => {
                 args.path = None;
+                args.page = Some(Page::Home);
             }
             arke_core::takeover::Route::Arke(Target::RecycleBin) => {
                 args.path = None;
@@ -791,6 +790,8 @@ fn app_main(mut args: Args) {
         }
         let first_window_opened = if background {
             true
+        } else if start_page == Some(Page::Home) {
+            open_request::open_win_e(cx, &services, started_at)
         } else if let Some(page) = start_page {
             open_target(cx, &services, page.target(), &[], None)
         } else {

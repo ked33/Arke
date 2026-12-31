@@ -61,7 +61,7 @@ pub(crate) struct OpenRequest {
     pub(crate) bench_out: Option<PathBuf>,
     /// Sender start time in Unix ms, so measurements start from the moment of launch
     pub(crate) launched_unix_ms: u64,
-    /// Open a page instead of a folder (the Recycle Bin; "home" from older versions' Win+E)
+    /// Open a shell page instead of a folder (the Recycle Bin or the registered Win+E action).
     pub(crate) page: Option<Page>,
     /// A window of its own even in single window mode ("Open in new window", the jump list's
     /// New window)
