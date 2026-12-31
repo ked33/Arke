@@ -22,6 +22,7 @@
 //! Folder listing always runs on a background thread; results carry a request id and stale ones are
 //! dropped.
 
+use crate::workspace::mouse_input::{Hit, bind};
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -1987,46 +1988,49 @@ fn crumb_piece(
         .child(label)
         .children(spring_bar)
         // The folder's own menu, not the bar's (copy address, edit, ...) (#257).
-        .on_mouse_down(
-            gpui::MouseButton::Right,
-            cx.listener({
-                let target = target.clone();
-                move |_, e: &gpui::MouseDownEvent, _, cx| {
-                    cx.stop_propagation();
-                    cx.emit(super::ExplorerEvent::FolderMenu {
-                        path: target.clone(),
-                        position: e.position,
-                    });
-                }
-            }),
-        )
-        .on_click(cx.listener({
-            let target = target.clone();
-            move |this, e: &ClickEvent, _, cx| {
-                cx.stop_propagation();
-                // Ctrl: a new tab (in front with Shift too), as a link in a browser (#291).
-                if e.modifiers().control && !e.modifiers().shift {
-                    cx.emit(super::ExplorerEvent::CtrlOpen(target.clone()));
-                } else if e.modifiers().control {
-                    cx.emit(super::ExplorerEvent::OpenInNewTab {
-                        path: target.clone(),
-                        activate: true,
-                    });
-                } else {
-                    this.navigate(target.clone(), NavKind::New, cx);
-                }
-            }
-        }))
-        .on_mouse_down(
-            gpui::MouseButton::Middle,
-            cx.listener(move |_, e: &MouseDownEvent, _, cx| {
-                cx.stop_propagation();
-                cx.emit(super::ExplorerEvent::OpenInNewTab {
-                    path: target.clone(),
-                    activate: e.modifiers.control,
-                });
-            }),
-        )
+        .map(|d| {
+            bind(
+                d,
+                Hit::Crumb(cx.entity().downgrade(), Rc::from(target.as_path())),
+                cx.listener({
+                    let target = target.clone();
+                    move |this, e: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        // Ctrl: a new tab (in front with Shift too), as a link in a browser (#291).
+                        if e.modifiers().control && !e.modifiers().shift {
+                            cx.emit(super::ExplorerEvent::CtrlOpen(target.clone()));
+                        } else if e.modifiers().control {
+                            cx.emit(super::ExplorerEvent::OpenInNewTab {
+                                path: target.clone(),
+                                activate: true,
+                            });
+                        } else {
+                            this.navigate(target.clone(), NavKind::New, cx);
+                        }
+                    }
+                }),
+                cx.listener({
+                    let target = target.clone();
+                    move |_, e: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        cx.emit(super::ExplorerEvent::OpenInNewTab {
+                            path: target.clone(),
+                            activate: e.modifiers.control,
+                        });
+                    }
+                }),
+                cx.listener({
+                    let target = target.clone();
+                    move |_, e: &gpui::MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        cx.emit(super::ExplorerEvent::FolderMenu {
+                            path: target.clone(),
+                            position: e.position,
+                        });
+                    }
+                }),
+            )
+        })
         .into_any_element()
 }
 

@@ -122,7 +122,7 @@ pub(super) const fn menu_glyph(action: &SidebarAction) -> Option<Icon> {
     Some(match action {
         A::OpenRecycleInNewTab | A::SwitchToTab(_) | A::ShelfOpenTab => Icon::TabOpen,
         A::ShelfOpen(_) => Icon::Open,
-        A::Unsplit(_)
+        A::Unsplit(..)
         | A::TabToOtherSide(_)
         | A::TabBesideCurrent(_)
         | A::CopyTabToOtherSide(_) => Icon::Split,
@@ -155,9 +155,9 @@ pub(super) const fn menu_glyph(action: &SidebarAction) -> Option<Icon> {
         | A::ShelfRemove(_)
         | A::ShelfClear
         | A::CloseTab(_)
-        | A::CloseSide(_)
+        | A::CloseSide(..)
         | A::DeleteGroup(_) => Icon::Close,
-        A::DuplicateTab(_) => Icon::TabNew,
+        A::DuplicateTab(..) => Icon::TabNew,
         A::NewTab | A::SaveWorkspace | A::NewGroup(_) => Icon::Plus,
         A::WorkspaceWindow(_) => Icon::External,
         A::UpdateWorkspace(_) => Icon::Refresh,
@@ -271,7 +271,7 @@ fn access_name(label: &str, action: &SidebarAction) -> Option<&'static str> {
         A::OpenFile(_) | A::ShelfOpen(_) => "open",
         A::RevealFile(_) => "file_location",
         A::TogglePinTab(_) => "pin_tab",
-        A::DuplicateTab(_) => "dup_tab",
+        A::DuplicateTab(..) => "dup_tab",
         A::CloseTab(_) => "close_tab",
         A::CloseOtherTabs(_) => "close_others",
         A::CloseAllTabs => "close_all",
@@ -283,8 +283,8 @@ fn access_name(label: &str, action: &SidebarAction) -> Option<&'static str> {
         A::TabToOtherSide(_) => "tab_side",
         A::TabBesideCurrent(_) => "tab_beside",
         A::CopyTabToOtherSide(_) => "tab_copy_side",
-        A::Unsplit(_) => "unsplit",
-        A::CloseSide(_) => "close_side",
+        A::Unsplit(..) => "unsplit",
+        A::CloseSide(..) => "close_side",
         A::SaveWorkspace => "save_ws",
         A::WindowMinimize => "win_min",
         A::WindowMaximize => "win_max",
@@ -432,7 +432,7 @@ const fn menu_group(action: &SidebarAction) -> u8 {
         | A::CopyPath(_)
         | A::Properties(..)
         | A::MoreOptions(_) => 3,
-        A::TogglePinTab(_) | A::RenameTab(_) | A::DuplicateTab(_) => 4,
+        A::TogglePinTab(_) | A::RenameTab(_) | A::DuplicateTab(..) => 4,
         A::CloseTab(_)
         | A::CloseOtherTabs(_)
         | A::CloseTabsBefore(_)
@@ -443,8 +443,8 @@ const fn menu_group(action: &SidebarAction) -> u8 {
         A::TabToOtherSide(_)
         | A::TabBesideCurrent(_)
         | A::CopyTabToOtherSide(_)
-        | A::Unsplit(_)
-        | A::CloseSide(_) => 6,
+        | A::Unsplit(..)
+        | A::CloseSide(..) => 6,
         A::WindowMinimize | A::WindowMaximize | A::WindowRestore | A::WindowClose => 7,
         A::OpenSettings | A::HomeSettings => 8,
         A::ShelfToHere { .. } => 9,
@@ -1559,10 +1559,10 @@ impl Workspace {
             A::CloseTab(ix) if *ix == self.active => {
                 key(tab_close_key(self.tabs[*ix].is_split(), cx))
             }
-            A::CloseSide(ix) if *ix == self.active => key("close_tab"),
+            A::CloseSide(ix, _) if *ix == self.active => key("close_tab"),
             A::TogglePinTab(ix) if *ix == self.active => key("toggle_pin_tab"),
             A::RenameTab(ix) if *ix == self.active => key("rename_tab"),
-            A::DuplicateTab(ix) if *ix == self.active => key("duplicate_tab"),
+            A::DuplicateTab(ix, _) if *ix == self.active => key("duplicate_tab"),
             A::TogglePin(path) if self.tab_folder(self.active, cx).as_ref() == Some(path) => {
                 key("toggle_folder_favorite")
             }
@@ -1573,7 +1573,7 @@ impl Workspace {
             A::CloseAllTabs => key("close_all_tabs"),
             A::TabToOtherSide(ix) if *ix == self.active => key("move_tab_to_other_side"),
             A::CopyTabToOtherSide(ix) if *ix == self.active => key("copy_tab_to_other_side"),
-            A::Unsplit(ix) if *ix == self.active => key("unsplit"),
+            A::Unsplit(ix, _) if *ix == self.active => key("unsplit"),
             A::SwitchToTab(ix) => {
                 let lane = self.lane();
                 if !lane.contains(ix) {
@@ -1959,7 +1959,16 @@ impl Workspace {
     }
 
     pub(in crate::workspace) fn tab_folder(&self, ix: usize, cx: &App) -> Option<PathBuf> {
-        let view = self.tabs.get(ix)?.view();
+        self.tab_pane_folder(ix, None, cx)
+    }
+
+    pub(in crate::workspace) fn tab_pane_folder(
+        &self,
+        ix: usize,
+        pane: Option<usize>,
+        cx: &App,
+    ) -> Option<PathBuf> {
+        let view = self.tab_view_at(ix, pane)?;
         if self.page_title(view.entity_id()).is_some() {
             return None;
         }
@@ -1999,16 +2008,29 @@ impl Workspace {
         rows
     }
 
+    pub(in crate::workspace) fn tab_menu(
+        &self,
+        ix: usize,
+        cx: &App,
+    ) -> Vec<(SharedString, SidebarAction)> {
+        self.tab_pane_menu(ix, None, cx)
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "a tab's menu rows in order, each with when it shows"
     )]
-    pub(super) fn tab_menu(&self, ix: usize, cx: &App) -> Vec<(SharedString, SidebarAction)> {
+    pub(in crate::workspace) fn tab_pane_menu(
+        &self,
+        ix: usize,
+        pane: Option<usize>,
+        cx: &App,
+    ) -> Vec<(SharedString, SidebarAction)> {
         let pinned = self.tabs.get(ix).is_some_and(|t| t.pinned);
         let split = self.tabs.get(ix).is_some_and(Tab::is_split);
         // The tab's folder can go in the sidebar's favorites (the same as a folder's own menu:
         // the tiles, then the list below once they are full).
-        let folder = self.tab_folder(ix, cx).map(|path| {
+        let folder = self.tab_pane_folder(ix, pane, cx).map(|path| {
             let places = &self.active_view().read(cx).places;
             let favorite = SettingsStore::try_global(cx)
                 .is_some_and(|s| s.read(cx).settings.is_pinned(&path, places));
@@ -2041,7 +2063,7 @@ impl Workspace {
         }
         items.push((
             t!("sidebar.duplicate_tab").to_string().into(),
-            SidebarAction::DuplicateTab(ix),
+            SidebarAction::DuplicateTab(ix, pane),
         ));
         items.extend(folder);
         items.push(row(t!("sidebar.close_tab"), SidebarAction::CloseTab(ix)));
@@ -2096,13 +2118,13 @@ impl Workspace {
         if split || self.sides.is_some() {
             items.push((
                 t!("sidebar.unsplit").to_string().into(),
-                SidebarAction::Unsplit(ix),
+                SidebarAction::Unsplit(ix, pane),
             ));
         }
         if split {
             items.push((
                 t!("sidebar.close_side").to_string().into(),
-                SidebarAction::CloseSide(ix),
+                SidebarAction::CloseSide(ix, pane),
             ));
         }
         // Saving the tabs as a workspace, then the saved ones, each opened in one step.

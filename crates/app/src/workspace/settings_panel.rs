@@ -47,6 +47,7 @@ mod context_menu;
 mod exclude_box;
 mod files;
 mod general;
+mod mouse;
 mod own_commands;
 mod registry;
 mod reset;
@@ -212,6 +213,7 @@ pub(crate) struct SettingsPanel {
     boxes_language: crate::settings::Language,
     /// Keyboard shortcuts: search and the key being recorded.
     shortcuts: shortcuts::Page,
+    mouse: mouse::Editor,
     backup: Option<backup::BackupNote>,
     /// Open dropdown.
     dropdown: Option<rows::Dropdown>,
@@ -947,6 +949,7 @@ impl SettingsPanel {
             switch_input,
             boxes_language: settings.language,
             shortcuts,
+            mouse: mouse::Editor::default(),
             backup: None,
             dropdown: None,
             list_scroll: UniformListScrollHandle::new(),

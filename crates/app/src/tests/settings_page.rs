@@ -172,7 +172,7 @@ fn squeezed_rows(cx: &mut VisualTestContext) -> (usize, Vec<String>) {
 /// and that row's "↺" (it isn't at its default).
 #[gpui::test]
 fn settings_rows_keep_their_titles_in_a_narrow_window(cx: &mut TestAppContext) {
-    const PAGES: [&str; 9] = [
+    const PAGES: [&str; 10] = [
         "settings.page_general",
         "settings.appearance",
         "settings.page_browsing",
@@ -181,6 +181,7 @@ fn settings_rows_keep_their_titles_in_a_narrow_window(cx: &mut TestAppContext) {
         "settings.page_file_ops",
         "settings.search",
         "settings.context_menu",
+        "settings.mouse_shortcuts",
         "settings.page_integration",
     ];
     let fs = FakeFs::new();
@@ -1171,7 +1172,7 @@ fn the_drag_default_dropdown_shows_and_changes_the_setting(cx: &mut TestAppConte
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
     let (ws, cx) = setup_workspace(cx, fs, r"C:\o");
-    // Tall enough that the whole File operations page is in view.
+    // Tall enough that the whole Mouse shortcuts page is in view.
     cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(4000.)));
     cx.update(|_, cx| {
         SettingsStore::global(cx).update(cx, |s, cx| {
@@ -1180,7 +1181,7 @@ fn the_drag_default_dropdown_shows_and_changes_the_setting(cx: &mut TestAppConte
     });
     cx.dispatch_action(crate::workspace::OpenSettings);
     cx.run_until_parked();
-    settings_category(cx, &t!("settings.page_file_ops"));
+    settings_category(cx, &t!("settings.mouse_shortcuts"));
     cx.run_until_parked();
     let cursor = |cx: &mut VisualTestContext| {
         read_settings(&ws, cx, |p, _| p.dropdown_cursor_for_test())
@@ -1190,7 +1191,7 @@ fn the_drag_default_dropdown_shows_and_changes_the_setting(cx: &mut TestAppConte
 
     let button = cx
         .debug_bounds("drag-default")
-        .expect("the drag dropdown is drawn on the File operations page");
+        .expect("the drag dropdown is drawn on the Mouse shortcuts page");
     cx.simulate_click(button.center(), gpui::Modifiers::none());
     cx.run_until_parked();
     assert_eq!(cursor(cx), (1, false), "the list opens on \"Always copy\"");
@@ -1205,4 +1206,93 @@ fn the_drag_default_dropdown_shows_and_changes_the_setting(cx: &mut TestAppConte
         None,
         "Enter closes the list"
     );
+}
+
+/// A mouse row's reset stays visible at its default and only clears its own chord.
+#[gpui::test]
+fn mouse_resets_only_the_chosen_chord(cx: &mut TestAppContext) {
+    use crate::mouse::{MouseAction as A, MouseGesture as G, MouseRegion as R};
+    use crate::settings::SettingsStore;
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
+    let (_ws, cx) = setup_workspace(cx, fs, r"C:\o");
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(2200.)));
+    cx.update(|_, cx| {
+        SettingsStore::global(cx).update(cx, |store, cx| {
+            store.update(
+                |s| {
+                    s.single_click = true;
+                    s.bind_mouse(R::Window, G::Back, 0, Some(A::None));
+                    s.bind_mouse(R::Window, G::Back, 1, Some(A::Up));
+                },
+                cx,
+            )
+        });
+    });
+    cx.dispatch_action(crate::workspace::OpenSettings);
+    cx.run_until_parked();
+    settings_category(cx, &t!("settings.mouse_shortcuts"));
+    cx.run_until_parked();
+    for id in [
+        "reset single-click",
+        "reset point-to-select",
+        "reset sidebar-peek",
+        "reset swipe-nav",
+        "reset drag-default",
+    ] {
+        assert!(cx.debug_bounds(id).is_some(), "{id}");
+    }
+    for id in ["mouse-region-0", "mouse-0-4-0-reset"] {
+        let button = cx
+            .debug_bounds(id)
+            .unwrap_or_else(|| panic!("{id}"))
+            .center();
+        cx.simulate_click(button, gpui::Modifiers::none());
+        cx.run_until_parked();
+    }
+    assert!(cx.debug_bounds("mouse-0-4-0-reset").is_some());
+    assert!(cx.debug_bounds("mouse-0-5-0-reset").is_some());
+    assert!(cx.debug_bounds("mouse-0-4-1-reset").is_some());
+    cx.update(|_, cx| {
+        let store = SettingsStore::global(cx);
+        assert_eq!(store.read(cx).mouse.get(R::Window, G::Back, 0), None);
+        assert_eq!(store.read(cx).mouse.get(R::Window, G::Back, 1), Some(A::Up));
+    });
+    click_drawn_with(cx, "mouse-0-4-1-reset", gpui::Modifiers::none());
+    assert!(settings(cx).mouse_shortcuts.is_empty());
+    assert!(cx.debug_bounds("mouse-0-4-1-reset").is_none());
+    assert!(cx.debug_bounds("mouse-0-4-0-reset").is_some());
+    click_drawn_with(cx, "reset single-click", gpui::Modifiers::none());
+    assert!(!settings(cx).single_click);
+    assert!(cx.debug_bounds("reset single-click").is_some());
+    assert!(cx.debug_bounds("reset point-to-select").is_none());
+
+    // The first free chord is Ctrl. Adding Shift and Alt changes the slot being edited
+    // without writing any of the intermediate chords.
+    let click = |cx: &mut VisualTestContext, id: &'static str| {
+        click_drawn_with(cx, id, gpui::Modifiers::none());
+    };
+    click(cx, "mouse-0-4-0-add");
+    click(cx, "mouse-key-Shift");
+    click(cx, "mouse-key-Alt");
+    assert!(cx.debug_bounds("mouse-0-4-7-reset").is_some());
+    assert!(settings(cx).mouse_shortcuts.is_empty());
+    click(cx, "mouse-action");
+    cx.simulate_keystrokes("down enter");
+    cx.run_until_parked();
+    let saved = settings(cx);
+    assert_eq!(saved.mouse_shortcuts.len(), 1);
+    assert_eq!(saved.mouse_shortcuts[0].modifiers, 7);
+    assert_eq!(saved.mouse_shortcuts[0].action, A::None);
+    // A second region changes through the shared store while this panel is visible.
+    super::kit::change(cx, |s| {
+        s.bind_mouse(R::Tab, G::Middle, 0, Some(A::Pin));
+    });
+    click(cx, "mouse-region-0-reset");
+    assert!(cx.debug_bounds("mouse-0-4-7-reset").is_none());
+    let saved = settings(cx);
+    assert_eq!(saved.mouse_shortcuts.len(), 1);
+    assert_eq!(saved.mouse_shortcuts[0].region, R::Tab);
+    click(cx, "mouse-reset-all");
+    assert!(settings(cx).mouse_shortcuts.is_empty());
 }

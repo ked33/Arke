@@ -44,7 +44,6 @@ use super::toolbar::{ToolbarKeys, ToolbarStop as _};
 use super::{Explorer, ExplorerEvent, FocusFilter, GoUp};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
-use crate::chrome::ChromeExt as _;
 use crate::layout::{Item, marks};
 use crate::theme;
 use crate::workspace::TooltipBelowExt as _;
@@ -566,11 +565,13 @@ impl Explorer {
         id: impl Into<gpui::ElementId>,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
+        use crate::mouse::MouseRegion::Title;
+        use crate::workspace::mouse_input;
         div()
             .id(id)
             .flex_none()
             .h_full()
-            .caption_area(gpui::WindowControlArea::Drag)
+            .map(|el| mouse_input::caption(el, Title, None, cx))
             // Click on empty title bar space ends path editing (not consumed, so the window still
             // drags).
             .on_mouse_down(
@@ -579,13 +580,17 @@ impl Explorer {
                     this.cancel_path_edit(window, cx);
                 }),
             )
-            .on_mouse_up(
-                MouseButton::Right,
-                cx.listener(|_, e: &MouseUpEvent, _, cx| {
+            .on_mouse_up(MouseButton::Right, {
+                let default = cx.listener(|_, e: &MouseUpEvent, _, cx| {
                     cx.emit(ExplorerEvent::WindowMenu(e.position));
                     cx.stop_propagation();
-                }),
-            )
+                });
+                move |e: &MouseUpEvent, window: &mut Window, cx: &mut gpui::App| {
+                    if !mouse_input::caption_right(Title, None, e, window, cx) {
+                        default(e, window, cx);
+                    }
+                }
+            })
     }
 
     /// Empty title bar above and below the controls (they're shorter than the row), as drag
@@ -721,6 +726,7 @@ impl Explorer {
                         path_min()
                     })
                     .h_full()
+                    .map(crate::workspace::mouse_input::shield)
                     // The path box keeps its own menus: what it doesn't take stays its own.
                     .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
                     .children(path_box.as_ref().map(|slot| measure(&slot.path)))

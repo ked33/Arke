@@ -35,6 +35,7 @@ pub(super) enum PageId {
     Search,
     ContextMenu,
     Shortcuts,
+    Mouse,
     Integration,
     About,
 }
@@ -55,7 +56,7 @@ pub(super) struct PageDef {
 
 /// The categories, in the order the list shows them; a line goes before the last one, which is
 /// about Arke rather than a setting.
-pub(super) const PAGES: [PageDef; 11] = [
+pub(super) const PAGES: [PageDef; 12] = [
     PageDef {
         id: PageId::General,
         title: "settings.page_general",
@@ -102,6 +103,11 @@ pub(super) const PAGES: [PageDef; 11] = [
         icon: Icon::Bolt,
     },
     PageDef {
+        id: PageId::Mouse,
+        title: "settings.mouse_shortcuts",
+        icon: Icon::Mouse,
+    },
+    PageDef {
         id: PageId::Integration,
         title: "settings.page_integration",
         icon: Icon::WindowStart,
@@ -140,6 +146,8 @@ pub(super) enum GroupId {
     OwnCommands,
     OpenWith,
     Keys,
+    Gestures,
+    MouseBindings,
     IntegrationNote,
     WindowsShell,
     Programs,
@@ -306,6 +314,8 @@ pub(super) static GROUPS: &[GroupDef] = &[
     GroupDef::bare(GroupId::OwnCommands, PageId::ContextMenu),
     GroupDef::bare(GroupId::OpenWith, PageId::ContextMenu),
     GroupDef::bare(GroupId::Keys, PageId::Shortcuts),
+    GroupDef::boxed(GroupId::Gestures, PageId::Mouse, Some("mouse.gestures")),
+    GroupDef::bare(GroupId::MouseBindings, PageId::Mouse),
     GroupDef::bare(GroupId::IntegrationNote, PageId::Integration),
     GroupDef::boxed(
         GroupId::WindowsShell,
@@ -863,22 +873,6 @@ pub(super) static ROWS: &[Row] = &[
     )
     .holds(on_off!(folder_sizes)),
     Row::new(
-        (P::Browsing, G::Clicking, 10),
-        "single-click",
-        "settings.single_click",
-        files::single_click,
-    )
-    .holds(on_off!(single_click)),
-    Row::new(
-        (P::Browsing, G::Clicking, 20),
-        "point-to-select",
-        "settings.point_to_select",
-        files::point_to_select,
-    )
-    .when(|p| p.s.single_click)
-    .sub()
-    .holds(on_off!(point_to_select)),
-    Row::new(
         (P::Browsing, G::Clicking, 25),
         "archives-as-folders",
         "settings.archives_as_folders",
@@ -908,13 +902,6 @@ pub(super) static ROWS: &[Row] = &[
     )
     .holds(on_off!(status_chip)),
     Row::new(
-        (P::Browsing, G::Clicking, 50),
-        "double-click-up",
-        "settings.double_click_up",
-        files::double_click_up,
-    )
-    .holds(on_off!(double_click_up)),
-    Row::new(
         (P::Browsing, G::Clicking, 60),
         "nav-scope",
         "settings.nav_scope",
@@ -925,15 +912,6 @@ pub(super) static ROWS: &[Row] = &[
         &files::nav_scope_options(),
         &s.nav_scope
     ))),
-    Row::new(
-        (P::Browsing, G::Clicking, 70),
-        "swipe-nav",
-        "settings.swipe_nav",
-        files::swipe_nav,
-    )
-    .sub()
-    .words(&["touchpad", "gesture"])
-    .holds(on_off!(swipe_nav)),
     Row::new(
         (P::Browsing, G::Clicking, 80),
         "preview",
@@ -1168,16 +1146,6 @@ pub(super) static ROWS: &[Row] = &[
     .sub()
     .words(&["wrap", "multiple rows", "wrapTabs"])
     .holds(on_off!(wrap_tabs)),
-    // On the Tabs card (#471).
-    Row::new(
-        (P::TabsWindows, G::Tabs, 15),
-        "double-click-closes-tab",
-        "settings.double_click_closes_tab",
-        tabs_sidebar::tab_double_click,
-    )
-    .sub()
-    .words(&["close", "double click"])
-    .holds(on_off!(double_click_closes_tab)),
     Row::new(
         (P::TabsWindows, G::Tabs, 20),
         "one-tab-per-folder",
@@ -1241,20 +1209,6 @@ pub(super) static ROWS: &[Row] = &[
         startup::single_window,
     )
     .holds(on_off!(single_window)),
-    // Sidebar and Home.
-    Row::new(
-        (P::SidebarHome, G::Sidebar, 10),
-        "sidebar-peek",
-        "settings.sidebar_peek",
-        tabs_sidebar::sidebar_peek,
-    )
-    .words(&["hover", "edge"])
-    .holds(Holds::Value(Value {
-        differs: |s, d| s.peek_at() != d.peek_at(),
-        copy: |to, from| to.set_peek_at(from.peek_at()),
-        words: |s| label_of(&tabs_sidebar::sidebar_peek_options(), &s.peek_at()),
-        report: |s| Some(said(s.peek_at())),
-    })),
     Row::new(
         (P::SidebarHome, G::Sidebar, 20),
         "sidebar-follow",
@@ -1319,18 +1273,6 @@ pub(super) static ROWS: &[Row] = &[
     .sub()
     .words(&["home", "hide", "history", "privacy"])
     .holds(on_off!(home_recent_files)),
-    // File operations.
-    Row::new(
-        (P::FileOps, G::Copy, 10),
-        "drag-default",
-        "settings.drag_default",
-        files::drag_default,
-    )
-    .words(&["drag", "drop", "move"])
-    .holds(plain!(drag_default, |s| label_of(
-        &files::drag_default_options(),
-        &s.drag_default
-    ))),
     Row::new(
         (P::FileOps, G::Copy, 20),
         "fast-copy",
@@ -1537,6 +1479,62 @@ pub(super) static ROWS: &[Row] = &[
         shortcuts::draw,
     )
     .holds(user_data!(shortcuts)),
+    // Mouse shortcuts. Only the ordinary preferences participate in the general reset.
+    Row::new(
+        (P::Mouse, G::Gestures, 10),
+        "single-click",
+        "settings.single_click",
+        files::single_click,
+    )
+    .holds(on_off!(single_click)),
+    Row::new(
+        (P::Mouse, G::Gestures, 20),
+        "point-to-select",
+        "settings.point_to_select",
+        files::point_to_select,
+    )
+    .when(|p| p.s.single_click)
+    .sub()
+    .holds(on_off!(point_to_select)),
+    Row::new(
+        (P::Mouse, G::Gestures, 30),
+        "sidebar-peek",
+        "settings.sidebar_peek",
+        tabs_sidebar::sidebar_peek,
+    )
+    .words(&["hover", "edge"])
+    .holds(Holds::Value(Value {
+        differs: |s, d| s.peek_at() != d.peek_at(),
+        copy: |to, from| to.set_peek_at(from.peek_at()),
+        words: |s| label_of(&tabs_sidebar::sidebar_peek_options(), &s.peek_at()),
+        report: |s| Some(said(s.peek_at())),
+    })),
+    Row::new(
+        (P::Mouse, G::Gestures, 40),
+        "swipe-nav",
+        "settings.swipe_nav",
+        files::swipe_nav,
+    )
+    .words(&["touchpad", "gesture"])
+    .holds(on_off!(swipe_nav)),
+    Row::new(
+        (P::Mouse, G::Gestures, 50),
+        "drag-default",
+        "settings.drag_default",
+        files::drag_default,
+    )
+    .words(&["drag", "drop", "move"])
+    .holds(plain!(drag_default, |s| label_of(
+        &files::drag_default_options(),
+        &s.drag_default
+    ))),
+    Row::new(
+        (P::Mouse, G::MouseBindings, 10),
+        "mouse-shortcuts",
+        "settings.mouse_shortcuts",
+        super::mouse::draw,
+    )
+    .holds(user_data!(mouse_shortcuts)),
     // Integration.
     Row::new(
         (P::Integration, G::IntegrationNote, 10),
@@ -2102,12 +2100,14 @@ mod tests {
         };
         s.shortcuts
             .insert("go_up".to_owned(), vec!["alt-u".to_owned()]);
+        s.enable_mouse_double(crate::mouse::MouseRegion::List);
         let before = s.clone();
         copy_rows(&changed(&s, None), &mut s, &defaults);
         assert!(!s.show_hidden);
         assert_eq!(s.favorites, before.favorites);
         assert_eq!(s.menu_hidden, before.menu_hidden);
         assert_eq!(s.shortcuts, before.shortcuts);
+        assert_eq!(s.mouse_shortcuts, before.mouse_shortcuts);
         assert_eq!(s.search_excluded, before.search_excluded);
         assert_eq!(s.hidden_sections, before.hidden_sections);
         assert_eq!(s.sidebar_order, before.sidebar_order);

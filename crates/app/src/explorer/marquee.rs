@@ -139,10 +139,21 @@ impl Explorer {
         button: gpui::Stateful<gpui::Div>,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
-        button.on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|this, _: &MouseDownEvent, _, _| this.press.row = true),
-        )
+        button
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, _, _| this.press.row = true),
+            )
+            .on_any_mouse_down(|event, _, cx| {
+                use crate::mouse::{self, MouseRegion as R};
+                if matches!(event.button, MouseButton::Middle | MouseButton::Right)
+                    && mouse::blank_gesture(event)
+                        .and_then(|g| mouse::action(R::List, g, event.modifiers, cx))
+                        .is_some()
+                {
+                    cx.stop_propagation();
+                }
+            })
     }
 
     /// Left press on the list. Items handle their own presses; empty space starts a marquee.

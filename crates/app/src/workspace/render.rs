@@ -2,8 +2,8 @@
 //! them, and the tabs on top.
 
 use gpui::{
-    AnyElement, App, ClickEvent, Context, MouseButton, MouseDownEvent, MouseUpEvent, Window, div,
-    prelude::*, px,
+    AnyElement, App, Context, MouseButton, MouseDownEvent, MouseUpEvent, Window, div, prelude::*,
+    px,
 };
 
 use super::sidebar::SidebarAction;
@@ -206,7 +206,15 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::focus_prev_region))
             .on_action(cx.listener(Self::focus_next_stop))
             .on_action(cx.listener(Self::focus_prev_stop))
+            .capture_any_mouse_down(cx.listener(super::mouse_input::press))
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| this.mouse.cancel()),
+            )
             .on_mouse_move(cx.listener(|this, e: &gpui::MouseMoveEvent, _, cx| {
+                if cx.has_active_drag() {
+                    this.mouse.cancel();
+                }
                 this.peek_pointer_moved(e, cx);
             }))
             .on_action(cx.listener(Self::open_palette))
@@ -275,7 +283,7 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &super::Unsplit, window, cx| {
                 if this.sides.is_some() || this.tabs[this.active].is_split() {
-                    this.run_sidebar_action(SidebarAction::Unsplit(this.active), window, cx);
+                    this.run_sidebar_action(SidebarAction::Unsplit(this.active, None), window, cx);
                 }
             }))
             .on_action(cx.listener(|_, _: &super::ToggleTabLayout, _, cx| {
@@ -392,8 +400,15 @@ impl Render for Workspace {
             }))
             // Mouse back/forward act on release, like File Explorer and browsers (#497).
             .capture_any_mouse_up(cx.listener(|this, event: &MouseUpEvent, window, cx| {
-                if event.button == MouseButton::Left && cx.has_active_drag() {
-                    note_drop(window);
+                if event.button == MouseButton::Left {
+                    if cx.has_active_drag() || crate::press_guard::is_cancel(event) {
+                        this.mouse.cancel();
+                    } else {
+                        super::mouse_input::release(this, window, cx);
+                    }
+                    if cx.has_active_drag() {
+                        note_drop(window);
+                    }
                 }
                 let MouseButton::Navigate(direction) = event.button else {
                     return;
@@ -402,6 +417,17 @@ impl Render for Workspace {
                     return;
                 }
                 let back = direction == gpui::NavigationDirection::Back;
+                use crate::mouse::{self, MouseAction as A};
+                if let Some(action) = mouse::navigation(event, cx) {
+                    if matches!(action, A::Up | A::Refresh)
+                        || (matches!(action, A::Back | A::Forward) && !Self::across_tabs(cx))
+                    {
+                        return;
+                    }
+                    cx.stop_propagation();
+                    this.mouse_window(action, None, event.position, window, cx);
+                    return;
+                }
                 if Self::across_tabs(cx) {
                     cx.stop_propagation();
                     this.step_timeline(back, window, cx);
@@ -413,19 +439,11 @@ impl Render for Workspace {
             // other pages) move the active tab; over a list the pane itself handles them (#8).
             .on_mouse_up(
                 MouseButton::Navigate(gpui::NavigationDirection::Back),
-                cx.listener(|this, _: &MouseUpEvent, window, cx| {
-                    let view = this.active_view().clone();
-                    view.update(cx, |e, cx| e.go_back(&crate::explorer::GoBack, window, cx));
-                }),
+                cx.listener(Self::navigate_by_mouse),
             )
             .on_mouse_up(
                 MouseButton::Navigate(gpui::NavigationDirection::Forward),
-                cx.listener(|this, _: &MouseUpEvent, window, cx| {
-                    let view = this.active_view().clone();
-                    view.update(cx, |e, cx| {
-                        e.go_forward(&crate::explorer::GoForward, window, cx);
-                    });
-                }),
+                cx.listener(Self::navigate_by_mouse),
             )
             // Pressing or releasing Ctrl/Shift/Alt during a drag updates the drop action shown on
             // the drag card at once (#1474).
@@ -555,6 +573,28 @@ impl Render for Workspace {
 const STATUS_REACH: f32 = 24.;
 
 impl Workspace {
+    fn navigate_by_mouse(
+        &mut self,
+        event: &MouseUpEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let MouseButton::Navigate(direction) = event.button else {
+            return;
+        };
+        if crate::press_guard::is_cancel(event) {
+            return;
+        }
+        use crate::mouse::{self, MouseAction as A};
+        let fallback = if direction == gpui::NavigationDirection::Back {
+            A::Back
+        } else {
+            A::Forward
+        };
+        let action = mouse::navigation(event, cx).unwrap_or(fallback);
+        self.mouse_window(action, None, event.position, window, cx);
+    }
+
     /// The window under its overlays: the sidebar's column and what the active tab shows (a
     /// page, or the panes), with the tabs over it when they are in the title bar.
     fn render_body(
@@ -897,9 +937,7 @@ impl Workspace {
                         .cursor_pointer()
                         // Under the pointer the drag area behind it isn't asked: not a caption.
                         .occlude()
-                        .on_click(cx.listener(|this, e: &ClickEvent, window, cx| {
-                            this.click_tab_column(e.position().x, window, cx);
-                        })),
+                        .map(super::mouse_input::edge),
                 )
             })
             // Wrapped lines start at the top even on the shorter side. Keep the first and
@@ -942,7 +980,7 @@ impl Workspace {
                 let header = super::header::Header::get(window, cx);
                 d.children(self.strip_controls(part, &header, NavPlace::AfterTabs, true, window, cx))
                     .child(
-                        strip_drag_area(cx)
+                        strip_drag_area(part.two.then_some(part.is_right()), cx)
                             .debug_selector(|| part.selector("strip-drag"))
                             .flex_1()
                             .min_w(theme::s_4())

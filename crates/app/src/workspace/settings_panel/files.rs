@@ -185,15 +185,6 @@ on_off_row!(
     "status-chip",
     status_chip
 );
-on_off_row!(
-    double_click_up,
-    Icon::ArrowUp,
-    t!("settings.double_click_up"),
-    None,
-    "double-click-up",
-    double_click_up
-);
-
 /// What back and forward move through.
 pub(super) fn nav_scope_options() -> [(NavScope, Cow<'static, str>); 2] {
     [
@@ -217,8 +208,9 @@ pub(super) fn nav_scope(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElem
     )
 }
 
-on_off_line!(
+on_off_row!(
     swipe_nav,
+    Icon::ArrowLeft,
     t!("settings.swipe_nav"),
     Some(t!("settings.swipe_nav_desc")),
     "swipe-nav",

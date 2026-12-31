@@ -1834,6 +1834,7 @@ fn every_settings_page_is_text_a_reader_reaches(cx: &mut TestAppContext) {
         "settings.page_file_ops",
         "settings.search",
         "settings.context_menu",
+        "settings.mouse_shortcuts",
         "settings.page_integration",
     ] {
         settings_category(cx, &t!(page));

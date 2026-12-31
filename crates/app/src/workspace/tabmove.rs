@@ -247,13 +247,25 @@ impl Workspace {
     /// The keyboard always asks for a fresh window. Don't move a page without its content
     /// or let the position of the mouse choose an existing window.
     pub(super) fn move_tab_to_new_window(&self, window: &Window, cx: &mut Context<Self>) {
-        let tab = &self.tabs[self.active];
-        if self.tab_has_home(self.active) || tab.panes.iter().any(|p| {
-            self.page_icon(p.view.entity_id()).is_some() || p.view.read(cx).kept_path().is_none()
-        }) {
+        self.move_tab_at_to_new_window(self.active, window, cx);
+    }
+
+    pub(super) fn move_tab_at_to_new_window(
+        &self,
+        ix: usize,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let tab = &self.tabs[ix];
+        if self.tab_has_home(ix)
+            || tab.panes.iter().any(|p| {
+                self.page_icon(p.view.entity_id()).is_some()
+                    || p.view.read(cx).kept_path().is_none()
+            })
+        {
             return;
         }
-        self.transfer_tab(self.active, None, None, window, cx);
+        self.transfer_tab(ix, None, None, window, cx);
     }
 
     fn transfer_tab(

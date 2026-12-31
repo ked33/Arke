@@ -8,7 +8,12 @@ use super::*;
 use crate::press_guard::is_double_click;
 
 /// One press and release of the left button with this click count.
-fn click(cx: &mut VisualTestContext, at: Point<Pixels>, modifiers: Modifiers, click_count: usize) {
+pub(super) fn click(
+    cx: &mut VisualTestContext,
+    at: Point<Pixels>,
+    modifiers: Modifiers,
+    click_count: usize,
+) {
     cx.simulate_event(MouseDownEvent {
         button: MouseButton::Left,
         position: at,
@@ -253,6 +258,43 @@ fn ctrl_middle_click_opens_a_folder_tab_in_front(cx: &mut TestAppContext) {
     let state =
         |cx: &mut VisualTestContext| ws.update(cx, |ws, cx| (tab_paths(ws, cx).len(), ws.active));
 
+    // Explicitly disabling Ctrl+Shift must not mask either neighbouring combination.
+    cx.update(|_, cx| {
+        crate::settings::SettingsStore::global(cx).update(cx, |store, cx| {
+            use crate::mouse::{MouseAction, MouseGesture, MouseRegion};
+            store.update(
+                |s| {
+                    s.bind_mouse(
+                        MouseRegion::Item,
+                        MouseGesture::Middle,
+                        3,
+                        Some(MouseAction::None),
+                    );
+                    s.bind_mouse(
+                        MouseRegion::List,
+                        MouseGesture::Middle,
+                        3,
+                        Some(MouseAction::Menu),
+                    );
+                },
+                cx,
+            );
+        });
+    });
+    middle(
+        cx,
+        0.,
+        Modifiers {
+            control: true,
+            shift: true,
+            ..Modifiers::none()
+        },
+    );
+    assert_eq!(state(cx), (1, 0));
+    assert!(
+        view.update(cx, |v, _| v.context_menu.open.is_none()),
+        "a row is not empty space"
+    );
     middle(cx, 0., Modifiers::none());
     assert_eq!(
         state(cx),

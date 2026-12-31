@@ -1,13 +1,15 @@
 //! The favorite tiles' grid: how many tiles share a row, a tile and the shell it is dragged
 //! in, the "Add to favorites" slot, and keeping whole rows of tiles in view.
 
+use crate::mouse::MouseRegion as R;
+use crate::workspace::mouse_input::{Hit, bind};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, Bounds, ClickEvent, Context, DragMoveEvent, ExternalPaths, MouseButton,
-    MouseDownEvent, Pixels, SharedString, Window, div, prelude::*, px, svg,
+    AnyElement, Bounds, ClickEvent, Context, DragMoveEvent, ExternalPaths, MouseDownEvent, Pixels,
+    SharedString, Window, div, prelude::*, px, svg,
 };
 
 use super::pin_drag::start_pin_drag;
@@ -317,22 +319,22 @@ impl Sidebar {
                     this.place_pin(&dragged.path, slot, cx);
                 }
             }))
-            .on_click(self.on_window(move |this, e: &ClickEvent, window, cx| {
-                this.open_clicked(open.clone(), e.modifiers(), window, cx);
-            }))
-            .on_mouse_down(
-                MouseButton::Middle,
-                self.on_window(move |this, e: &MouseDownEvent, window, cx| {
-                    this.open_middle_clicked(tab_path.clone(), e.modifiers, window, cx);
-                }),
-            )
-            .on_mouse_down(
-                MouseButton::Right,
-                self.on_window(move |this, e: &MouseDownEvent, window, cx| {
-                    let menu = this.favorite_menu(&menu_path, cx);
-                    this.open_folder_menu(e.position, menu, false, window, cx);
-                }),
-            )
+            .map(|d| {
+                bind(
+                    d,
+                    Hit::Path(R::Favorite, std::rc::Rc::from(path)),
+                    self.on_window(move |this, e: &ClickEvent, window, cx| {
+                        this.open_clicked(open.clone(), e.modifiers(), window, cx);
+                    }),
+                    self.on_window(move |this, e: &MouseDownEvent, window, cx| {
+                        this.open_middle_clicked(tab_path.clone(), e.modifiers, window, cx);
+                    }),
+                    self.on_window(move |this, e: &MouseDownEvent, window, cx| {
+                        let menu = this.favorite_menu(&menu_path, cx);
+                        this.open_folder_menu(e.position, menu, false, window, cx);
+                    }),
+                )
+            })
             // Not over its own rename box.
             .when(!renamed, |d| {
                 d.tooltip(crate::workspace::tooltip(

@@ -744,17 +744,39 @@ impl Explorer {
     ) -> gpui::Stateful<gpui::Div> {
         d.on_mouse_up(
             MouseButton::Navigate(NavigationDirection::Back),
-            cx.listener(|this, _: &MouseUpEvent, w, cx| {
-                cx.stop_propagation();
-                this.go_back(&GoBack, w, cx);
-            }),
+            cx.listener(Self::navigate_by_mouse),
         )
         .on_mouse_up(
             MouseButton::Navigate(NavigationDirection::Forward),
-            cx.listener(|this, _: &MouseUpEvent, w, cx| {
-                cx.stop_propagation();
-                this.go_forward(&GoForward, w, cx);
-            }),
+            cx.listener(Self::navigate_by_mouse),
         )
+    }
+
+    fn navigate_by_mouse(
+        &mut self,
+        event: &MouseUpEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let MouseButton::Navigate(direction) = event.button else {
+            return;
+        };
+        cx.stop_propagation();
+        if crate::press_guard::is_cancel(event) {
+            return;
+        }
+        use crate::mouse::{self, MouseAction as A};
+        let fallback = if direction == NavigationDirection::Back {
+            A::Back
+        } else {
+            A::Forward
+        };
+        match mouse::navigation(event, cx).unwrap_or(fallback) {
+            A::Back => self.go_back(&GoBack, window, cx),
+            A::Forward => self.go_forward(&GoForward, window, cx),
+            A::Up => self.go_up(&super::GoUp, window, cx),
+            A::Refresh => self.refresh(&super::Refresh, window, cx),
+            _ => {}
+        }
     }
 }

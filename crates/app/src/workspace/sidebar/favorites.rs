@@ -1,13 +1,14 @@
 //! The Favorites section: its heading, the tiles' grid and the list under it with the
 //! Recycle Bin, the places there that take dropped files, and renaming a favorite (#259).
 
+use crate::workspace::mouse_input::{Hit, bind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::{
     AnimationExt, AnyElement, App, ClickEvent, Context, DragMoveEvent, Entity, FocusHandle,
-    Focusable as _, MouseButton, MouseDownEvent, Pixels, SharedString, Subscription, Window, div,
-    prelude::*, svg,
+    Focusable as _, MouseDownEvent, Pixels, SharedString, Subscription, Window, div, prelude::*,
+    svg,
 };
 
 use super::pin_drag::start_pin_drag;
@@ -569,24 +570,29 @@ impl Sidebar {
                     .pl(theme::s_4())
                     .child(t!("recycle.title").into_owned()),
             )
-            .on_click(self.on_window(move |this, e: &ClickEvent, window, cx| {
-                let kind = super::super::pages::PageKind::Recycle;
-                if !this.ctrl_clicked_page(kind, e.modifiers(), window, cx) {
-                    this.open_recycle(false, window, cx);
-                }
-            }))
-            .on_mouse_down(
-                MouseButton::Middle,
-                self.on_window(|this, e: &MouseDownEvent, window, cx| {
-                    this.open_page_in_background(super::super::pages::PageKind::Recycle, e.modifiers.control, window, cx);
-                }),
-            )
-            .on_mouse_down(
-                MouseButton::Right,
-                self.on_window(move |this, e: &MouseDownEvent, _, cx| {
-                    this.open_sidebar_menu(e.position, menu.clone(), cx);
-                }),
-            );
+            .map(|d| {
+                bind(
+                    d,
+                    Hit::Recycle,
+                    self.on_window(move |this, e: &ClickEvent, window, cx| {
+                        let kind = super::super::pages::PageKind::Recycle;
+                        if !this.ctrl_clicked_page(kind, e.modifiers(), window, cx) {
+                            this.open_recycle(false, window, cx);
+                        }
+                    }),
+                    self.on_window(|this, e: &MouseDownEvent, window, cx| {
+                        this.open_page_in_background(
+                            super::super::pages::PageKind::Recycle,
+                            e.modifiers.control,
+                            window,
+                            cx,
+                        );
+                    }),
+                    self.on_window(move |this, e: &MouseDownEvent, _, cx| {
+                        this.open_sidebar_menu(e.position, menu.clone(), cx);
+                    }),
+                )
+            });
         self.nav_row(
             row,
             gpui::SharedString::from("recycle"),

@@ -1,6 +1,7 @@
 //! Resolve each window-wide control once by role. The sidebar, tab strip and title row
 //! use the same rules, including when a narrow window temporarily loses the full sidebar.
 
+use crate::workspace::mouse_input::{Hit, bind, pass};
 use gpui::{AnyElement, App, ClickEvent, Context, Pixels, Window, div, prelude::*};
 
 use super::{OpenPalette, TooltipBelowExt as _, Workspace, sidebar, tabstrip::StripPart};
@@ -204,8 +205,16 @@ pub(super) fn tab_button(item: Item, cx: &App) -> AnyElement {
                 d.aria_keyshortcuts(key)
             })
             .tooltip_below(tip)
-            .on_click(|_: &ClickEvent, window: &mut Window, cx: &mut App| {
-                window.dispatch_action(Box::new(OpenPalette), cx);
+            .map(|d| {
+                bind(
+                    d,
+                    Hit::Plus(None),
+                    |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                        window.dispatch_action(Box::new(OpenPalette), cx);
+                    },
+                    pass,
+                    pass,
+                )
             })
             .into_any_element();
     }

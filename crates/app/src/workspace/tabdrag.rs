@@ -59,9 +59,6 @@ pub(super) struct TabDrag {
     /// The tabs as they were when a tab drag started: the drag reorders them live, and Esc puts
     /// them back. Dropped when the drag ends.
     pub(super) tabs_origin: Option<TabsOrigin>,
-    /// The tab the last single click on a tab landed on (`Workspace::tab_clicked`): a double
-    /// click closes a tab only when both of its clicks are on it (#471).
-    pub(super) clicked: Option<u64>,
 }
 
 /// Where the tabs were when a tab drag started.

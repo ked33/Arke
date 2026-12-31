@@ -1,13 +1,14 @@
 //! The tab list's rows (the strip on top draws them too): a tab, its halves and buttons,
 //! the buttons of the Tabs heading, and a tab dropped past the last.
 
+use crate::workspace::mouse_input::{Hit, bind, pass};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    AnimationExt, AnyElement, App, ClickEvent, Context, Div, MouseButton, MouseDownEvent, Pixels,
-    SharedString, Stateful, Window, canvas, div, prelude::*, px, svg,
+    AnimationExt, AnyElement, App, ClickEvent, Context, Div, MouseDownEvent, Pixels, SharedString,
+    Stateful, Window, canvas, div, prelude::*, px, svg,
 };
 
 use super::{Sidebar, TabRow, beside_look, here_layer, here_look};
@@ -204,6 +205,7 @@ impl Sidebar {
         // Under the edges: a slim strip with an arrow that lists every tab.
         let more = div()
             .id("tab-stack-more")
+            .map(crate::workspace::mouse_input::shield)
             .debug_selector(|| "tab-stack-more".to_owned())
             .a11y_button(t!("tabs.all"))
             .h(STACK_ARROW)
@@ -397,9 +399,17 @@ impl Sidebar {
             .when_some(crate::commands::key_now(command, cx), |d, key| {
                 d.aria_keyshortcuts(key)
             })
-            .on_click(self.on_window(|this, _: &ClickEvent, window, cx| {
-                this.open_palette(&super::super::OpenPalette, window, cx);
-            }))
+            .map(|d| {
+                bind(
+                    d,
+                    Hit::Plus(None),
+                    self.on_window(|this, _: &ClickEvent, window, cx| {
+                        this.open_palette(&super::super::OpenPalette, window, cx);
+                    }),
+                    pass,
+                    pass,
+                )
+            })
             .tooltip_below(tip)
     }
 
@@ -480,10 +490,18 @@ impl Sidebar {
                     .when(active_pane == Some(pane), |d| d.bg(theme::signal_wash()))
                     .child(icon)
                     .child(tab_title(hide_close).child(title))
-                    .on_click(self.on_window(move |this, e: &ClickEvent, window, cx| {
-                        cx.stop_propagation();
-                        this.tab_clicked(ix, Some(pane), e.click_count(), window, cx);
-                    }))
+                    .map(|d| {
+                        bind(
+                            d,
+                            Hit::Tab(tab.id, Some(pane), false),
+                            self.on_window(move |this, _: &ClickEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.activate_pane(ix, pane, window, cx);
+                            }),
+                            pass,
+                            pass,
+                        )
+                    })
                     .into_any_element()
             })
             .collect()
@@ -523,7 +541,7 @@ impl Sidebar {
                 cx.stop_propagation();
                 // The next tab comes under the pointer: a second click there isn't a double
                 // click on it (#471).
-                this.tab_drag.clicked = None;
+                this.mouse.cancel();
                 this.close_tab_with_mouse(ix, window, cx);
             }))
     }
@@ -531,25 +549,25 @@ impl Sidebar {
     /// What a press on tab `ix` does, wherever on it: go to it, close it (middle button) or open
     /// its menu.
     fn tab_presses(&self, ix: usize, el: Stateful<Div>) -> Stateful<Div> {
-        el.on_click(self.on_window(move |this, e: &ClickEvent, window, cx| {
-            this.tab_clicked(ix, None, e.click_count(), window, cx);
-        }))
-        .on_mouse_down(
-            MouseButton::Middle,
-            self.on_window(move |this, _: &MouseDownEvent, window, cx| {
-                // Pinned tabs don't close by accident; unpin first.
-                if !this.tabs.get(ix).is_some_and(|t| t.pinned) {
-                    this.close_tab_with_mouse(ix, window, cx);
-                }
-            }),
-        )
-        .on_mouse_down(
-            MouseButton::Right,
-            self.on_window(move |this, e: &MouseDownEvent, _, cx| {
-                let items = this.tab_menu(ix, cx);
-                this.open_sidebar_menu(e.position, items, cx);
-            }),
-        )
+        el.map(|d| {
+            bind(
+                d,
+                Hit::Tab(self.props.tabs.rows[ix].id, None, false),
+                self.on_window(move |this, _: &ClickEvent, window, cx| {
+                    this.activate(ix, window, cx);
+                }),
+                self.on_window(move |this, _: &MouseDownEvent, window, cx| {
+                    // Pinned tabs don't close by accident; unpin first.
+                    if !this.tabs.get(ix).is_some_and(|t| t.pinned) {
+                        this.close_tab_with_mouse(ix, window, cx);
+                    }
+                }),
+                self.on_window(move |this, e: &MouseDownEvent, _, cx| {
+                    let items = this.tab_menu(ix, cx);
+                    this.open_sidebar_menu(e.position, items, cx);
+                }),
+            )
+        })
     }
 
     /// A sidebar tab with the space under it, which takes presses as the tab does and lights it,

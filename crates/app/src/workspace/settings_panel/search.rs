@@ -192,6 +192,11 @@ pub(super) fn keywords(words: &'static [&'static str]) {
     BUILD.with_borrow_mut(|b| b.keywords = words);
 }
 
+/// Only assemble long lists of translated shortcut names while collecting search results.
+pub(super) fn collecting() -> bool {
+    BUILD.with_borrow(|b| b.rows.is_some())
+}
+
 /// A row was made (title and second line). Returns the serial to light it with when it is the row
 /// a hit went to.
 pub(super) fn note(title: &str, desc: Option<&str>) -> Option<usize> {
@@ -338,7 +343,7 @@ fn matches(rows: &[Row], query: &str, english: &dyn Fn(&str) -> Vec<String>) -> 
 
 /// The English text of `text` when it is one of Arke's strings in the UI language, lowercased
 /// (one string can stand for several keys). Nothing while the UI is in English.
-fn english(text: &str) -> Vec<String> {
+pub(super) fn english(text: &str) -> Vec<String> {
     let locale = rust_i18n::locale();
     if locale.starts_with("en") {
         return Vec::new();

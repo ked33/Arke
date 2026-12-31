@@ -7,7 +7,7 @@ use super::{BACKDROP_ACRYLIC, BACKDROP_KEY, Material, Settings, SidebarSection};
 /// Schema version of the settings file, written in it as `version`. A file without one is version
 /// 0: written by 0.11.0 or earlier, or by any version that doesn't know the key and so drops it.
 /// Raising it means adding the step to [`MIGRATIONS`].
-pub(super) const SETTINGS_VERSION: u32 = 4;
+pub(super) const SETTINGS_VERSION: u32 = 5;
 
 /// The migrations, in order: `MIGRATIONS[n]` brings a version-n file to version n + 1. Each gets
 /// the file's bytes (without a BOM) for keys that are no longer fields.
@@ -16,6 +16,7 @@ pub(super) const MIGRATIONS: [fn(&mut Settings, &[u8]); SETTINGS_VERSION as usiz
     Settings::migrate_to_2,
     Settings::migrate_to_3,
     Settings::migrate_to_4,
+    Settings::migrate_to_5,
 ];
 
 /// "Open folders from other apps in a tab" before 0.7 (see [`Settings::migrate_single_window`]).
@@ -51,6 +52,20 @@ fn bare_drive_root(text: &str) -> Option<PathBuf> {
 }
 
 impl Settings {
+    fn migrate_to_5(&mut self, bytes: &[u8]) {
+        use crate::mouse::MouseRegion;
+        if let Ok(old) = serde_json::from_slice::<serde_json::Value>(bytes) {
+            for (key, region) in [
+                ("double_click_up", MouseRegion::List),
+                ("double_click_closes_tab", MouseRegion::Tab),
+            ] {
+                if old.get(key).and_then(serde_json::Value::as_bool) == Some(true) {
+                    self.enable_mouse_double(region);
+                }
+            }
+        }
+    }
+
     /// Version 0 to 1: the conversions every file got when files had no version (0.11.0 and
     /// earlier), unchanged, so such a file loads as before.
     fn migrate_to_1(&mut self, bytes: &[u8]) {

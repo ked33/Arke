@@ -958,13 +958,7 @@ fn view_options_has_its_own_layout_handle(cx: &mut TestAppContext) {
     assert!(bounds(cx, "sort-options").right() <= bounds(cx, "view-switcher").left());
 }
 
-/// With the tabs on top and every section hidden, the sidebar has nothing to show: its column
-/// goes, the panes take the window's width, its top row's buttons go to the pane bar and the
-/// title row starts with the mark and Settings. While the layout editor is open the column comes
-/// back with the hidden sections faded, so one can be shown again; shown, the column stays.
-#[gpui::test]
-fn an_empty_sidebar_goes_and_comes_back_to_edit(cx: &mut TestAppContext) {
-    let (_ws, _view, cx) = open(cx);
+fn hide_sidebar(cx: &mut VisualTestContext) {
     change(cx, |st| {
         st.tab_layout = TabLayout::Horizontal;
         for section in [
@@ -978,6 +972,30 @@ fn an_empty_sidebar_goes_and_comes_back_to_edit(cx: &mut TestAppContext) {
             st.set_hidden(section, true);
         }
     });
+}
+
+/// The replacement Settings entry in the title bar follows the same page bindings.
+#[gpui::test]
+fn settings_mouse_binding_follows_the_hidden_sidebar(cx: &mut TestAppContext) {
+    use crate::mouse::{MouseAction as A, MouseGesture as G, MouseRegion as R};
+    let (ws, _view, cx) = open(cx);
+    hide_sidebar(cx);
+    change(cx, |st| st.bind_mouse(R::Page, G::Click, 0, Some(A::None)));
+    click(cx, "title-settings");
+    assert!(ws.update(cx, |ws, _| ws.settings_panel_for_test().is_none()));
+    change(cx, |st| st.bind_mouse(R::Page, G::Click, 0, None));
+    click(cx, "title-settings");
+    assert!(ws.update(cx, |ws, _| ws.settings_panel_for_test().is_some()));
+}
+
+/// With the tabs on top and every section hidden, the sidebar has nothing to show: its column
+/// goes, the panes take the window's width, its top row's buttons go to the pane bar and the
+/// title row starts with the mark and Settings. While the layout editor is open the column comes
+/// back with the hidden sections faded, so one can be shown again; shown, the column stays.
+#[gpui::test]
+fn an_empty_sidebar_goes_and_comes_back_to_edit(cx: &mut TestAppContext) {
+    let (_ws, _view, cx) = open(cx);
+    hide_sidebar(cx);
     assert!(!drawn(cx, "sidebar-column"), "nothing to show");
     assert!(drawn(cx, "window-lead") && drawn(cx, "title-settings"));
     assert!(drawn(cx, "pane-nav"), "Back and Forward in the pane bar");

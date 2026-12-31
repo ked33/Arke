@@ -279,40 +279,6 @@ impl Workspace {
             .is_some_and(|g| g.0.read(cx).settings.one_tab_per_folder)
     }
 
-    fn double_click_closes_tab(cx: &App) -> bool {
-        cx.try_global::<crate::settings::GlobalSettings>()
-            .is_some_and(|g| g.0.read(cx).settings.double_click_closes_tab)
-    }
-
-    /// A click on tab `ix` (on side `pane` of a split tab): it comes to the front. The second
-    /// click of a double click closes it instead with "Double-click closes a tab" on (#471),
-    /// when both clicks were on this tab, the first not on its close button, and it isn't pinned.
-    pub(super) fn tab_clicked(
-        &mut self,
-        ix: usize,
-        pane: Option<usize>,
-        clicks: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(tab) = self.tabs.get(ix) else {
-            return;
-        };
-        let (id, pinned) = (tab.id, tab.pinned);
-        let first = self.tab_drag.clicked.take();
-        if clicks == 1 {
-            self.tab_drag.clicked = Some(id);
-        }
-        if clicks == 2 && first == Some(id) && !pinned && Self::double_click_closes_tab(cx) {
-            self.close_tab_with_mouse(ix, window, cx);
-            return;
-        }
-        match pane {
-            Some(pane) => self.activate_pane(ix, pane, window, cx),
-            None => self.activate(ix, window, cx),
-        }
-    }
-
     /// A page or search can have a folder underneath without showing its contents.
     pub(super) fn folder_view<'a>(
         &self,
@@ -820,10 +786,24 @@ impl Workspace {
 
     /// Tab context menu "Duplicate": opens a tab on the same folder next to it.
     pub(crate) fn duplicate_tab(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.duplicate_tab_pane(ix, None, window, cx);
+    }
+
+    pub(super) fn tab_view_at(&self, ix: usize, pane: Option<usize>) -> Option<&Entity<Explorer>> {
+        let tab = self.tabs.get(ix)?;
+        Some(&tab.panes.get(pane.unwrap_or(tab.active_pane))?.view)
+    }
+
+    pub(super) fn duplicate_tab_pane(
+        &mut self,
+        ix: usize,
+        pane: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(path) = self
-            .tabs
-            .get(ix)
-            .and_then(|t| t.view().read(cx).display_path().map(Path::to_path_buf))
+            .tab_view_at(ix, pane)
+            .and_then(|view| view.read(cx).display_path().map(Path::to_path_buf))
         else {
             return;
         };

@@ -899,8 +899,12 @@ fn a_quick_second_press_on_retry_does_not_go_up(cx: &mut TestAppContext) {
         v.failed.is_some() && offers_access(v, false)
     });
     cx.update(|_, cx| {
-        crate::settings::SettingsStore::global(cx)
-            .update(cx, |s, cx| s.update(|st| st.double_click_up = true, cx));
+        crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(
+                |st| st.enable_mouse_double(crate::mouse::MouseRegion::List),
+                cx,
+            )
+        });
     });
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
@@ -1007,34 +1011,46 @@ fn double_click_on_empty_space_goes_up_when_enabled(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let (bounds, row) = view.update(cx, |v, _| (v.list_bounds_for_test(), v.row_height()));
     let blank = point(bounds.left() + px(200.), bounds.top() + row * 6.);
-    let double_click = |cx: &mut VisualTestContext| {
+    let double_click = |cx: &mut VisualTestContext, modifiers: Modifiers| {
         for click_count in [1, 2] {
             cx.simulate_event(MouseDownEvent {
                 button: MouseButton::Left,
                 position: blank,
-                modifiers: Modifiers::none(),
+                modifiers,
                 click_count,
                 first_mouse: false,
             });
             cx.simulate_event(MouseUpEvent {
                 button: MouseButton::Left,
                 position: blank,
-                modifiers: Modifiers::none(),
+                modifiers,
                 click_count,
             });
         }
         cx.run_until_parked();
     };
-    double_click(cx);
+    for bits in 0..8 {
+        let modifiers = Modifiers {
+            control: bits & 1 != 0,
+            shift: bits & 2 != 0,
+            alt: bits & 4 != 0,
+            ..Modifiers::none()
+        };
+        double_click(cx, modifiers);
+    }
     assert!(
         view.update(cx, |v, _| loaded(r"C:\p\child")(v)),
         "off by default: should stay"
     );
     cx.update(|_, cx| {
-        crate::settings::SettingsStore::global(cx)
-            .update(cx, |s, cx| s.update(|st| st.double_click_up = true, cx));
+        crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(
+                |st| st.enable_mouse_double(crate::mouse::MouseRegion::List),
+                cx,
+            )
+        });
     });
-    double_click(cx);
+    double_click(cx, Modifiers::none());
     wait_until(cx, &view, "back up one level", loaded(r"C:\p"));
 }
 

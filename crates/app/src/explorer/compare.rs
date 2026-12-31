@@ -65,6 +65,7 @@ impl Explorer {
         };
         Some(
             div()
+                .map(crate::workspace::mouse_input::shield)
                 .flex()
                 .flex_none()
                 .items_center()

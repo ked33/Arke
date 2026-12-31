@@ -87,6 +87,23 @@ pub(super) fn end() {
 /// than the one after it.
 pub(super) fn take_reset(back: bool) -> Option<AnyElement> {
     let mark = MARK.with_borrow_mut(Option::take)?;
+    if mark.row.page == PageId::Mouse && !mark.modified {
+        let key = mark.row.key;
+        let label = t!("settings.reset_row", name = t!(mark.row.title)).into_owned();
+        return Some(
+            IconButton::new(
+                SharedString::from(format!("settings-reset-{key}")),
+                Icon::Restore,
+                label.clone(),
+            )
+            .size(IconButtonSize::Medium)
+            .quiet()
+            .selector(format!("reset {key}"))
+            .disabled(true)
+            .tooltip(crate::workspace::tooltip(label))
+            .into_any_element(),
+        );
+    }
     let focus = mark.focus?;
     Some(reset_button(mark.row, focus, back))
 }
@@ -128,7 +145,7 @@ fn reset_button(row: &'static Row, focus: FocusHandle, back: bool) -> AnyElement
     })
     .into_div()
     .track_focus(&focus)
-    .opacity(0.)
+    .opacity(if row.page == PageId::Mouse { 1. } else { 0. })
     .group_hover(group_name(key), |s| s.opacity(1.))
     .focus(|s| s.opacity(1.))
     .into_any_element()

@@ -2,6 +2,8 @@
 //! subfolders listed on a background thread, and the tree following the current folder
 //! (#241).
 
+use crate::mouse::MouseRegion as R;
+use crate::workspace::mouse_input::{Hit, bind};
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -14,8 +16,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use arke_core::archive_path::{holding_file, in_archive};
 use arke_core::filetype::FileKind;
 use gpui::{
-    AnimationExt, AnyElement, App, ClickEvent, Context, MouseButton, MouseDownEvent, Pixels,
-    SharedString, div, prelude::*, relative, svg,
+    AnimationExt, AnyElement, App, ClickEvent, Context, MouseDownEvent, Pixels, SharedString, div,
+    prelude::*, relative, svg,
 };
 
 use super::sections::{section_id, section_rule};
@@ -751,46 +753,46 @@ impl Sidebar {
                     .favorites_tree(favorite);
                     d.with_file_drop(place, cx)
                 })
-                .on_click(cx.listener(move |_, e: &ClickEvent, _, cx| {
-                    // Like File Explorer's navigation pane: the first click opens the folder,
-                    // a double-click also expands or collapses it (#242). The clicks after the
-                    // first don't open it again (that would reload it).
-                    match e.click_count() {
-                        0 | 1 => cx.emit(SidebarEvent::Open {
-                            path: open.to_path_buf(),
-                            modifiers: e.modifiers(),
+                .map(|d| {
+                    bind(
+                        d,
+                        Hit::Tree(shared.clone(), favorite, depth, leaf),
+                        cx.listener(move |_, e: &ClickEvent, _, cx| {
+                            // Like File Explorer's navigation pane: the first click opens the folder,
+                            // a double-click also expands or collapses it (#242). The clicks after the
+                            // first don't open it again (that would reload it).
+                            match e.click_count() {
+                                0 | 1 => cx.emit(SidebarEvent::Open {
+                                    path: open.to_path_buf(),
+                                    modifiers: e.modifiers(),
+                                }),
+                                2 if !leaf && !e.modifiers().control => {
+                                    cx.emit(SidebarEvent::ToggleFolder {
+                                        path: open.to_path_buf(),
+                                        favorite,
+                                    });
+                                }
+                                _ => {}
+                            }
                         }),
-                        2 if !leaf && !e.modifiers().control => {
-                            cx.emit(SidebarEvent::ToggleFolder {
-                                path: open.to_path_buf(),
-                                favorite,
+                        cx.listener(move |_, e: &MouseDownEvent, _, cx| {
+                            cx.emit(SidebarEvent::OpenMiddle {
+                                path: tab_path.to_path_buf(),
+                                modifiers: e.modifiers,
                             });
-                        }
-                        _ => {}
-                    }
-                }))
-                .on_mouse_down(
-                    MouseButton::Middle,
-                    cx.listener(move |_, e: &MouseDownEvent, _, cx| {
-                        cx.emit(SidebarEvent::OpenMiddle {
-                            path: tab_path.to_path_buf(),
-                            modifiers: e.modifiers,
-                        });
-                    }),
-                )
-                .on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(move |_, e: &MouseDownEvent, _, cx| {
-                        // Taken here, as opening the menu took it: the press is this row's.
-                        cx.stop_propagation();
-                        cx.emit(SidebarEvent::FolderMenu {
-                            path: menu_path.to_path_buf(),
-                            depth,
-                            favorite,
-                            position: e.position,
-                        });
-                    }),
-                )
+                        }),
+                        cx.listener(move |_, e: &MouseDownEvent, _, cx| {
+                            // Taken here, as opening the menu took it: the press is this row's.
+                            cx.stop_propagation();
+                            cx.emit(SidebarEvent::FolderMenu {
+                                path: menu_path.to_path_buf(),
+                                depth,
+                                favorite,
+                                position: e.position,
+                            });
+                        }),
+                    )
+                })
                 .when_some(space_tip, |d, (free, total)| {
                     d.tooltip(move |window, cx| {
                         let text = t!(
@@ -1077,36 +1079,36 @@ impl Sidebar {
                 Some(input) => crate::place_names::rename_box(input),
                 None => tree_label(label, None).into_any_element(),
             })
-            .on_click(cx.listener(move |_, e: &ClickEvent, _, cx| {
-                // One open per click, however many clicks: a double-click doesn't open it twice.
-                if e.click_count() <= 1 {
-                    cx.emit(SidebarEvent::Open {
-                        path: open.to_path_buf(),
-                        modifiers: e.modifiers(),
-                    });
-                }
-            }))
-            .on_mouse_down(
-                MouseButton::Middle,
-                cx.listener(move |_, e: &MouseDownEvent, _, cx| {
-                    cx.emit(SidebarEvent::OpenMiddle {
-                        path: middle.to_path_buf(),
-                        modifiers: e.modifiers,
-                    });
-                }),
-            )
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |_, e: &MouseDownEvent, _, cx| {
-                    cx.stop_propagation();
-                    cx.emit(SidebarEvent::FolderMenu {
-                        path: menu_path.to_path_buf(),
-                        depth: 0,
-                        favorite: true,
-                        position: e.position,
-                    });
-                }),
-            )
+            .map(|d| {
+                bind(
+                    d,
+                    Hit::Path(R::Favorite, shared.clone()),
+                    cx.listener(move |_, e: &ClickEvent, _, cx| {
+                        // One open per click, however many clicks: a double-click doesn't open it twice.
+                        if e.click_count() <= 1 {
+                            cx.emit(SidebarEvent::Open {
+                                path: open.to_path_buf(),
+                                modifiers: e.modifiers(),
+                            });
+                        }
+                    }),
+                    cx.listener(move |_, e: &MouseDownEvent, _, cx| {
+                        cx.emit(SidebarEvent::OpenMiddle {
+                            path: middle.to_path_buf(),
+                            modifiers: e.modifiers,
+                        });
+                    }),
+                    cx.listener(move |_, e: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        cx.emit(SidebarEvent::FolderMenu {
+                            path: menu_path.to_path_buf(),
+                            depth: 0,
+                            favorite: true,
+                            position: e.position,
+                        });
+                    }),
+                )
+            })
             .when_some(cut_tip, |d, tip| d.tooltip(crate::workspace::tooltip(tip)));
         let at = shared;
         self.nav_row(
@@ -1654,7 +1656,12 @@ impl Workspace {
     /// PC. Expanding lists subfolders on a background thread. Either way the folder is the user's
     /// now: following the current folder (#241) no longer closes it. The two trees open and
     /// close on their own, also for the same folder (#424).
-    pub(super) fn toggle_expand(&mut self, path: PathBuf, favorite: bool, cx: &mut Context<Self>) {
+    pub(in crate::workspace) fn toggle_expand(
+        &mut self,
+        path: PathBuf,
+        favorite: bool,
+        cx: &mut Context<Self>,
+    ) {
         if !self
             .sidebar
             .update(cx, |s, _| s.toggle_folder(&path, favorite))

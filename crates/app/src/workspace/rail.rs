@@ -12,6 +12,8 @@
 //! A window too narrow for the full sidebar shows the column whatever the setting says (#480), and
 //! Ctrl+B and the button open the sidebar over the content there, with the keyboard in it.
 
+use crate::mouse::MouseRegion as R;
+use crate::workspace::mouse_input::{Hit, bind, pass};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -400,6 +402,7 @@ impl Workspace {
         .into_owned();
         div()
             .id("sidebar-toggle")
+            .map(super::mouse_input::shield)
             .debug_selector(|| "sidebar-toggle".to_owned())
             .a11y_button(label.clone())
             .when_some(crate::commands::key_now("toggle_sidebar", cx), |d, key| {
@@ -602,12 +605,14 @@ impl Sidebar {
         let mut button = |item| -> Option<AnyElement> {
             let el = match item {
                 Item::ArkeLogo => mark(item)
-                    .child(super::drag_area_of("brand-mark", self.workspace.clone())
-                        .h(theme::h_ctl())
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .child(crate::brand::sidebar_mark()))
+                    .child(
+                        super::drag_area_of("brand-mark", self.workspace.clone(), cx)
+                            .h(theme::h_ctl())
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .child(crate::brand::sidebar_mark()),
+                    )
                     .into_any_element(),
                 Item::FileOperations => mark(item).child(ops.take()?).into_any_element(),
                 Item::TabsToSide | Item::NewTab => mark(item)
@@ -683,7 +688,7 @@ impl Sidebar {
                 .pl(theme::s_12())
                 .children(buttons)
                 .child(
-                    super::drag_area_of("brand", self.workspace.clone())
+                    super::drag_area_of("brand", self.workspace.clone(), cx)
                         .h(theme::h_bar())
                         .flex_1()
                         .min_w_0(),
@@ -928,9 +933,18 @@ impl Sidebar {
             .capture_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, _, _| {
                 this.peek.bump();
             }))
+            .on_mouse_down(MouseButton::Middle, self.on_window(|this, e, w, cx| {
+                this.mouse_sidebar(e, w, cx);
+            }))
+            .on_mouse_down(MouseButton::Left, self.on_window(|this, e, w, cx| {
+                this.mouse_sidebar(e, w, cx);
+            }))
             .on_mouse_down(
                 MouseButton::Right,
-                self.on_window(move |this, e: &MouseDownEvent, _, cx| {
+                self.on_window(move |this, e: &MouseDownEvent, window, cx| {
+                    if this.mouse_sidebar(e, window, cx) {
+                        return;
+                    }
                     this.open_sidebar_menu(e.position, menu.clone(), cx);
                 }),
             )
@@ -1024,22 +1038,31 @@ impl Sidebar {
             &t!("home.title"),
             home_open,
         )
-        .on_click(self.on_window(move |this, e: &ClickEvent, window, cx| {
-            if !this.ctrl_clicked_page(super::pages::PageKind::Home, e.modifiers(), window, cx) {
-                this.open_home(false, window, cx);
-            }
-        }))
-        .on_mouse_down(
-            MouseButton::Middle,
-            self.on_window(|this, e: &MouseDownEvent, window, cx| {
-                this.open_page_in_background(
-                    super::pages::PageKind::Home,
-                    e.modifiers.control,
-                    window,
-                    cx,
-                );
-            }),
-        )
+        .map(|d| {
+            bind(
+                d,
+                Hit::Home,
+                self.on_window(move |this, e: &ClickEvent, window, cx| {
+                    if !this.ctrl_clicked_page(
+                        super::pages::PageKind::Home,
+                        e.modifiers(),
+                        window,
+                        cx,
+                    ) {
+                        this.open_home(false, window, cx);
+                    }
+                }),
+                self.on_window(|this, e: &MouseDownEvent, window, cx| {
+                    this.open_page_in_background(
+                        super::pages::PageKind::Home,
+                        e.modifiers.control,
+                        window,
+                        cx,
+                    );
+                }),
+                pass,
+            )
+        })
         .into_any_element()
     }
 
@@ -1070,9 +1093,17 @@ impl Sidebar {
                     &super::palette_overlay::new_tab_button_hint(cx).0,
                     false,
                 )
-                .on_click(self.on_window(|this, _: &ClickEvent, window, cx| {
-                    this.open_palette(&OpenPalette, window, cx);
-                }))
+                .map(|d| {
+                    bind(
+                        d,
+                        Hit::Plus(None),
+                        self.on_window(|this, _: &ClickEvent, window, cx| {
+                            this.open_palette(&OpenPalette, window, cx);
+                        }),
+                        pass,
+                        pass,
+                    )
+                })
                 .into_any_element(),
             ])
             .collect()
@@ -1135,25 +1166,33 @@ impl Sidebar {
             Workspace::tab_target(&self.workspace),
         )
         .key(format!("rail:{}", path.display()));
+        let menu = path.clone();
         let (open, background) = (path.clone(), path);
         rail_button(id, icon_el, label, here)
             .children(place.spring_bar(cx))
             .drop_target(place)
-            .when(favorite, |d| {
-                d.on_mouse_down(
-                    MouseButton::Right,
-                    self.favorite_menu_on_click(open.clone()),
+            .map(|d| {
+                bind(
+                    d,
+                    Hit::Path(
+                        if favorite { R::Favorite } else { R::Tree },
+                        std::rc::Rc::from(open.as_path()),
+                    ),
+                    self.on_window(move |this, e: &ClickEvent, window, cx| {
+                        this.open_clicked(open.clone(), e.modifiers(), window, cx);
+                    }),
+                    self.on_window(move |this, e: &MouseDownEvent, window, cx| {
+                        this.open_middle_clicked(background.clone(), e.modifiers, window, cx);
+                    }),
+                    self.on_window(move |this, e: &MouseDownEvent, window, cx| {
+                        if favorite {
+                            let items =
+                                this.folder_menu(&menu, super::sidebar::MenuFor::Favorite, cx);
+                            this.open_folder_menu(e.position, items, false, window, cx);
+                        }
+                    }),
                 )
             })
-            .on_click(self.on_window(move |this, e: &ClickEvent, window, cx| {
-                this.open_clicked(open.clone(), e.modifiers(), window, cx);
-            }))
-            .on_mouse_down(
-                MouseButton::Middle,
-                self.on_window(move |this, e: &MouseDownEvent, window, cx| {
-                    this.open_middle_clicked(background.clone(), e.modifiers, window, cx);
-                }),
-            )
             .into_any_element()
     }
 
@@ -1178,6 +1217,7 @@ impl Sidebar {
         label: &str,
         own: Option<Arc<gpui::RenderImage>>,
     ) -> AnyElement {
+        let right = self.favorite_menu_on_click(path.clone());
         let zip = into_zip(&path).map(|zip| {
             let tab = Workspace::tab_target(&self.workspace);
             DropPlace::folder(zip, Role::FavoriteZip, tab)
@@ -1193,13 +1233,17 @@ impl Sidebar {
             false,
         )
         .when_some(zip, TakesDrops::drop_target)
-        .on_mouse_down(
-            MouseButton::Right,
-            self.favorite_menu_on_click(path.clone()),
-        )
-        .on_click(self.on_window(move |this, e: &ClickEvent, window, cx| {
-            this.open_clicked(path.clone(), e.modifiers(), window, cx);
-        }))
+        .map(|d| {
+            bind(
+                d,
+                Hit::Path(R::Favorite, std::rc::Rc::from(path.as_path())),
+                self.on_window(move |this, e: &ClickEvent, window, cx| {
+                    this.open_clicked(path.clone(), e.modifiers(), window, cx);
+                }),
+                pass,
+                right,
+            )
+        })
         .into_any_element()
     }
 
@@ -1428,6 +1472,7 @@ impl Sidebar {
         let button = |id: &'static str, glyph: Icon, label: String, enabled: bool| {
             div()
                 .id(id)
+                .map(super::mouse_input::shield)
                 .a11y_button(label.clone())
                 .a11y_disabled(!enabled)
                 .size(px(BUTTON))
@@ -1495,18 +1540,22 @@ impl Sidebar {
             Self::tab_icon(tab, tab.active_pane, custom.flatten())
         };
         rail_button(("rail-tab", ix), icon_el, &title, active)
-            .on_click(self.on_window(move |this, _: &ClickEvent, window, cx| {
-                this.activate(ix, window, cx);
-            }))
-            .on_mouse_down(
-                MouseButton::Middle,
-                self.on_window(move |this, _: &MouseDownEvent, window, cx| {
-                    // Pinned tabs don't close by accident, as in the full sidebar.
-                    if !this.tabs.get(ix).is_some_and(|t| t.pinned) {
-                        this.close_tab(ix, window, cx);
-                    }
-                }),
-            )
+            .map(|d| {
+                bind(
+                    d,
+                    Hit::Tab(tab.id, None, true),
+                    self.on_window(move |this, _: &ClickEvent, window, cx| {
+                        this.activate(ix, window, cx);
+                    }),
+                    self.on_window(move |this, _: &MouseDownEvent, window, cx| {
+                        // Pinned tabs don't close by accident, as in the full sidebar.
+                        if !this.tabs.get(ix).is_some_and(|t| t.pinned) {
+                            this.close_tab(ix, window, cx);
+                        }
+                    }),
+                    pass,
+                )
+            })
             .into_any_element()
     }
 

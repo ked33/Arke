@@ -192,7 +192,9 @@ const BACKDROP_ACRYLIC: &str = "acrylic";
 /// for Acrylic, and a kept one would bring Acrylic back after it was turned off (or be written
 /// twice); the old switches the migrations read are dropped on the next save, as before; the
 /// export marker belongs in backups only.
-const HANDLED_KEYS: [&str; 6] = [
+const HANDLED_KEYS: [&str; 8] = [
+    "double_click_up",
+    "double_click_closes_tab",
     BACKDROP_KEY,
     OLD_TAB_SWITCH,
     OLD_THIS_PC_COLLAPSED,
@@ -1121,8 +1123,9 @@ pub(crate) struct Settings {
     pub(crate) arke_logo_place: LogoPlace,
     /// Reuse a tab already showing the destination folder or Home on this side.
     pub(crate) one_tab_per_folder: bool,
-    /// A double click on a tab closes it, but for a pinned one (#471).
-    pub(crate) double_click_closes_tab: bool,
+    /// Only explicit overrides. Missing mouse gestures keep the control's own behaviour.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) mouse_shortcuts: Vec<crate::mouse::MouseBinding>,
     /// What Ctrl+T does (#90).
     pub(crate) new_tab: NewTabAction,
     /// The folder of [`NewTabAction::Folder`]; kept while another action is chosen.
@@ -1356,8 +1359,6 @@ pub(crate) struct Settings {
     /// (`external.rs`). Empty: off. Before 0.10 `use_teracopy` (see
     /// `legacy_tools::migrate`).
     pub(crate) external_copy: String,
-    /// Double click on empty list space goes up one level.
-    pub(crate) double_click_up: bool,
     /// Compute folder sizes in the background (local disks only).
     pub(crate) folder_sizes: bool,
     /// Treat dot-prefixed items (`.git`, `.vscode`) as hidden.
@@ -1579,7 +1580,7 @@ impl Default for Settings {
             hide_arke_logo: false,
             arke_logo_place: LogoPlace::default(),
             one_tab_per_folder: true,
-            double_click_closes_tab: false,
+            mouse_shortcuts: Vec::new(),
             new_tab: NewTabAction::default(),
             new_tab_folder: None,
             last_tab: LastTabAction::default(),
@@ -1675,7 +1676,6 @@ impl Default for Settings {
             queue_same_drive: true,
             verify_copies: false,
             external_copy: String::new(),
-            double_click_up: false,
             folder_sizes: true,
             // As every Linux file manager does: the home folder is full of them.
             hide_dotfiles: cfg!(unix),
@@ -1892,6 +1892,7 @@ impl Settings {
 }
 
 pub(crate) struct SettingsStore {
+    pub(crate) mouse: crate::mouse::Table,
     pub(crate) settings: Settings,
     /// The recent folders, the last session's windows and the windows' places, kept in their own
     /// file (`session_state.rs`): read with the settings, but never written with them, and
@@ -1976,6 +1977,7 @@ impl SettingsStore {
             crate::crashlog::on_panic(move || keeper.save_after_panic());
         }
         let store = cx.new(|cx| Self {
+            mouse: crate::mouse::Table::new(&[], 0),
             settings: Settings::default(),
             state,
             loaded: false,
@@ -2050,6 +2052,12 @@ impl SettingsStore {
         loaded.redirection_guard_by_policy =
             crate::platform::sys::remembered_redirection_policy(loaded.redirection_guard_by_policy);
         let merged = loaded != file;
+        if loaded.mouse_shortcuts != self.settings.mouse_shortcuts {
+            self.mouse = crate::mouse::Table::new(
+                &loaded.mouse_shortcuts,
+                self.mouse.generation.wrapping_add(1),
+            );
+        }
         self.settings = loaded;
         cx.notify();
         if merged {
@@ -2077,6 +2085,12 @@ impl SettingsStore {
     pub(crate) fn update(&mut self, f: impl FnOnce(&mut Settings), cx: &mut Context<Self>) {
         let before = self.settings.clone();
         f(&mut self.settings);
+        if self.settings.mouse_shortcuts != before.mouse_shortcuts {
+            self.mouse = crate::mouse::Table::new(
+                &self.settings.mouse_shortcuts,
+                self.mouse.generation.wrapping_add(1),
+            );
+        }
         if self.settings == before {
             return;
         }
@@ -4413,6 +4427,48 @@ mod tests {
             "new settings"
         );
         assert_eq!(MIGRATIONS.len(), SETTINGS_VERSION as usize);
+    }
+
+    #[test]
+    fn mouse_overrides_migrate_once_and_keep_unrecognised_entries() {
+        use crate::mouse::{MouseAction as A, MouseGesture as G, MouseRegion as R, Table};
+        let read = |json: &[u8]| parse_settings(json, Path::new("settings.json")).unwrap();
+        let mut s = read(br#"{"version":4,"double_click_up":true,"double_click_closes_tab":true}"#);
+        let table = Table::new(&s.mouse_shortcuts, 0);
+        for bits in 0..8 {
+            assert_eq!(table.get(R::List, G::Double, bits), Some(A::Up));
+            assert_eq!(table.get(R::Tab, G::Double, bits), Some(A::ClassicClose));
+        }
+        let exported = export_json(&s).unwrap();
+        let before = Settings::default();
+        let imported = before.imported(parse_export(&exported).unwrap());
+        assert_eq!(imported.mouse_shortcuts, s.mouse_shortcuts);
+        assert!(imported.before_import(before).mouse_shortcuts.is_empty());
+        s.bind_mouse(R::Tab, G::Double, 3, None);
+        let table = Table::new(&s.mouse_shortcuts, 1);
+        assert_eq!(table.get(R::Tab, G::Double, 3), None);
+        assert_eq!(table.get(R::Tab, G::Double, 2), Some(A::ClassicClose));
+        assert_eq!(table.get(R::List, G::Double, 3), Some(A::Up));
+        s.mouse_shortcuts.clear();
+        let saved = file::to_file(&s).unwrap();
+        assert!(saved.get("double_click_up").is_none());
+        assert!(
+            read(&serde_json::to_vec(&saved).unwrap())
+                .mouse_shortcuts
+                .is_empty()
+        );
+        let s = read(
+            br#"{"version":5,"double_click_up":true,"mouse_shortcuts":[
+            {"region":"tab","gesture":"right","modifiers":3,"action":"close"},
+            {"region":"tab","gesture":"right","modifiers":3,"action":"none"},
+            {"region":"tab","gesture":"right","modifiers":3,"action":"paste"},
+            {"region":"future","gesture":"right","modifiers":8,"action":"future"}
+        ]}"#,
+        );
+        assert_eq!(s.mouse_shortcuts.len(), 1);
+        assert_eq!(s.mouse_shortcuts[0].action, A::None);
+        let saved = file::to_file(&s).unwrap();
+        assert_eq!(saved["mouse_shortcuts"].as_array().unwrap().len(), 3);
     }
 
     /// Version 2 to 3: the order dragged to in Settings by 0.13 becomes the layout that draws the

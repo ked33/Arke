@@ -1645,6 +1645,18 @@ fn mouse_back_and_forward_act_on_release(cx: &mut TestAppContext) {
     wait_until(cx, &view, "forward to b", loaded(r"C:\b"));
     assert_eq!(at(cx), Some(p(r"C:\b")), "the release goes forward, once");
 
+    // An override wins before the cross-tab history handler, over the pane and outside it.
+    use crate::mouse::{MouseAction as A, MouseGesture as G, MouseRegion as R};
+    change(cx, |s| {
+        s.bind_mouse(R::Window, G::Forward, 0, Some(A::None))
+    });
+    for position in [over_list, beside] {
+        down(cx, NavigationDirection::Forward, position);
+        up(cx, NavigationDirection::Forward, position, 1);
+        assert_eq!(at(cx), Some(p(r"C:\b")));
+    }
+    change(cx, |s| s.bind_mouse(R::Window, G::Forward, 0, None));
+
     // A release that went to another window is a cancel (no click), not a navigation.
     let nowhere = point(px(-100_000.), px(-100_000.));
     up(cx, NavigationDirection::Back, nowhere, 0);
@@ -5578,52 +5590,203 @@ fn new_tabs_go_to_the_end_and_tabs_from_content_follow_their_opener(cx: &mut Tes
     assert_eq!(active(&ws, cx), 1);
 }
 
+/// A binding on one half of an inactive tab must not use the tab's other pane
+/// or the active tab, including commands chosen from a bound menu.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn tab_bindings_target_the_clicked_half(cx: &mut TestAppContext) {
+    use crate::mouse::{MouseAction as A, MouseGesture as G, MouseRegion as R};
+    use gpui::{Modifiers, MouseButton};
+    let (ws, cx) = setup_workspace(cx, folders(&[r"C:\a", r"C:\b", r"C:\c"]), r"C:\a");
+    let first = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &first, "a", loaded(r"C:\a"));
+    split_to(&ws, cx, r"C:\b");
+    click_drawn_with(cx, "tab-half-0-0", Modifiers::none());
+    open_tabs(&ws, cx, &[r"C:\c"]);
+    change(cx, |s| {
+        s.bind_mouse(R::Tab, G::Middle, 0, Some(A::Duplicate));
+        s.bind_mouse(R::Tab, G::Right, 0, Some(A::Menu));
+    });
+    let press = |cx: &mut VisualTestContext, button| {
+        let at = cx.debug_bounds("tab-half-0-1").unwrap().center();
+        cx.simulate_mouse_down(at, button, Modifiers::none());
+        cx.simulate_mouse_up(at, button, Modifiers::none());
+        cx.run_until_parked();
+    };
+    press(cx, MouseButton::Middle);
+    let copy = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &copy, "duplicate the right half", loaded(r"C:\b"));
+    assert_eq!(tab_count(&ws, cx), 3);
+    press(cx, MouseButton::Right);
+    side_menus::pick(cx, &t!("sidebar.close_side"));
+    ws.update(cx, |ws, cx| {
+        assert_eq!(
+            all_pane_paths(ws, cx),
+            [vec![p(r"C:\a")], vec![p(r"C:\b")], vec![p(r"C:\c")]]
+        );
+    });
+}
+
+/// A tab's first click is pending until the next down. A held second press still
+/// belongs to it, and a different chord cannot discard a completed first click.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn bound_tab_presses_keep_the_clicked_target(cx: &mut TestAppContext) {
+    use crate::mouse::{MouseAction as A, MouseGesture as G, MouseRegion as R};
+    use gpui::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent};
+    let (ws, cx) = setup_workspace(cx, folders(&[r"C:\a", r"C:\b", r"C:\c"]), r"C:\a");
+    let first = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &first, "a", loaded(r"C:\a"));
+    open_tabs(&ws, cx, &[r"C:\b", r"C:\c"]);
+    cx.update(|window, _| window.activate_window());
+    change(cx, |s| {
+        s.bind_mouse(R::Tab, G::Click, 0, Some(A::Duplicate));
+        s.bind_mouse(R::Tab, G::Double, 0, Some(A::None));
+        s.bind_mouse(R::Tab, G::Middle, 0, Some(A::None));
+        s.bind_mouse(R::Sidebar, G::Middle, 0, Some(A::ToggleSidebar));
+    });
+    let at = cx.debug_bounds("tab-title-1").unwrap().center();
+    let none = Modifiers::none();
+    cx.simulate_mouse_down(at, MouseButton::Middle, none);
+    cx.simulate_mouse_up(at, MouseButton::Middle, none);
+    cx.run_until_parked();
+    assert_eq!(tab_count(&ws, cx), 3);
+    assert!(cx.debug_bounds("tab-title-1").is_some());
+    assert_eq!(active(&ws, cx), 2);
+    let wait = crate::platform::sys::double_click_time() + std::time::Duration::from_millis(100);
+    let second_down = |cx: &mut VisualTestContext, modifiers| {
+        cx.simulate_event(MouseDownEvent {
+            button: MouseButton::Left,
+            position: at,
+            modifiers,
+            click_count: 2,
+            first_mouse: false,
+        });
+        cx.run_until_parked();
+    };
+    let second_up = |cx: &mut VisualTestContext, modifiers| {
+        cx.simulate_event(MouseUpEvent {
+            button: MouseButton::Left,
+            position: at,
+            modifiers,
+            click_count: 2,
+        });
+        cx.run_until_parked();
+    };
+    cx.simulate_click(at, none);
+    cx.run_until_parked();
+    second_down(cx, none);
+    cx.executor().advance_clock(wait);
+    cx.run_until_parked();
+    assert_eq!(
+        tab_count(&ws, cx),
+        3,
+        "the timer stopped on the second down"
+    );
+    second_up(cx, none);
+    assert_eq!(
+        tab_count(&ws, cx),
+        3,
+        "the double click consumed both clicks"
+    );
+    for click_count in [0, 2] {
+        cx.simulate_click(at, none);
+        cx.run_until_parked();
+        second_down(cx, none);
+        cx.simulate_event(MouseUpEvent {
+            button: MouseButton::Left,
+            position: gpui::point(gpui::px(-100.), gpui::px(-100.)),
+            modifiers: none,
+            click_count,
+        });
+        cx.executor().advance_clock(wait);
+        cx.run_until_parked();
+        assert_eq!(
+            tab_count(&ws, cx),
+            3,
+            "a cancelled press must not fire later"
+        );
+    }
+    cx.simulate_click(at, none);
+    cx.run_until_parked();
+    change(cx, |s| s.bind_mouse(R::Tab, G::Click, 1, Some(A::None)));
+    cx.executor().advance_clock(wait);
+    cx.run_until_parked();
+    assert_eq!(
+        tab_count(&ws, cx),
+        3,
+        "old bindings cannot run after a settings change"
+    );
+    cx.simulate_click(at, none);
+    cx.run_until_parked();
+    let ctrl = Modifiers {
+        control: true,
+        ..none
+    };
+    second_down(cx, ctrl);
+    second_up(cx, ctrl);
+    assert_eq!(tab_count(&ws, cx), 4);
+    let shown = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(
+        cx,
+        &shown,
+        "the clicked tab was duplicated",
+        loaded(r"C:\b"),
+    );
+    // Changing the chord only on release also completes the first click exactly once.
+    cx.simulate_click(at, none);
+    cx.run_until_parked();
+    second_down(cx, none);
+    second_up(cx, ctrl);
+    cx.executor().advance_clock(wait);
+    cx.run_until_parked();
+    assert_eq!(tab_count(&ws, cx), 5);
+}
+
 /// "Double-click closes a tab" (#471) is off at first: a double click on a tab only shows it, as
 /// before. On, it closes the tab, but never a pinned one.
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_double_click_closes_a_tab_when_set_to(cx: &mut TestAppContext) {
-    use gpui::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent};
+    use gpui::Modifiers;
     let fs = folders(&[r"C:\a", r"C:\b", r"C:\c"]);
     let (ws, cx) = setup_workspace(cx, fs, r"C:\a");
     let first = ws.update(cx, |ws, _| ws.active_view().clone());
     wait_until(cx, &first, "a", loaded(r"C:\a"));
     open_tabs(&ws, cx, &[r"C:\b", r"C:\c"]);
-    let double_click = |cx: &mut VisualTestContext, selector: &'static str| {
-        cx.run_until_parked();
-        let at = cx
-            .debug_bounds(selector)
-            .unwrap_or_else(|| panic!("{selector} should be drawn"))
-            .center();
-        for click_count in [1, 2] {
-            cx.simulate_event(MouseDownEvent {
-                button: MouseButton::Left,
-                position: at,
-                modifiers: Modifiers::none(),
-                click_count,
-                first_mouse: false,
-            });
-            cx.simulate_event(MouseUpEvent {
-                button: MouseButton::Left,
-                position: at,
-                modifiers: Modifiers::none(),
-                click_count,
-            });
-        }
-        cx.run_until_parked();
-    };
-    double_click(cx, "tab-title-1");
+    let double_click =
+        |cx: &mut VisualTestContext, modifiers: Modifiers, selector: &'static str| {
+            cx.run_until_parked();
+            let at = cx
+                .debug_bounds(selector)
+                .unwrap_or_else(|| panic!("{selector} should be drawn"))
+                .center();
+            for click_count in [1, 2] {
+                super::click_parity::click(cx, at, modifiers, click_count);
+            }
+        };
+    for bits in 0..8 {
+        let modifiers = Modifiers {
+            control: bits & 1 != 0,
+            shift: bits & 2 != 0,
+            alt: bits & 4 != 0,
+            ..Modifiers::none()
+        };
+        double_click(cx, modifiers, "tab-title-1");
+    }
     assert_eq!(tab_count(&ws, cx), 3, "off: the tab is only shown");
     assert_eq!(active(&ws, cx), 1);
 
-    change(cx, |s| s.double_click_closes_tab = true);
-    double_click(cx, "tab-title-1");
+    change(cx, |s| {
+        s.enable_mouse_double(crate::mouse::MouseRegion::Tab)
+    });
+    double_click(cx, Modifiers::none(), "tab-title-1");
     ws.update(cx, |ws, cx| {
         assert_eq!(all_pane_paths(ws, cx), [vec![p(r"C:\a")], vec![p(r"C:\c")]]);
     });
 
     ws.update(cx, |ws, cx| ws.toggle_pin(0, cx));
-    double_click(cx, "tab-title-0");
+    double_click(cx, Modifiers::none(), "tab-title-0");
     assert_eq!(tab_count(&ws, cx), 2, "a pinned tab stays");
 }
 

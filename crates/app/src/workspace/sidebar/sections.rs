@@ -317,7 +317,7 @@ impl Workspace {
     /// hidden and "Reset sidebar sections" while they aren't as built (R-12), then "Expand to open
     /// folder" (#416). The Recycle Bin, a section of its own since 0.13 (#1026), comes back from
     /// "Show hidden items" like the others (#308).
-    pub(super) fn sidebar_space_menu(cx: &App) -> Vec<SidebarRow> {
+    pub(in crate::workspace) fn sidebar_space_menu(cx: &App) -> Vec<SidebarRow> {
         let mut items = arrange::area_rows(crate::layout::Area::Sidebar, cx);
         let follow =
             SettingsStore::try_global(cx).is_some_and(|s| s.read(cx).settings.sidebar_follow);

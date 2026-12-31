@@ -553,12 +553,7 @@ impl Workspace {
 
     /// A click on the strip's top edge (maximized, tabs in the title bar): the tab under the
     /// pointer's column is opened, as a click on the tab itself (#1095).
-    pub(super) fn click_tab_column(
-        &mut self,
-        x: Pixels,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn tab_column(&self, x: Pixels) -> Option<usize> {
         let (left, right) = self.strip_parts();
         for part in [Some(left), right].into_iter().flatten() {
             let scroll = &self.strips[part.side].scroll;
@@ -566,15 +561,14 @@ impl Workspace {
             if x < view.left() || x >= view.right() {
                 continue;
             }
-            let slots = part.tabs.enumerate().filter_map(|(at, ix)| {
-                scroll.bounds_for_item(at).map(|bounds| (ix, bounds))
-            });
+            let slots = part
+                .tabs
+                .enumerate()
+                .filter_map(|(at, ix)| scroll.bounds_for_item(at).map(|bounds| (ix, bounds)));
             let at = point(x, view.top()) - scroll.offset();
-            if let Some(ix) = tab_in_column(slots, at) {
-                self.activate(ix, window, cx);
-            }
-            return;
+            return tab_in_column(slots, at);
         }
+        None
     }
 }
 

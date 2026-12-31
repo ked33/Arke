@@ -374,7 +374,9 @@ impl Workspace {
                 self.timeline_step_to(back, to, window, cx);
             }
             SidebarAction::CloseTab(ix) => self.close_tab(ix, window, cx),
-            SidebarAction::DuplicateTab(ix) => self.duplicate_tab(ix, window, cx),
+            SidebarAction::DuplicateTab(ix, pane) => {
+                self.duplicate_tab_pane(ix, pane, window, cx);
+            }
             SidebarAction::CloseOtherTabs(ix) => self.close_other_tabs(ix, window, cx),
             SidebarAction::CloseAllTabs => self.close_all_tabs(window, cx),
             SidebarAction::CloseTabsBefore(ix) => self.close_tabs_relative(ix, true, window, cx),
@@ -391,11 +393,12 @@ impl Workspace {
             SidebarAction::CopyTabToOtherSide(ix) => {
                 self.copy_tab_to_other_side(ix, window, cx);
             }
-            SidebarAction::Unsplit(ix) => {
-                let keep = self.tabs.get(ix).map_or(0, |t| t.active_pane);
+            SidebarAction::Unsplit(ix, pane) => {
+                let keep = pane.unwrap_or_else(|| self.tabs.get(ix).map_or(0, |t| t.active_pane));
                 self.unsplit(ix, keep, window, cx);
             }
-            SidebarAction::CloseSide(ix) => self.close_side(ix, window, cx),
+            SidebarAction::CloseSide(ix, Some(pane)) => self.close_pane(ix, pane, window, cx),
+            SidebarAction::CloseSide(ix, None) => self.close_side(ix, window, cx),
             SidebarAction::SwitchToTab(ix) => self.activate(ix, window, cx),
             SidebarAction::NewTab => {
                 self.open_palette(&super::super::OpenPalette, window, cx);

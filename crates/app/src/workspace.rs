@@ -14,12 +14,11 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use gpui::{
-    App, Context, Entity, FocusHandle, Focusable, SharedString, Subscription, Window,
-    WindowControlArea, actions, div, prelude::*,
+    App, Context, Entity, FocusHandle, Focusable, SharedString, Subscription, Window, actions, div,
+    prelude::*,
 };
 
 use crate::bench::Bench;
-use crate::chrome::ChromeExt as _;
 use crate::explorer::{Explorer, Services, StartClock};
 use crate::palette::LocationPalette;
 use crate::redraw::Stores;
@@ -42,6 +41,7 @@ mod kept_search;
 mod look;
 mod menu_editor;
 pub(crate) mod menuprefs;
+pub(crate) mod mouse_input;
 mod nav;
 mod pages;
 mod palette_overlay;
@@ -507,6 +507,7 @@ pub(crate) struct Workspace {
     /// The tab being dragged, and the animation and hit testing that reorder the tabs
     /// (`tabdrag.rs` keeps it; the favorites' drag is the sidebar's).
     tab_drag: tabdrag::TabDrag,
+    mouse: mouse_input::State,
     /// Where the tabs were drawn last, for a tab dropped here from another window.
     tab_layout: Rc<std::cell::RefCell<tabmove::TabLayoutCache>>,
     /// Tabs on top: the strip's scroll and hover (`tabstrip.rs` keeps it).
@@ -682,6 +683,7 @@ impl Workspace {
         // On window activation, recheck visible network folders once. No polling; watchers cover the rest.
         let activation = cx.observe_window_activation(window, |this: &mut Self, window, cx| {
             if !window.is_window_active() {
+                this.mouse.cancel();
                 // Told after the window taking over was activated: none of Arke's is active
                 // when another program came in front, and the session is saved then (not when
                 // moving between Arke's own windows).
@@ -786,6 +788,7 @@ impl Workspace {
             touch_hold: crate::touch_hold::TouchHold::default(),
             tab_ghost: None,
             tab_drag: tabdrag::TabDrag::default(),
+            mouse: mouse_input::State::default(),
             tab_layout: Rc::default(),
             strips: Default::default(),
             title_cells: tabstrip::TitleCells::default(),
@@ -922,21 +925,34 @@ fn home() -> PathBuf {
 
 /// Window drag area (the system handles double click to maximize); right click opens Arke's window menu.
 fn drag_area(id: &'static str, cx: &mut Context<Workspace>) -> gpui::Stateful<gpui::Div> {
-    drag_area_of(id, cx.entity().downgrade())
+    drag_area_of(id, cx.entity().downgrade(), cx)
 }
 
 /// [`drag_area`] of window `ws`, for what draws itself apart from the window (the sidebar).
-fn drag_area_of(id: &'static str, ws: gpui::WeakEntity<Workspace>) -> gpui::Stateful<gpui::Div> {
-    drag_area_opening(id, ws, Workspace::open_window_menu)
+fn drag_area_of(
+    id: &'static str,
+    ws: gpui::WeakEntity<Workspace>,
+    cx: &App,
+) -> gpui::Stateful<gpui::Div> {
+    use crate::mouse::MouseRegion as R;
+    let region = if matches!(id, "brand" | "brand-mark" | "sidebar-gap") {
+        R::Brand
+    } else {
+        R::Title
+    };
+    drag_area_opening(id, ws, Workspace::open_window_menu, region, None, cx)
 }
 
 /// The tab strip's own row after its tabs: a drag area whose right click is the window menu with
 /// "Edit layout…" at its end, so the editor is reachable from a place that can't be hidden.
-fn strip_drag_area(cx: &mut Context<Workspace>) -> gpui::Stateful<gpui::Div> {
+fn strip_drag_area(side: Option<bool>, cx: &mut Context<Workspace>) -> gpui::Stateful<gpui::Div> {
     drag_area_opening(
         "strip-drag",
         cx.entity().downgrade(),
         Workspace::open_strip_menu,
+        crate::mouse::MouseRegion::Strip,
+        side,
+        cx,
     )
 }
 
@@ -948,11 +964,14 @@ fn drag_area_opening(
     id: &'static str,
     ws: gpui::WeakEntity<Workspace>,
     open: OpenMenu,
+    region: crate::mouse::MouseRegion,
+    side: Option<bool>,
+    cx: &App,
 ) -> gpui::Stateful<gpui::Div> {
     let up = ws.clone();
     div()
         .id(id)
-        .caption_area(WindowControlArea::Drag)
+        .map(|el| mouse_input::caption(el, region, side, cx))
         // Clicking empty title bar space ends path editing without blocking the window drag.
         .on_mouse_down(
             gpui::MouseButton::Left,
@@ -966,6 +985,9 @@ fn drag_area_opening(
         .on_mouse_up(
             gpui::MouseButton::Right,
             move |e: &gpui::MouseUpEvent, window: &mut Window, cx: &mut App| {
+                if mouse_input::caption_right(region, side, e, window, cx) {
+                    return;
+                }
                 let _ = up.update(cx, |this, cx| {
                     open(this, e.position, window, cx);
                 });

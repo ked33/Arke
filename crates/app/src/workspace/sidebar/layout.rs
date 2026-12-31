@@ -716,9 +716,18 @@ impl Sidebar {
             // A right click that no row, tab or heading takes (the space below the tabs, between
             // rows): brings hidden sections back and resets them (#323, R-12), and opens the
             // layout editor, which can't be hidden away from here.
+            .on_mouse_down(MouseButton::Middle, self.on_window(|this, e, w, cx| {
+                this.mouse_sidebar(e, w, cx);
+            }))
+            .on_mouse_down(MouseButton::Left, self.on_window(|this, e, w, cx| {
+                this.mouse_sidebar(e, w, cx);
+            }))
             .on_mouse_down(
                 MouseButton::Right,
-                self.on_window(|this, e: &MouseDownEvent, _, cx| {
+                self.on_window(|this, e: &MouseDownEvent, window, cx| {
+                    if this.mouse_sidebar(e, window, cx) {
+                        return;
+                    }
                     let mut items = Workspace::sidebar_space_menu(cx);
                     items.push(crate::workspace::arrange::edit_row());
                     this.open_sidebar_menu(e.position, items, cx);
@@ -908,7 +917,11 @@ impl Sidebar {
     /// by itself again. Always a faint line, so it can be found; brighter under the mouse.
     fn render_places_split(&self, cx: &mut Context<Self>) -> AnyElement {
         // Easy to take hold of: the whole strip, not only the line drawn in it.
-        let hit = div().flex_none().h(px(9.)).flex().items_center();
+        let hit = crate::workspace::mouse_input::shield(div())
+            .flex_none()
+            .h(px(9.))
+            .flex()
+            .items_center();
         let line = div()
             .w_full()
             .mx(theme::s_8())

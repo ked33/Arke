@@ -16,6 +16,7 @@
 //! The navigation group (back, forward, refresh) stays in the sidebar's top row or the panes'
 //! bars (`Settings::nav_place`): in the title bar it would take the tabs' room.
 
+use crate::workspace::mouse_input::{Hit, bind, pass};
 use gpui::{AnyElement, App, ClickEvent, Context, Window, div, prelude::*};
 
 use super::header::Header;
@@ -116,8 +117,10 @@ impl Workspace {
             )
             .child(div().font_weight(theme::FW_STRONG).child(name))
             .into_any_element();
-        let lead = super::drag_area_of(drag[0], ws.clone()).h_full();
-        let trail = super::drag_area_of(drag[1], ws.clone()).flex_1().h_full();
+        let lead = super::drag_area_of(drag[0], ws.clone(), cx).h_full();
+        let trail = super::drag_area_of(drag[1], ws.clone(), cx)
+            .flex_1()
+            .h_full();
         let Some(search) = search else {
             return vec![label, lead.flex_1().into_any_element()];
         };
@@ -323,11 +326,18 @@ impl Workspace {
             })
             // The empty title bar: the window's drag area, never narrower than its minimum.
             .child(
-                drag_area("title-drag", cx)
-                    .debug_selector(|| part.selector("title-drag"))
-                    .flex_1()
-                    .min_w(tabstrip::drag_min())
-                    .h_full(),
+                super::drag_area_opening(
+                    "title-drag",
+                    cx.entity().downgrade(),
+                    Self::open_window_menu,
+                    crate::mouse::MouseRegion::Strip,
+                    part.two.then_some(part.is_right()),
+                    cx,
+                )
+                .debug_selector(|| part.selector("title-drag"))
+                .flex_1()
+                .min_w(tabstrip::drag_min())
+                .h_full(),
             )
             .into_any_element()
     }
@@ -390,10 +400,18 @@ impl Workspace {
                     d.aria_keyshortcuts(key)
                 })
                 .tooltip_below(t!("settings.title").into_owned())
-                .on_click(move |_: &ClickEvent, window, cx| {
-                    let _ = ws.update(cx, |this, cx| {
-                        this.open_settings(&super::OpenSettings, window, cx);
-                    });
+                .map(|d| {
+                    bind(
+                        d,
+                        Hit::Settings,
+                        move |_: &ClickEvent, window, cx| {
+                            let _ = ws.update(cx, |this, cx| {
+                                this.open_settings(&super::OpenSettings, window, cx);
+                            });
+                        },
+                        pass,
+                        pass,
+                    )
                 }),
             )
             .child(workspaces)
@@ -413,9 +431,17 @@ impl Workspace {
                 d.aria_keyshortcuts(key)
             })
             .tooltip_below(tip)
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                this.new_tab_on(side, window, cx);
-            }))
+            .map(|d| {
+                bind(
+                    d,
+                    Hit::Plus(side),
+                    cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.new_tab_on(side, window, cx);
+                    }),
+                    pass,
+                    pass,
+                )
+            })
             .into_any_element()
     }
 

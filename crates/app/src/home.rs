@@ -21,6 +21,8 @@
 //! over it, so that is the scope its box names. What is typed there goes on in the tab's own box,
 //! with Home giving way to the results (`page_filter.rs`).
 
+use crate::mouse::MouseRegion as R;
+use crate::workspace::mouse_input::{Hit, bind};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
@@ -939,6 +941,13 @@ impl HomePage {
         }
     }
 
+    /// Explicit Open is an independent request. The normal click handler suppresses
+    /// repeats within a run of clicks, but must not suppress the next bound gesture.
+    pub(crate) fn open_recent(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.launched_recent = None;
+        self.open_file(path, cx);
+    }
+
     /// Opens a recent file in its program, or as a folder when it is an archive Arke goes into.
     fn open_file(&self, path: PathBuf, cx: &mut Context<Self>) {
         crate::search_history::SearchHistory::record(&path, false, cx);
@@ -1221,46 +1230,45 @@ impl HomePage {
                             cx.emit(HomeEvent::Reveal(reveal.clone()));
                         })),
                 )
-                .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
-                    let launched = this.launched_recent.take();
-                    if recent_click_opens(crate::prefs::single_click(), e.click_count()) {
-                        // The file is still under the cursor after it launched: the next click
-                        // of the run (counts 2, 3...) would launch it again.
-                        if e.click_count() > 1 && launched.as_ref() == Some(&open) {
-                            this.launched_recent = launched;
-                            return;
-                        }
-                        this.launched_recent = Some(open.clone());
-                        this.open_file(open.clone(), cx);
-                    } else {
-                        this.selected_recent = Some(open.clone());
-                        this.selected_card = None;
-                        cx.notify();
-                    }
-                }))
-                // Middle click opens the file's folder in a new tab.
-                .on_mouse_down(
-                    MouseButton::Middle,
-                    cx.listener(move |_, e: &MouseDownEvent, _, cx| {
-                        if let Some(parent) = parent.clone() {
-                            cx.emit(HomeEvent::OpenInNewTab {
-                                path: parent,
-                                activate: e.modifiers.control,
+                .map(|d| {
+                    bind(
+                        d,
+                        Hit::Card(cx.entity().downgrade(), R::Recent, Rc::from(open.as_path())),
+                        cx.listener(move |this, e: &ClickEvent, _, cx| {
+                            let launched = this.launched_recent.take();
+                            if recent_click_opens(crate::prefs::single_click(), e.click_count()) {
+                                // The file is still under the cursor after it launched: the next click
+                                // of the run (counts 2, 3...) would launch it again.
+                                if e.click_count() > 1 && launched.as_ref() == Some(&open) {
+                                    this.launched_recent = launched;
+                                    return;
+                                }
+                                this.launched_recent = Some(open.clone());
+                                this.open_file(open.clone(), cx);
+                            } else {
+                                this.selected_recent = Some(open.clone());
+                                this.selected_card = None;
+                                cx.notify();
+                            }
+                        }),
+                        cx.listener(move |_, e: &MouseDownEvent, _, cx| {
+                            if let Some(parent) = parent.clone() {
+                                cx.emit(HomeEvent::OpenInNewTab {
+                                    path: parent,
+                                    activate: e.modifiers.control,
+                                });
+                            }
+                        }),
+                        cx.listener(move |_, e: &MouseDownEvent, _, cx| {
+                            cx.emit(HomeEvent::Menu {
+                                of: MenuOf::File,
+                                path: menu_path.clone(),
+                                position: e.position,
+                                by_key: false,
                             });
-                        }
-                    }),
-                )
-                .on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(move |_, e: &MouseDownEvent, _, cx| {
-                        cx.emit(HomeEvent::Menu {
-                            of: MenuOf::File,
-                            path: menu_path.clone(),
-                            position: e.position,
-                            by_key: false,
-                        });
-                    }),
-                );
+                        }),
+                    )
+                });
             self.key_spot(
                 row,
                 || {
@@ -1295,40 +1303,61 @@ impl HomePage {
         key: String,
         event: HomeEvent,
         new_tab: Option<PathBuf>,
+        kind: MenuOf,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let ctrl_tab = new_tab.clone();
-        el.on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
-            // Ctrl: a new tab, in front with Shift too, as a link in a browser (#291).
-            match &ctrl_tab {
-                Some(path) if e.modifiers().control && !e.modifiers().shift => {
-                    cx.emit(HomeEvent::CtrlOpen(path.clone()));
-                }
-                Some(path) if e.modifiers().control => cx.emit(HomeEvent::OpenInNewTab {
-                    path: path.clone(),
-                    activate: true,
-                }),
-                _ if recent_click_opens(crate::prefs::single_click(), e.click_count()) => {
-                    cx.emit(event.clone());
-                }
-                _ => {
-                    this.selected_card = Some(key.clone());
-                    this.selected_recent = None;
-                    cx.notify();
-                }
-            }
-        }))
-        .when_some(new_tab, |el, path| {
-            el.on_mouse_down(
-                MouseButton::Middle,
-                cx.listener(move |_, e: &MouseDownEvent, _, cx| {
-                    cx.emit(HomeEvent::OpenInNewTab {
+        let hit = match &new_tab {
+            Some(path) => Hit::Card(
+                cx.entity().downgrade(),
+                R::Location,
+                Rc::from(path.as_path()),
+            ),
+            None => Hit::BinCard(cx.entity().downgrade()),
+        };
+        let menu = new_tab.clone();
+        bind(
+            el,
+            hit,
+            cx.listener(move |this, e: &ClickEvent, _, cx| {
+                // Ctrl: a new tab, in front with Shift too, as a link in a browser (#291).
+                match &ctrl_tab {
+                    Some(path) if e.modifiers().control && !e.modifiers().shift => {
+                        cx.emit(HomeEvent::CtrlOpen(path.clone()));
+                    }
+                    Some(path) if e.modifiers().control => cx.emit(HomeEvent::OpenInNewTab {
                         path: path.clone(),
+                        activate: true,
+                    }),
+                    _ if recent_click_opens(crate::prefs::single_click(), e.click_count()) => {
+                        cx.emit(event.clone());
+                    }
+                    _ => {
+                        this.selected_card = Some(key.clone());
+                        this.selected_recent = None;
+                        cx.notify();
+                    }
+                }
+            }),
+            cx.listener(move |_, e: &MouseDownEvent, _, cx| {
+                if let Some(path) = new_tab.clone() {
+                    cx.emit(HomeEvent::OpenInNewTab {
+                        path,
                         activate: e.modifiers.control,
                     });
-                }),
-            )
-        })
+                }
+            }),
+            cx.listener(move |_, e: &MouseDownEvent, _, cx| {
+                if let Some(path) = menu.clone() {
+                    cx.emit(HomeEvent::Menu {
+                        of: kind,
+                        path,
+                        position: e.position,
+                        by_key: false,
+                    });
+                }
+            }),
+        )
     }
 
     /// A favorite as a large card, icon over name; a long name is cut and shown whole in the tooltip.
@@ -1429,24 +1458,13 @@ impl HomePage {
             }
             None => card,
         };
-        let menu_path = path.to_path_buf();
         let card = Self::card_actions(
             card,
             card_id.clone(),
             HomeEvent::OpenFolder(path.to_path_buf()),
             Some(path.to_path_buf()),
+            MenuOf::Favorite,
             cx,
-        )
-        .on_mouse_down(
-            MouseButton::Right,
-            cx.listener(move |_, e: &MouseDownEvent, _, cx| {
-                cx.emit(HomeEvent::Menu {
-                    of: MenuOf::Favorite,
-                    path: menu_path.clone(),
-                    position: e.position,
-                    by_key: false,
-                });
-            }),
         );
         let card = self.key_spot(
             card,
@@ -1605,22 +1623,7 @@ impl HomePage {
                             .child(d)
                     })),
             );
-        Self::card_actions(card, card_key(id), event, new_tab, cx).when_some(
-            menu_path,
-            |el, path| {
-                el.on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(move |_, e: &MouseDownEvent, _, cx| {
-                        cx.emit(HomeEvent::Menu {
-                            of: MenuOf::Place,
-                            path: path.clone(),
-                            position: e.position,
-                            by_key: false,
-                        });
-                    }),
-                )
-            },
-        )
+        Self::card_actions(card, card_key(id), event, new_tab, MenuOf::Place, cx)
     }
 }
 

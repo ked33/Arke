@@ -42,6 +42,7 @@ icons![
     ArrowUp => "arrow-up",
     Refresh => "refresh",
     Bolt => "bolt",
+    Mouse => "mouse",
     ChevronRight => "chevron-right",
     Drive => "drive",
     NetDrive => "net-drive",

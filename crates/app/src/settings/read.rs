@@ -185,6 +185,14 @@ macro_rules! settings {
             $(own_commands(&mut file, stringify!($commands), $commands);)*
             let File { mut keys, mut unread, kept: left } = file;
             *kept = left;
+            // A later valid entry for a chord wins, even across unknown entries.
+            let mut seen = [[[false; 8]; 6]; crate::mouse::MouseRegion::ALL.len()];
+            settings.mouse_shortcuts.reverse();
+            settings.mouse_shortcuts.retain(|b| {
+                let slots = &mut seen[b.region as usize][b.gesture as usize];
+                !std::mem::replace(&mut slots[usize::from(b.modifiers)], true)
+            });
+            settings.mouse_shortcuts.reverse();
             // What is left has no setting here. `HANDLED_KEYS`: migrations read those from the
             // raw file, or this version writes them itself, so keeping them would write them
             // twice or bring an old switch back. `OLD_KEYS`: the session an older version kept
@@ -210,7 +218,7 @@ settings! {
     plain:
         recycle_pinned one_tab_per_folder tab_max_width wrap_tabs hide_tab_close_button
         hide_new_tab_button hide_tabs_to_side_button hide_file_operations_button hide_arke_logo
-        double_click_closes_tab preview_pane
+        preview_pane
         external_preview external_preview_switch global_search search_skip_build_dirs
         search_history remember_folders remember_commands home_recent_files
         search_network_auto
@@ -221,7 +229,7 @@ settings! {
         tags_on tag_names
         sort_descending default_icon_size remember_folder_views keep_running open_folders_in_arke
         win_e_opens_arke single_window swipe_nav fast_recycle optimize_delete fast_copy confirm_recycle
-        warn_extension_change queue_same_drive verify_copies external_copy double_click_up
+        warn_extension_change queue_same_drive verify_copies external_copy
         folder_sizes hide_dotfiles show_protected single_click point_to_select archives_as_folders show_checkboxes
         status_chip group_rows group_folders_own details_tree full_dates show_modified show_created column_widths
         preview_width preview_room preview_split preview_info_hidden look_width look_height video_volume
@@ -240,7 +248,7 @@ settings! {
         tint material copy_path_style start_location sort_by folders default_view nav_scope
         language drag_default update_channel_choice group_by;
     lists:
-        pinned favorite_groups favorite_files search_network search_network_excluded
+        mouse_shortcuts pinned favorite_groups favorite_files search_network search_network_excluded
         search_skipped_drives search_excluded search_defaults_added_back net_places_removed
         remote_places insecure_http hidden_places place_order tags column_order
         sidebar_order pane_bar_order pane_bar_hidden nav_hidden nav_sidebar_top nav_pane_bar nav_header

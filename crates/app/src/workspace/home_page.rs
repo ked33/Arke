@@ -1,6 +1,7 @@
 //! Home page. Opened from the top of the sidebar and replaces the panes, like the Recycle Bin page.
 //! The page itself is in `home.rs`; this handles open/close, the top bar, and yielding on navigation.
 
+use crate::workspace::mouse_input::{Hit, bind};
 use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, Subscription, Window, div, prelude::*, px,
 };
@@ -110,27 +111,36 @@ impl super::sidebar::Sidebar {
                 Icon::KfHome,
                 t!("home.title").into_owned(),
             ))
-            .on_click(self.on_window(move |this, e: &ClickEvent, window, cx| {
-                // Home while it is shown stays: closing it would close the tab that was
-                // opened for it (#581), and File Explorer's Home doesn't toggle either.
-                if !this.ctrl_clicked_page(super::pages::PageKind::Home, e.modifiers(), window, cx) {
-                    this.open_home(false, window, cx);
-                }
-            }))
-            // Middle click opens it in a new tab behind.
-            .on_mouse_down(
-                gpui::MouseButton::Middle,
-                self.on_window(|this, e: &gpui::MouseDownEvent, window, cx| {
-                    this.open_page_in_background(super::pages::PageKind::Home, e.modifiers.control, window, cx);
-                }),
-            )
-            .on_mouse_down(
-                gpui::MouseButton::Right,
-                self.on_window(|this, e: &gpui::MouseDownEvent, _, cx| {
-                    let items = super::sidebar::section_menu(SidebarSection::Home, cx);
-                    this.open_sidebar_menu(e.position, items, cx);
-                }),
-            );
+            .map(|d| {
+                bind(
+                    d,
+                    Hit::Home,
+                    self.on_window(move |this, e: &ClickEvent, window, cx| {
+                        // Home while it is shown stays: closing it would close the tab that was
+                        // opened for it (#581), and File Explorer's Home doesn't toggle either.
+                        if !this.ctrl_clicked_page(
+                            super::pages::PageKind::Home,
+                            e.modifiers(),
+                            window,
+                            cx,
+                        ) {
+                            this.open_home(false, window, cx);
+                        }
+                    }),
+                    self.on_window(|this, e: &gpui::MouseDownEvent, window, cx| {
+                        this.open_page_in_background(
+                            super::pages::PageKind::Home,
+                            e.modifiers.control,
+                            window,
+                            cx,
+                        );
+                    }),
+                    self.on_window(|this, e: &gpui::MouseDownEvent, _, cx| {
+                        let items = super::sidebar::section_menu(SidebarSection::Home, cx);
+                        this.open_sidebar_menu(e.position, items, cx);
+                    }),
+                )
+            });
         Some(row)
     }
 }
@@ -144,6 +154,10 @@ impl Workspace {
     /// Whether the active tab is showing Home.
     pub(super) fn home_open(&self) -> bool {
         self.home_here().is_some()
+    }
+
+    pub(super) fn shows_home(&self, home: &gpui::WeakEntity<HomePage>) -> bool {
+        self.home_here().is_some_and(|page| page.view == *home)
     }
 
     /// Removes the Home page the active tab shows and returns it.

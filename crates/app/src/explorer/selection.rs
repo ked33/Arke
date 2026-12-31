@@ -1137,8 +1137,50 @@ impl Explorer {
     }
 
     /// Middle click on a folder: a new tab in the background, in front with Ctrl (#591).
-    pub(super) fn on_row_middle_down(&mut self, ix: usize, activate: bool, cx: &mut Context<Self>) {
-        self.open_row_in_tab(ix, EnterIn::Tab { activate }, cx);
+    pub(super) fn on_row_middle_down(
+        &mut self,
+        ix: usize,
+        modifiers: gpui::Modifiers,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::mouse::{self, MouseAction as A, MouseGesture as G, MouseRegion as R};
+        cx.stop_propagation();
+        let action = if self.shows_shelf()
+            || cx.has_active_drag()
+            || cx.has_global::<crate::touch_hold::TouchPress>()
+        {
+            None
+        } else {
+            mouse::action(R::Item, G::Middle, modifiers, cx)
+        };
+        match action {
+            None => self.open_row_in_tab(
+                ix,
+                EnterIn::Tab {
+                    activate: modifiers.control,
+                },
+                cx,
+            ),
+            Some(action @ (A::Foreground | A::Background)) => self.open_row_in_tab(
+                ix,
+                EnterIn::Tab {
+                    activate: action == A::Foreground,
+                },
+                cx,
+            ),
+            Some(A::OtherPane) => self.open_row_in_tab(ix, EnterIn::Split, cx),
+            Some(action) => {
+                let Some(target) = self.path_at(ix) else {
+                    return;
+                };
+                match action {
+                    A::CopyPath => self.copy_paths(&[target], cx),
+                    A::CopyName => self.copy_file_names(&[target], false),
+                    A::Properties => self.open_properties(vec![target], cx),
+                    _ => {}
+                }
+            }
+        }
     }
 
     /// Opens item `ix` in a new tab when it is a folder, an archive Arke goes into or a shortcut

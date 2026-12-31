@@ -1264,6 +1264,7 @@ fn more_button(id: &'static str, cx: &mut Context<Explorer>) -> impl IntoElement
         .size(crate::components::IconButtonSize::Medium)
         .quiet()
         .into_div()
+        .map(crate::workspace::mouse_input::shield)
         .tooltip_below(t!("sel.more").to_string())
         // A screen reader's Enter and the keyboard in the pane row: opens where Shift+F10 would
         // (#322).
@@ -1341,7 +1342,9 @@ fn action_button(
             })
             .into_div()
     };
-    button.toolbar_button(id, on_click)
+    button
+        .map(crate::workspace::mouse_input::shield)
+        .toolbar_button(id, on_click)
 }
 
 /// Toggle the side preview pane (setting shared by all tabs).

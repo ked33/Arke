@@ -478,7 +478,7 @@ impl Explorer {
             .on_mouse_down(
                 MouseButton::Middle,
                 cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                    this.on_row_middle_down(ix, event.modifiers.control, cx);
+                    this.on_row_middle_down(ix, event.modifiers, cx);
                 }),
             )
             .on_mouse_down(
@@ -1886,22 +1886,23 @@ impl Explorer {
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseDownEvent, window, cx| {
                     window.focus(&this.list_focus, cx);
-                    // Double click on empty space goes up (setting, off by default); presses on
-                    // items are handled by the row.
-                    let up = this.press.twice_on_empty(is_double_click(e.click_count))
-                        && crate::settings::SettingsStore::global(cx)
-                            .read(cx)
-                            .settings
-                            .double_click_up;
-                    if up {
+                    if this.press.twice_on_empty(is_double_click(e.click_count))
+                        && this.mouse_space(crate::mouse::MouseRegion::List, e, window, cx)
+                    {
                         this.marquee = None;
-                        this.go_up(&GoUp, window, cx);
                         return;
                     }
                     this.on_list_left_down(e, cx);
                 }),
             )
-            .on_mouse_down(MouseButton::Right, cx.listener(Self::on_list_right_down))
+            .on_mouse_down(MouseButton::Middle, cx.listener(|this, e, window, cx| {
+                this.mouse_space(crate::mouse::MouseRegion::List, e, window, cx);
+            }))
+            .on_mouse_down(MouseButton::Right, cx.listener(|this, e, window, cx| {
+                if !this.mouse_space(crate::mouse::MouseRegion::List, e, window, cx) {
+                    this.on_list_right_down(e, window, cx);
+                }
+            }))
             // Not among search results, as in File Explorer: they come from many folders, and a
             // drop on one went to the folder that was searched.
             .when_some(

@@ -1118,11 +1118,13 @@ impl super::sidebar::Sidebar {
         }
         // A click on a row, for F2 in the list (#1045); the row keeps the press.
         let clicked = Rc::clone(&keys.clicked);
-        let el = el.capture_any_mouse_down(move |e: &gpui::MouseDownEvent, _, _| {
-            if e.button == gpui::MouseButton::Left {
-                clicked.set(true);
-            }
-        });
+        let el = super::mouse_input::shield(el).capture_any_mouse_down(
+            move |e: &gpui::MouseDownEvent, _, _| {
+                if e.button == gpui::MouseButton::Left {
+                    clicked.set(true);
+                }
+            },
+        );
         let focused = keys.focused.get();
         if !focused && !crate::a11y::active() {
             return el;

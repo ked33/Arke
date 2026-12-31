@@ -120,7 +120,9 @@ pub(super) enum SidebarAction {
         loc: arke_core::Location,
     },
     CloseTab(usize),
-    DuplicateTab(usize),
+    /// A mouse binding on a split tab can target the half under the pointer.
+    /// An ordinary menu or a keyboard command uses the tab's active pane.
+    DuplicateTab(usize, Option<usize>),
     CloseOtherTabs(usize),
     CloseAllTabs,
     /// Closes the unpinned tabs before this one (to its left, or above it in the vertical list).
@@ -139,9 +141,9 @@ pub(super) enum SidebarAction {
     TabBesideCurrent(usize),
     /// The tab's folder opens on the other side too (#2089).
     CopyTabToOtherSide(usize),
-    Unsplit(usize),
+    Unsplit(usize, Option<usize>),
     /// Close a split tab's active side (Ctrl+W).
-    CloseSide(usize),
+    CloseSide(usize, Option<usize>),
     /// A tab picked in the title row's "All tabs" list (tabs in the title bar).
     SwitchToTab(usize),
     /// A new tab, from the "All tabs" list when the title row had no room for "+".

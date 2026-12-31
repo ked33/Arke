@@ -75,22 +75,9 @@ pub(super) fn wrap_tabs(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElem
     sub_row_with(
         t!("settings.wrap_tabs"),
         Some(t!("settings.wrap_tabs_desc")),
-        switch("wrap-tabs", p.s.wrap_tabs, |st| st.wrap_tabs = !st.wrap_tabs),
-    )
-}
-
-/// Under the Tabs card: a double click on a tab closes it, but for a pinned one (#471). Off at
-/// first, so a double click only shows the tab, as before.
-pub(super) fn tab_double_click(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
-    sub_row(
-        t!("settings.double_click_closes_tab"),
-        switch(
-            "double-click-closes-tab",
-            p.s.double_click_closes_tab,
-            |st| {
-                st.double_click_closes_tab = !st.double_click_closes_tab;
-            },
-        ),
+        switch("wrap-tabs", p.s.wrap_tabs, |st| {
+            st.wrap_tabs = !st.wrap_tabs
+        }),
     )
 }
 

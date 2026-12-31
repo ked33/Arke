@@ -105,7 +105,7 @@ fn target(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> (usize, Option<
 }
 
 /// The pages' locale keys, in order.
-const PAGES: [&str; 11] = [
+const PAGES: [&str; 12] = [
     "settings.page_general",
     "settings.appearance",
     "settings.page_browsing",
@@ -115,6 +115,7 @@ const PAGES: [&str; 11] = [
     "settings.search",
     "settings.context_menu",
     "settings.shortcuts",
+    "settings.mouse_shortcuts",
     "settings.page_integration",
     "settings.about",
 ];
@@ -178,6 +179,14 @@ fn chinese_and_english_find_the_same_setting(cx: &mut TestAppContext) {
             assert!(found.contains(&layout), "{query} finds Layout: {found:?}");
         }
     }
+    for query in [t!("mouse.middle"), t!("mouse.front", locale = "en")] {
+        let found = search(cx, &query);
+        let items = (9, t!("mouse.item").into_owned());
+        assert!(
+            found.contains(&items),
+            "{query} finds file list items: {found:?}"
+        );
+    }
     rust_i18n::set_locale("en");
 }
 
@@ -195,7 +204,7 @@ fn the_network_thumbnails_setting_is_found_by_nas_and_network_drive(cx: &mut Tes
     }
 }
 
-/// The categories are the eleven pages, in their order.
+/// The categories are the twelve pages, in their order.
 #[gpui::test]
 fn the_pages_are_listed_in_order(cx: &mut TestAppContext) {
     let (_ws, cx) = settings_window(cx);
@@ -281,12 +290,9 @@ fn every_page_is_searched(cx: &mut TestAppContext) {
                 "settings.show_thumbnails",
                 "settings.network_thumbnails",
                 "settings.folder_sizes",
-                "settings.single_click",
                 "settings.checkboxes",
                 "settings.status_chip",
-                "settings.double_click_up",
                 "settings.nav_scope",
-                "settings.swipe_nav",
                 "settings.preview",
                 "settings.default_view",
                 "settings.sort_by",
@@ -314,7 +320,6 @@ fn every_page_is_searched(cx: &mut TestAppContext) {
         (
             4,
             &[
-                "settings.sidebar_peek",
                 "settings.sidebar_follow",
                 "settings.recycle_pinned",
                 "home.title",
@@ -325,7 +330,6 @@ fn every_page_is_searched(cx: &mut TestAppContext) {
         (
             5,
             &[
-                "settings.drag_default",
                 "settings.fast_copy",
                 "settings.queue_same_drive",
                 "settings.verify_copies",
@@ -351,6 +355,18 @@ fn every_page_is_searched(cx: &mut TestAppContext) {
         (
             9,
             &[
+                "settings.single_click",
+                "settings.double_click_up",
+                "settings.double_click_closes_tab",
+                "settings.swipe_nav",
+                "settings.sidebar_peek",
+                "settings.drag_default",
+                "mouse.gestures",
+            ],
+        ),
+        (
+            10,
+            &[
                 "settings.takeover",
                 "settings.win_e",
                 START_MENU,
@@ -359,7 +375,7 @@ fn every_page_is_searched(cx: &mut TestAppContext) {
             ],
         ),
         (
-            10,
+            11,
             &[
                 "settings.settings_file",
                 "whats_new.link",
@@ -400,7 +416,7 @@ fn a_row_is_found_by_its_extra_words(cx: &mut TestAppContext) {
     let found = search(cx, "quicklook");
     assert_eq!(
         found,
-        [(9, t!("settings.external_preview").into_owned())],
+        [(10, t!("settings.external_preview").into_owned())],
         "{found:?}"
     );
 }
@@ -508,18 +524,18 @@ fn a_category_ends_the_search(cx: &mut TestAppContext) {
     assert_eq!(target(&ws, cx), (2, None), "the Browsing page is shown");
 }
 
-/// What a drag with no key does is found by its name, on the File operations page.
+/// What a drag with no key does is found by its name, on the Mouse shortcuts page.
 #[gpui::test]
 fn the_drag_default_setting_is_found(cx: &mut TestAppContext) {
     let (ws, cx) = settings_window(cx);
     let title = t!("settings.drag_default").into_owned();
     let found = search(cx, &title.to_lowercase());
-    assert_eq!(found.first(), Some(&(5, title.clone())), "{found:?}");
+    assert_eq!(found.first(), Some(&(9, title.clone())), "{found:?}");
     cx.simulate_keystrokes("enter");
     settle(cx);
     assert_eq!(
         target(&ws, cx),
-        (5, Some(title)),
-        "File operations, with the row lit"
+        (9, Some(title)),
+        "Mouse shortcuts, with the row lit"
     );
 }

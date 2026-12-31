@@ -8,6 +8,7 @@
 //! opens the list of them all. A picture, an icon, a program or a shortcut let go on an icon
 //! becomes it (`workspace_icon.rs`).
 
+use crate::workspace::mouse_input::{Hit, bind, pass};
 use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -114,23 +115,23 @@ pub(super) fn recycle_events<E: InteractiveElement + StatefulInteractiveElement>
     el: E,
     sidebar: &Sidebar,
 ) -> E {
-    el.on_click(sidebar.on_window(|this, e: &ClickEvent, window, cx| {
-        if !this.ctrl_clicked_page(PageKind::Recycle, e.modifiers(), window, cx) {
-            this.open_recycle(false, window, cx);
-        }
-    }))
-    .on_mouse_down(
-        MouseButton::Middle,
-        sidebar.on_window(|this, e: &MouseDownEvent, window, cx| {
-            this.open_page_in_background(PageKind::Recycle, e.modifiers.control, window, cx);
-        }),
-    )
-    .on_mouse_down(
-        MouseButton::Right,
-        sidebar.on_window(|this, e: &MouseDownEvent, _, cx| {
-            this.open_sidebar_menu(e.position, super::recycle_menu(cx), cx);
-        }),
-    )
+    el.map(|d| {
+        bind(
+            d,
+            Hit::Recycle,
+            sidebar.on_window(|this, e: &ClickEvent, window, cx| {
+                if !this.ctrl_clicked_page(PageKind::Recycle, e.modifiers(), window, cx) {
+                    this.open_recycle(false, window, cx);
+                }
+            }),
+            sidebar.on_window(|this, e: &MouseDownEvent, window, cx| {
+                this.open_page_in_background(PageKind::Recycle, e.modifiers.control, window, cx);
+            }),
+            sidebar.on_window(|this, e: &MouseDownEvent, _, cx| {
+                this.open_sidebar_menu(e.position, super::recycle_menu(cx), cx);
+            }),
+        )
+    })
 }
 
 impl Sidebar {
@@ -149,6 +150,7 @@ impl Sidebar {
         div()
             .id(id)
             .debug_selector(move || selector)
+            .map(crate::workspace::mouse_input::shield)
             .a11y_button(label)
             .aria_selected(lit)
             .relative()
@@ -369,20 +371,23 @@ impl Sidebar {
         let el = Self::foot_button(button, shape, glyph(Icon::Settings, open))
             .children(crate::workspace::rail::update_dot(cx))
             .tooltip(crate::workspace::tooltip(tip))
-            .on_click(self.on_window(move |this, e: &ClickEvent, window, cx| {
-                // Ctrl: a new tab behind, as for a folder (#591), and never closes it.
-                if !this.ctrl_clicked_page(PageKind::Settings, e.modifiers(), window, cx) {
-                    toggle(this, window, cx);
-                }
-            }))
-            // Middle click opens it in a new tab behind (#599).
-            .on_mouse_down(
-                MouseButton::Middle,
-                self.on_window(|this, e: &MouseDownEvent, window, cx| {
-                    let ctrl = e.modifiers.control;
-                    this.open_page_in_background(PageKind::Settings, ctrl, window, cx);
-                }),
-            );
+            .map(|d| {
+                bind(
+                    d,
+                    Hit::Settings,
+                    self.on_window(move |this, e: &ClickEvent, window, cx| {
+                        // Ctrl: a new tab behind, as for a folder (#591), and never closes it.
+                        if !this.ctrl_clicked_page(PageKind::Settings, e.modifiers(), window, cx) {
+                            toggle(this, window, cx);
+                        }
+                    }),
+                    self.on_window(|this, e: &MouseDownEvent, window, cx| {
+                        let ctrl = e.modifiers.control;
+                        this.open_page_in_background(PageKind::Settings, ctrl, window, cx);
+                    }),
+                    pass,
+                )
+            });
         self.foot_keys(el, shape, "settings", Rc::new(toggle), None)
     }
 
@@ -478,13 +483,17 @@ impl Sidebar {
             .children(landing(&key, cx))
             .children(self.shelf_hint(shape, cx))
             .tooltip(crate::workspace::tooltip(tip))
-            .on_click(self.on_window(move |this, _: &ClickEvent, _, cx| show(this, cx)))
-            .on_mouse_down(
-                MouseButton::Right,
-                self.on_window(|this, e: &MouseDownEvent, _, cx| {
-                    this.open_shelf_menu(e.position, cx);
-                }),
-            )
+            .map(|d| {
+                bind(
+                    d,
+                    Hit::Shelf,
+                    self.on_window(move |this, _: &ClickEvent, _, cx| show(this, cx)),
+                    pass,
+                    self.on_window(|this, e: &MouseDownEvent, _, cx| {
+                        this.open_shelf_menu(e.position, cx);
+                    }),
+                )
+            })
             // Files let go on it join the shelf; nothing is copied or moved.
             .with_file_drop(
                 Workspace::shelf_drop_place(&key, self.workspace.clone()),

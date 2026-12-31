@@ -154,6 +154,7 @@ impl Explorer {
                     .when(enabled, |d| d.toolbar_button(id, click))
                     .tooltip_below(tip);
                 self.mark_here(div(), Mark::Item(item))
+                    .map(crate::workspace::mouse_input::shield)
                     .on_mouse_down(MouseButton::Right, history(back))
                     .child(button)
                     .into_any_element()
@@ -215,6 +216,7 @@ impl Explorer {
     ) -> AnyElement {
         // Where the layout editor finds it (`layout/marks.rs`).
         self.mark_here(div(), Mark::Item(item))
+            .map(crate::workspace::mouse_input::shield)
             .flex()
             .flex_none()
             .items_center()
@@ -232,13 +234,83 @@ impl Explorer {
     /// A right click on the pane bar where no button of its own takes it (the room between its
     /// buttons, the folder's "⋯"): the bar's menu, without the rows for one button.
     pub(super) fn bar_space(el: gpui::Div, cx: &Context<Self>) -> gpui::Div {
+        use crate::mouse::MouseRegion::Toolbar;
         el.on_mouse_down(
             MouseButton::Right,
-            cx.listener(|this, e: &MouseDownEvent, _, cx| {
-                cx.stop_propagation();
-                this.open_bar_menu(None, e.position, false, cx);
+            cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                if !this.mouse_space(Toolbar, e, window, cx) {
+                    cx.stop_propagation();
+                    this.open_bar_menu(None, e.position, false, cx);
+                }
             }),
         )
+        .on_mouse_down(
+            MouseButton::Middle,
+            cx.listener(|this, e, window, cx| {
+                this.mouse_space(Toolbar, e, window, cx);
+            }),
+        )
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, e, window, cx| {
+                this.mouse_space(Toolbar, e, window, cx);
+            }),
+        )
+    }
+
+    pub(super) fn mouse_space(
+        &mut self,
+        region: crate::mouse::MouseRegion,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        use crate::mouse::{self, MouseAction as A, MouseRegion as R};
+        let Some(gesture) = mouse::blank_gesture(event) else {
+            return false;
+        };
+        let Some(action) = mouse::action(region, gesture, event.modifiers, cx) else {
+            return false;
+        };
+        if (region == R::Toolbar && crate::workspace::mouse_input::over_control(window, cx))
+            || self.shows_shelf()
+            || cx.has_active_drag()
+            || cx.has_global::<crate::touch_hold::TouchPress>()
+        {
+            return false;
+        }
+        cx.stop_propagation();
+        match action {
+            A::Up => self.go_up(&super::GoUp, window, cx),
+            A::Refresh => self.refresh(&Refresh, window, cx),
+            A::Back | A::Forward => {
+                if SettingsStore::global(cx).read(cx).settings.nav_scope
+                    == crate::settings::NavScope::AcrossTabs
+                {
+                    if action == A::Back {
+                        window.dispatch_action(Box::new(GoBack), cx);
+                    } else {
+                        window.dispatch_action(Box::new(GoForward), cx);
+                    }
+                } else if action == A::Back {
+                    self.go_back(&GoBack, window, cx);
+                } else {
+                    self.go_forward(&GoForward, window, cx);
+                }
+            }
+            A::NewFolder if self.folder_buttons().1 => {
+                self.new_folder(&super::NewFolder, window, cx)
+            }
+            A::Paste if self.folder_buttons().0 => self.paste_files(&super::PasteFiles, window, cx),
+            A::NewTab => window.dispatch_action(Box::new(crate::workspace::OpenPalette), cx),
+            A::NewWindow => {
+                crate::instance::open_new_window(self.current_path().map(std::path::Path::to_owned))
+            }
+            A::Menu if region == R::List => self.on_list_right_down(event, window, cx),
+            A::Menu => self.open_bar_menu(None, event.position, false, cx),
+            _ => {}
+        }
+        true
     }
 
     /// The buttons of `region` drawn in this pane now, in their order, whether or not they fit

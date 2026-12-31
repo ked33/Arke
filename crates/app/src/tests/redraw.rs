@@ -146,6 +146,62 @@ fn changing_a_setting_redraws_every_window(cx: &mut TestAppContext) {
     assert_redrawn(&views, "a setting changes");
 }
 
+/// A double-click override changes the title strip's hit testing. The other window
+/// must redraw both when the binding is added and when the Settings row resets it.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows caption hit testing")]
+fn strip_binding_and_reset_reach_the_other_window(cx: &mut TestAppContext) {
+    use super::kit::{bounds, change, click_and_settle};
+    use crate::mouse::{MouseAction as A, MouseGesture as G, MouseRegion as R};
+    use crate::settings::{TabLayout, TabStripPlace};
+    use gpui::Modifiers;
+
+    let (ws, second, cx) = two_windows(cx);
+    let mut other = VisualTestContext::from_window(second.into(), &cx.cx);
+    let other_ws = second.update(cx, |_, _, cx| cx.entity()).unwrap();
+    cx.simulate_resize(gpui::size(px(1400.), px(1600.)));
+    other.simulate_resize(gpui::size(px(1400.), px(800.)));
+    change(cx, |s| {
+        s.tab_layout = TabLayout::Horizontal;
+        s.tab_strip_place = TabStripPlace::TitleBar;
+    });
+    cx.dispatch_action(crate::workspace::OpenSettings);
+    cx.run_until_parked();
+    settings_category(cx, &t!("settings.mouse_shortcuts"));
+    click_and_settle(cx, "mouse-region-2");
+    let panel = ws.update(cx, |ws, _| ws.settings_panel_for_test().unwrap());
+    let watch = |cx: &mut VisualTestContext| {
+        [
+            Watched::new("settings", &panel, cx),
+            Watched::new("other title strip", &other_ws, cx),
+        ]
+    };
+    let views = watch(cx);
+    change(&mut other, |s| {
+        s.bind_mouse(R::Strip, G::Double, 1, Some(A::Here));
+    });
+    assert_redrawn(&views, "a caption binding is added");
+    assert!(cx.debug_bounds("mouse-2-1-1-reset").is_some());
+
+    let double_click = |cx: &mut VisualTestContext| {
+        let position = bounds(cx, "title-drag").center();
+        let modifiers = Modifiers {
+            control: true,
+            ..Modifiers::none()
+        };
+        for click_count in [1, 2] {
+            super::click_parity::click(cx, position, modifiers, click_count);
+        }
+        other_ws.update(cx, |ws, _| ws.tab_views().count())
+    };
+    assert_eq!(double_click(&mut other), 2);
+    let views = watch(cx);
+    click_drawn_with(cx, "mouse-2-1-1-reset", Modifiers::none());
+    assert_redrawn(&views, "the caption binding is removed");
+    assert!(cx.debug_bounds("mouse-2-1-1-reset").is_none());
+    assert_eq!(double_click(&mut other), 2);
+}
+
 /// Dragging a column's width in one window redraws the lists of every window, and tells the list
 /// of a tab in the background, which would otherwise show the old width when it comes back.
 #[gpui::test]
