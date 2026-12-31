@@ -829,7 +829,7 @@ fn drop_row(s: &mut Settings, kind: MenuKind, dragged: &DraggedRow, (level, at):
     let mut change = Change::of(s, kind);
     if let MenuOwner::Line(line) = dragged.owner {
         if let (Some(above), Some(below)) = (&above, &below)
-            && line_fits(above, below)
+            && line_fits(&shown, above, below)
             && change.move_line(&shown, line, above).is_some()
         {
             change.save(s);
@@ -845,9 +845,15 @@ fn drop_row(s: &mut Settings, kind: MenuKind, dragged: &DraggedRow, (level, at):
     change.save(s);
 }
 
-/// Whether a line between `above` and `below` is seen: they are rows, not lines, and not both other
-/// programs' items, whose order and lines are theirs.
-fn line_fits(above: &MenuOwner, below: &MenuOwner) -> bool {
+/// A separator needs two rows in the layout. The extra "More options" drop target
+/// comes after the menu has already discarded trailing separators.
+fn line_fits(shown: &[Shown], above: &MenuOwner, below: &MenuOwner) -> bool {
+    if let Some(Shown::Row(row)) = shown.last()
+        && row.fixed_at_end
+        && row.owner.as_ref() == Some(below)
+    {
+        return false;
+    }
     let line = |owner: &MenuOwner| matches!(owner, MenuOwner::Line(_));
     !line(above) && !line(below) && !matches!(above, MenuOwner::Item(..))
 }
@@ -972,12 +978,14 @@ fn add_line(s: &mut Settings, kind: MenuKind, below: Option<&MenuOwner>) -> bool
     }
     let mut change = Change::of(s, kind);
     let mut above: Option<MenuOwner> = None;
-    for row in rows_of(&menu_sample(kind, s)) {
+    let shown = menu_sample(kind, s);
+    for row in rows_of(&shown) {
         match row {
             Shown::Line(_) => above = None,
             Shown::Row(row) => {
                 if let (Some(up), Some(owner)) = (&above, &row.owner)
                     && up != owner
+                    && line_fits(&shown, up, owner)
                     && change.put_line(up).is_some()
                 {
                     change.save(s);
@@ -1001,7 +1009,7 @@ fn add_line_below(s: &mut Settings, kind: MenuKind, owner: &MenuOwner) -> Option
     }
     let owners = groups::owners_at(&shown, groups::level_of(&shown, owner)?);
     let next = owners.iter().skip_while(|o| *o != owner).nth(1);
-    if !next.is_some_and(|next| line_fits(owner, next)) {
+    if !next.is_some_and(|next| line_fits(&shown, owner, next)) {
         return Some(false);
     }
     if groups::level_of(&shown, owner) == Some(Some(groups::MORE)) {
@@ -1130,7 +1138,7 @@ fn move_by_key(s: &mut Settings, kind: MenuKind, owner: &MenuOwner, to: KeyMove)
             let above = place.checked_sub(1).and_then(|up| owners.get(up));
             above
                 .zip(owners.get(*place))
-                .is_some_and(|(above, below)| line_fits(above, below))
+                .is_some_and(|(above, below)| line_fits(&shown, above, below))
         };
         let place = match to {
             KeyMove::Earlier | KeyMove::Above => (0..at).rev().find(fits),
@@ -3207,6 +3215,34 @@ mod tests {
                     assert_eq!(labels(kind, &s), expected, "{kind:?}: line {ix} to {at}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn the_extra_more_target_does_not_make_room_for_a_separator() {
+        for kind in [MenuKind::Archive, MenuKind::Remote] {
+            let mut s = Settings::default();
+            let before = owners(kind, &s);
+            let last = before.last().unwrap().as_ref().unwrap();
+            let line = before
+                .iter()
+                .flatten()
+                .find(|o| matches!(o, MenuOwner::Line(_)))
+                .unwrap();
+            assert!(matches!(
+                super::menu_sample(kind, &s).last(),
+                Some(Shown::Row(row)) if row.fixed_at_end
+            ));
+            drop_row(&mut s, kind, &dragged(line.clone()), before.len());
+            assert!(!add_line(&mut s, kind, Some(last)), "{kind:?}");
+            assert!(s.menu_layout.is_empty(), "{kind:?}");
+
+            // End moves the line to the last visible gap, just above the last command.
+            move_by_key(&mut s, kind, line, KeyMove::Last).unwrap();
+            let after = owners(kind, &s);
+            assert_eq!(after.len(), before.len(), "{kind:?}");
+            assert_eq!(after.last(), before.last(), "{kind:?}");
+            assert!(matches!(after[after.len() - 2], Some(MenuOwner::Line(_))));
         }
     }
 

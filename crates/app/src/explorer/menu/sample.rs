@@ -143,6 +143,8 @@ pub(crate) enum Owner {
 
 /// A row of a menu as Settings draws it.
 pub(crate) struct ShownRow {
+    /// An appended "More options" target has no position in this menu's layout.
+    pub(crate) fixed_at_end: bool,
     /// A distinct row within a shared layout entry, for drops into More options.
     pub(crate) more_key: Option<&'static str>,
     pub(crate) label: SharedString,
@@ -404,6 +406,7 @@ pub(super) fn defaults(kind: MenuKind, settings: &Settings) -> Vec<Shown> {
 fn more_target() -> ShownRow {
     let mut row = row_of(&more_options(), Some(Owner::Entry("more_options")))
         .expect("More options is a submenu");
+    row.fixed_at_end = true;
     row.inside = Some(Inside::default());
     row
 }
@@ -559,6 +562,7 @@ fn name_lines(shown: &mut [(Shown, Option<Place>)], layout: &[Token], level: Opt
 fn row_of(entry: &MenuEntry, owner: Option<Owner>) -> Option<ShownRow> {
     match entry {
         MenuEntry::Item(item) => Some(ShownRow {
+            fixed_at_end: false,
             more_key: super::organize::key(entry),
             label: item.label.clone(),
             access: item.access,
@@ -584,6 +588,7 @@ fn row_of(entry: &MenuEntry, owner: Option<Owner>) -> Option<ShownRow> {
             glyph,
             ..
         } => Some(ShownRow {
+            fixed_at_end: false,
             more_key: super::organize::key(entry),
             label: label.clone(),
             access: *access,
@@ -604,6 +609,7 @@ fn row_of(entry: &MenuEntry, owner: Option<Owner>) -> Option<ShownRow> {
 /// The row of one of the user's submenus.
 fn submenu_row(submenu: &Submenu) -> ShownRow {
     ShownRow {
+        fixed_at_end: false,
         more_key: None,
         label: submenu.name.clone().into(),
         access: None,
@@ -626,6 +632,7 @@ fn pinned_row(key: &str) -> ShownRow {
     // Just pinned, it has the icon it had as an item.
     let icon = crate::menu_pin_looks::icon(key).or_else(|| crate::menu_rows::icon(key));
     ShownRow {
+        fixed_at_end: false,
         more_key: None,
         access: crate::menu_pin_looks::access(key, &label),
         access_id: Some(format!("pin:{key}")),
@@ -644,6 +651,7 @@ fn pinned_row(key: &str) -> ShownRow {
 /// An item of another program as it was the last time.
 fn item_row(row: &crate::menu_rows::Row, expanded: bool) -> ShownRow {
     ShownRow {
+        fixed_at_end: false,
         more_key: None,
         label: row.text.clone().into(),
         access: row.access,

@@ -222,7 +222,7 @@ fn take_out(s: &mut Settings, kind: MenuKind, owner: &MenuOwner) -> Option<MenuO
         let owners = owners_at(&shown, None);
         let at = owners.iter().position(|o| *o == group)?;
         let below = owners.get(at + 1)?;
-        if !line_fits(&group, below) {
+        if !line_fits(&shown, &group, below) {
             return None;
         }
         let line = change.move_line(&shown, *line, &group)?;
