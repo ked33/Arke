@@ -26,8 +26,19 @@ use crate::text_input::{InputEvent, TextInput};
 use crate::theme;
 use crate::workspace::menuprefs::{RowKeys, keyed_row};
 
-/// The placeholders offered as chips, and what each stands for.
-const PLACEHOLDERS: [(&str, &str); 4] = [
+/// Names are plain text. The command line has its own arguments and quoting rules.
+const NAME_PLACEHOLDERS: [(&str, &str); 8] = [
+    ("{name}", "owncmd.ph_name"),
+    ("{stem}", "owncmd.ph_stem"),
+    ("{ext}", "col.extension"),
+    ("{count}", "owncmd.ph_count"),
+    ("{file}", "owncmd.ph_path"),
+    ("{dir}", "owncmd.ph_dir"),
+    ("{folder}", "owncmd.ph_folder"),
+    ("{sources}", "owncmd.ph_names"),
+];
+
+const RUN_PLACEHOLDERS: [(&str, &str); 4] = [
     ("{sources}", "owncmd.ph_sources"),
     ("{file}", "owncmd.ph_file"),
     ("{dir}", "owncmd.ph_dir"),
@@ -97,8 +108,7 @@ impl Form {
     }
 
     /// What keeps it from being saved. What isn't filled in yet is only said once `tried`.
-    fn problem(&self, cx: &App) -> Option<String> {
-        let command = self.command(cx);
+    fn problem(&self, command: &CustomCommand) -> Option<String> {
         if !command.run.is_empty()
             && let Err(err) = command.parsed()
         {
@@ -347,7 +357,7 @@ fn form(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
     let Some(form) = p.panel.own_commands.form.as_ref() else {
         return div().into_any_element();
     };
-    let draft = &form.draft;
+    let draft = form.command(cx);
     let run = div()
         .flex()
         .items_center()
@@ -360,11 +370,6 @@ fn form(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
                 cx.emit(SettingsEvent::Browse(Browse::CommandProgram));
             }),
         ));
-    let chips = div()
-        .flex()
-        .flex_wrap()
-        .gap(theme::s_6())
-        .children(PLACEHOLDERS.map(|(name, meaning)| chip(name, meaning, cx)));
     let check = |id: &'static str, label: &str, on: bool, flag: Flag| {
         let view = cx.entity().downgrade();
         Checkbox::new(id, t!(label).into_owned(), on)
@@ -398,7 +403,7 @@ fn form(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
             draft.background,
             |f| &mut f.background,
         ));
-    let wrong = form.problem(cx).map(SharedString::from);
+    let wrong = form.problem(&draft).map(SharedString::from);
     let shown = Rc::clone(&form.shown);
     div()
         .id("owncmd-form")
@@ -423,12 +428,22 @@ fn form(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
         .flex()
         .flex_col()
         .gap(theme::s_16())
-        .child(asked("owncmd.name", field(&form.name, p.window, cx)))
-        .child(asked("owncmd.run", run).child(div().mt(theme::s_4()).child(chips)))
+        .child(asked("owncmd.name", field(&form.name, p.window, cx)).child(chips(&form.name, true)))
+        .child(asked("owncmd.run", run).child(chips(&form.run, false)))
         .child(asked("owncmd.shown_on", places))
         // Only files have a type.
         .when(draft.files, |d| {
-            d.child(asked("owncmd.types", field(&form.types, p.window, cx)))
+            let types = field(&form.types, p.window, cx)
+                .id("owncmd-types")
+                .debug_selector(|| "owncmd-types".to_owned());
+            let extensionless = check(
+                "owncmd-extensionless",
+                "owncmd.include_extensionless",
+                draft.include_extensionless,
+                |f| &mut f.include_extensionless,
+            )
+            .disabled(draft.types.is_empty());
+            d.child(asked("owncmd.types", types).child(extensionless))
         })
         .children(wrong.map(problem_line))
         .child(save_or_cancel(cx))
@@ -479,31 +494,48 @@ fn problem_line(text: SharedString) -> impl IntoElement {
         .child(div().min_w_0().child(text))
 }
 
-/// A placeholder that a click writes into the command line, where the caret is.
-fn chip(name: &'static str, meaning: &'static str, cx: &mut Context<SettingsPanel>) -> Button {
-    Button::new(name, format!("{name}  {}", t!(meaning)))
-        .in_row()
-        .key_stop()
-        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-            let Some(form) = this.own_commands.form.as_ref() else {
-                return;
-            };
-            let input = form.run.clone();
-            // As if typed, and as an argument of its own after another placeholder.
-            input.update(cx, |input, cx| {
-                let at = (input.selected_text_range(true, window, cx)).map_or(0, |s| s.range.start);
-                let before = at
-                    .checked_sub(1)
-                    .and_then(|last| input.text_for_range(last..at, &mut None, window, cx));
-                let text = if before.as_deref() == Some("}") {
-                    format!(" {name}")
-                } else {
-                    name.to_owned()
-                };
-                input.replace_text_in_range(None, &text, window, cx);
-            });
-            window.focus(&input.focus_handle(cx), cx);
-        }))
+/// Insert in the field above the chips, replacing the selection just as typing would.
+fn chips(input: &Entity<TextInput>, for_name: bool) -> gpui::Div {
+    let choices = if for_name {
+        NAME_PLACEHOLDERS.as_slice()
+    } else {
+        RUN_PLACEHOLDERS.as_slice()
+    };
+    let buttons = choices.iter().map(|&(name, meaning)| {
+        let id = if for_name {
+            SharedString::from(format!("owncmd-name-{name}"))
+        } else {
+            SharedString::from(name)
+        };
+        let input = input.clone();
+        Button::new(id, format!("{name}  {}", t!(meaning)))
+            .in_row()
+            .key_stop()
+            .on_click(move |_, window, cx| {
+                input.update(cx, |input, cx| {
+                    // Only adjacent command arguments need an automatic space.
+                    let separate = !for_name
+                        && input
+                            .selected_text_range(true, window, cx)
+                            .and_then(|s| s.range.start.checked_sub(1))
+                            .and_then(|i| input.text_for_range(i..i + 1, &mut None, window, cx))
+                            .as_deref()
+                            == Some("}");
+                    if separate {
+                        input.replace_text_in_range(None, &format!(" {name}"), window, cx);
+                    } else {
+                        input.replace_text_in_range(None, name, window, cx);
+                    }
+                });
+                window.focus(&input.focus_handle(cx), cx);
+            })
+    });
+    div()
+        .mt(theme::s_4())
+        .flex()
+        .flex_wrap()
+        .gap(theme::s_6())
+        .children(buttons)
 }
 
 impl SettingsPanel {
@@ -566,10 +598,10 @@ impl SettingsPanel {
         };
         form.tried = true;
         cx.notify();
-        if form.problem(cx).is_some() {
+        let mut command = form.command(cx);
+        if form.problem(&command).is_some() {
             return;
         }
-        let mut command = form.command(cx);
         if command.id.is_empty() {
             command.id = new_id(&SettingsStore::global(cx).read(cx).settings.commands);
         }

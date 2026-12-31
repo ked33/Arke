@@ -176,7 +176,7 @@ impl Workspace {
         }
         let shell = Arc::clone(&self.services.shell);
         let settings = SettingsStore::global(cx).read(cx).settings.clone();
-        let command_rows = crate::commands::palette_order(&settings.recent_commands)
+        let mut command_rows: Vec<_> = crate::commands::palette_order(&settings.recent_commands)
             .into_iter()
             .map(|c| Command {
                 id: c.id,
@@ -184,6 +184,9 @@ impl Workspace {
                 shortcut: crate::commands::shown_key(c, &settings.shortcuts, cx),
             })
             .collect();
+        self.active_view()
+            .read(cx)
+            .expand_custom_labels(&mut command_rows);
         let palette = cx.new(|cx| {
             let mut palette =
                 LocationPalette::new(current, candidates, command_rows, shell, window, cx);

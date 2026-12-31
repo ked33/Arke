@@ -111,6 +111,43 @@ fn commands_run_from_the_menu(cx: &mut TestAppContext) {
     assert!(mine(cx, Some(0)).is_empty());
 }
 
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn dynamic_labels_follow_the_menu_targets_and_file_filter(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\w", vec![file("a.txt", 1), file("README", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\w");
+    wait_until(cx, &view, "load", loaded(r"C:\w"));
+    change(cx, |s| {
+        s.commands = vec![CustomCommand {
+            types: vec!["txt".into()],
+            background: true,
+            ..command("1", "Pack {name} ({count})", r"C:\pack.exe {sources}")
+        }];
+    });
+    let label = |cx: &mut VisualTestContext, row| {
+        right_click(&view, cx, row);
+        let labels = menu_labels(&view, cx).unwrap();
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        labels.into_iter().find(|l| l.starts_with("Pack "))
+    };
+    assert_eq!(label(cx, Some(0)).as_deref(), Some("Pack a.txt (1)"));
+    assert_eq!(label(cx, Some(1)), None);
+    change(cx, |s| s.commands[0].include_extensionless = true);
+    assert_eq!(label(cx, Some(1)).as_deref(), Some("Pack README (1)"));
+    assert_eq!(label(cx, None).as_deref(), Some("Pack w (1)"));
+    assert!(shell.program_runs.lock().is_empty());
+
+    cx.simulate_keystrokes("ctrl-a");
+    right_click(&view, cx, Some(1));
+    popup_menus::highlight_row(cx, "Pack a.txt (2)");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(run_number(cx, &shell, 1).1, r#""C:\w\a.txt" "C:\w\README""#);
+    assert_eq!(settings(cx).commands[0].name, "Pack {name} ({count})");
+}
+
 /// A program that can't be started says so, with the command's name.
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
@@ -124,13 +161,13 @@ fn a_command_that_fails_says_so(cx: &mut TestAppContext) {
     let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\w");
     wait_until(cx, &view, "load", loaded(r"C:\w"));
     change(cx, |s| {
-        s.commands = vec![command("1", "Gone", r"C:\gone.exe {file}")];
+        s.commands = vec![command("1", "Gone {name}", r"C:\gone.exe {file}")];
     });
     right_click(&view, cx, Some(0));
-    popup_menus::highlight_row(cx, "Gone");
+    popup_menus::highlight_row(cx, "Gone a.txt");
     cx.simulate_keystrokes("enter");
     run_number(cx, &shell, 1);
-    let said = before_mark(&t!("owncmd.failed", name = "Gone", error = MARK));
+    let said = before_mark(&t!("owncmd.failed", name = "Gone a.txt", error = MARK));
     wait_until(cx, &view, "the message", |v| {
         v.error.as_ref().is_some_and(|e| e.starts_with(&said))
     });
@@ -148,13 +185,17 @@ fn commands_run_from_the_palette_and_a_shortcut(cx: &mut TestAppContext) {
     let view = ws.update(cx, |ws, _| ws.active_view().clone());
     wait_until(cx, &view, "load", loaded(r"C:\w"));
     change(cx, |s| {
-        s.commands = vec![command("1", "Weigh it", r"C:\Tools\weigh.exe {file}")];
+        s.commands = vec![command("1", "Weigh {name}", r"C:\Tools\weigh.exe {file}")];
         s.shortcuts
             .insert("cmd:1".into(), vec!["ctrl-alt-w".into()]);
     });
     cx.simulate_keystrokes("home ctrl-shift-p");
     cx.simulate_input("weigh");
     cx.run_until_parked();
+    let labels = ws.update(cx, |ws, cx| {
+        ws.palette.open.as_ref().unwrap().0.read(cx).row_labels()
+    });
+    assert!(labels.iter().any(|l| l == "Weigh a.txt"), "{labels:?}");
     cx.simulate_keystrokes("enter");
     let ran = (
         PathBuf::from(r"C:\Tools\weigh.exe"),
@@ -286,6 +327,36 @@ fn commands_are_added_edited_and_removed_in_settings(cx: &mut TestAppContext) {
     assert_eq!(back.menu_layout, before.menu_layout);
     assert_eq!(back.shortcuts, before.shortcuts);
     assert_eq!(back.menu_hidden, before.menu_hidden);
+}
+
+#[gpui::test]
+fn name_chips_and_the_extensionless_option_edit_only_their_own_fields(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\w", vec![]);
+    let (_ws, cx) = setup_workspace(cx, fs, r"C:\w");
+    change(cx, |s| {
+        s.commands = vec![command("1", "Pack", "pack {sources}")]
+    });
+    cx.dispatch_action(crate::workspace::OpenSettings);
+    cx.run_until_parked();
+    settings_category(cx, &t!("settings.context_menu"));
+    click(cx, "owncmd-edit Pack");
+    click(cx, "owncmd-name-{name}");
+    click(cx, "owncmd-name-{count}");
+    click(cx, "owncmd-types");
+    cx.simulate_input("TXT");
+    cx.run_until_parked();
+    click(cx, "owncmd-extensionless");
+    click(cx, "owncmd-save");
+    let saved = &settings(cx).commands[0];
+    assert_eq!(saved.name, "Pack{name}{count}");
+    assert_eq!(saved.run, "pack {sources}");
+    assert_eq!(saved.types, ["txt"]);
+    assert!(saved.include_extensionless);
+    click(cx, "owncmd-edit Pack{name}{count}");
+    click(cx, "owncmd-extensionless");
+    click(cx, "owncmd-save");
+    assert!(!settings(cx).commands[0].include_extensionless);
 }
 
 /// Settings brought in from a file: its commands are listed and only added with the button; the

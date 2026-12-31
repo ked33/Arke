@@ -7,7 +7,9 @@ use std::sync::Arc;
 use gpui::{App, Context, Window};
 
 use super::{AppEvent, Explorer, spawn_thread};
-use crate::custom_commands::{RunCustomCommand, find, not_started, problem};
+use crate::custom_commands::{
+    CommandTargets, RunCustomCommand, find, is_key, not_started, problem,
+};
 use crate::settings::SettingsStore;
 
 impl Explorer {
@@ -22,11 +24,32 @@ impl Explorer {
         if commands.is_empty() || !self.reaches_programs(targets) {
             return Vec::new();
         }
+        let Some(context) = CommandTargets::new(targets, self.current_path()) else {
+            return Vec::new();
+        };
         commands
             .iter()
             .filter(|c| c.suits(targets))
-            .map(|c| (c.key(), c.name.clone()))
+            .map(|c| (c.key(), context.label(&c.name)))
             .collect()
+    }
+
+    /// Expand just the palette's copy. The shortcut registry keeps the user-written template,
+    /// and opening a palette without dynamic names doesn't need to walk the selection.
+    pub(crate) fn expand_custom_labels(&self, commands: &mut [crate::palette::Command]) {
+        let mut dynamic = commands
+            .iter_mut()
+            .filter(|c| is_key(c.id) && c.label.contains(['{', '}']))
+            .peekable();
+        if dynamic.peek().is_none() {
+            return;
+        }
+        let targets = self.menu_targets();
+        if let Some(context) = CommandTargets::new(&targets, self.current_path()) {
+            for command in dynamic {
+                command.label = context.label(&command.label);
+            }
+        }
     }
 
     /// Whether programs can open `targets`, or the folder shown when there are none.
@@ -56,41 +79,37 @@ impl Explorer {
     /// that isn't for them says so.
     pub(super) fn run_custom(&self, key: &str, targets: &[(PathBuf, bool)], cx: &mut App) {
         let commands = &SettingsStore::global(cx).read(cx).settings.commands;
-        let Some(command) = find(commands, key).cloned() else {
+        let Some(command) = find(commands, key) else {
             return;
         };
         let tx = self.events_tx.clone();
-        let failed =
-            |name: &str, error: &str| t!("owncmd.failed", name = name, error = error).into_owned();
-        if !self.reaches_programs(targets) || !command.suits(targets) {
-            let text = t!("owncmd.not_for_this", name = command.name).into_owned();
+        let context = CommandTargets::new(targets, self.current_path());
+        let name = context
+            .as_ref()
+            .map_or_else(|| command.name.clone(), |c| c.label(&command.name));
+        let Some(context) =
+            context.filter(|_| self.reaches_programs(targets) && command.suits(targets))
+        else {
+            let text = t!("owncmd.not_for_this", name = name).into_owned();
             let _ = tx.send(AppEvent::Notice(Err(text)));
             return;
-        }
+        };
+        let failed =
+            move |error: &str| t!("owncmd.failed", name = name, error = error).into_owned();
         let parsed = match command.parsed() {
             Ok(parsed) => parsed,
             Err(err) => {
-                let text = failed(&command.name, &problem(&err));
+                let text = failed(&problem(&err));
                 let _ = tx.send(AppEvent::Notice(Err(text)));
                 return;
             }
         };
-        let (items, dir): (Vec<PathBuf>, PathBuf) = if let Some((first, _)) = targets.first() {
-            (
-                targets.iter().map(|(path, _)| path.clone()).collect(),
-                first.parent().unwrap_or(first).to_path_buf(),
-            )
-        } else {
-            // The folder is what an empty space's command is about, as in File Explorer.
-            let Some(here) = self.current_path() else {
-                return;
-            };
-            (vec![here.to_path_buf()], here.to_path_buf())
-        };
+        let items = context.items();
+        let dir = context.dir.to_owned();
         let shell = Arc::clone(&self.services.shell);
         spawn_thread("custom-command", move || {
             if let Err(err) = parsed.run_on(&*shell, &items, &dir) {
-                let text = failed(&command.name, &not_started(&err));
+                let text = failed(&not_started(&err));
                 let _ = tx.send(AppEvent::Notice(Err(text)));
             }
         });

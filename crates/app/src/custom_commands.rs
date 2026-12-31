@@ -23,6 +23,9 @@ use crate::external::{Command, TemplateError, Use};
 use crate::settings::Settings;
 use crate::shell::{Shell, ShellError};
 
+mod targets;
+pub(crate) use targets::CommandTargets;
+
 /// Before a command's id, in the menus' layout, the hidden entries and the shortcuts.
 const KEY: &str = "cmd:";
 
@@ -37,6 +40,7 @@ pub(crate) struct RunCustomCommand(pub(crate) &'static str);
 pub(crate) struct CustomCommand {
     /// What the menus' layout and the shortcuts know it by: stays as it is renamed.
     pub(crate) id: String,
+    /// The label as typed. Only a view with a target expands its placeholders.
     pub(crate) name: String,
     /// The program and its arguments, with placeholders.
     pub(crate) run: String,
@@ -46,6 +50,8 @@ pub(crate) struct CustomCommand {
     pub(crate) background: bool,
     /// The files it is for, by extension (lower case, without the dot): every file when empty.
     pub(crate) types: Vec<String>,
+    /// Also accept files without an extension when filtering by type.
+    pub(crate) include_extensionless: bool,
     /// Keys this version doesn't know, such as a later version's: kept and written back as they
     /// were, as [`Settings::other`] is.
     #[serde(flatten)]
@@ -62,6 +68,7 @@ impl Default for CustomCommand {
             folders: true,
             background: false,
             types: Vec::new(),
+            include_extensionless: false,
             other: serde_json::Map::new(),
         }
     }
@@ -97,6 +104,9 @@ impl CustomCommand {
     }
 
     fn is_type(&self, path: &Path) -> bool {
+        if self.include_extensionless && path.extension().is_none_or(|ext| ext.is_empty()) {
+            return true;
+        }
         // By the end of the name, so `tar.gz` is a type too.
         let name = path
             .file_name()
@@ -355,6 +365,37 @@ mod tests {
         assert!(suits("a.png") && suits("B.JPG") && suits("x.tar.gz"));
         assert!(!suits("a.gz") && !suits("png") && !suits("apng"));
         assert!(only.suits(&[(PathBuf::from(r"C:\folder"), true)]));
+    }
+
+    #[test]
+    fn including_extensionless_files_augments_the_type_filter() {
+        let mut commands = Vec::new();
+        let old = serde_json::json!({"name":"Pack {count}", "run":"pack {sources}", "types":[".TXT", "tar.gz"]});
+        assert!(read(&old, &mut commands));
+        let mut pack = commands.remove(0);
+        let mixed = targets(&[
+            ("a.TXT", false),
+            ("README", false),
+            ("archive.tar.gz", false),
+        ]);
+        assert!(!pack.include_extensionless && !pack.suits(&mixed));
+        pack.include_extensionless = true;
+        assert!(pack.suits(&mixed));
+        assert!(pack.suits(&targets(&[
+            (".gitignore", false),
+            ("docs.v2/README", false)
+        ])));
+        assert!(!pack.suits(&targets(&[("README", false), ("photo.jpg", false)])));
+        assert!(!pack.suits(&targets(&[(".env.local", false)])));
+        assert!(read(&serde_json::to_value(&pack).unwrap(), &mut commands));
+        assert_eq!(commands[0], pack);
+        pack.files = false;
+        assert!(!pack.suits(&targets(&[("README", false)])));
+        assert!(pack.suits(&targets(&[("docs.v2", true)])));
+        pack.files = true;
+        pack.types.clear();
+        pack.include_extensionless = false;
+        assert!(pack.suits(&mixed), "an empty filter accepts all files");
     }
 
     /// One bad entry in a file edited by hand costs that entry, not the settings.
