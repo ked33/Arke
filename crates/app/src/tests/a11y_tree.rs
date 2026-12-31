@@ -33,12 +33,14 @@ const CONTROLS: &[&str] = &[
     "TreeItem",
 ];
 
-/// The window's accessibility tree, as the debug JSON GPUI keeps of the last frame.
+/// Let changes to the page and its sections settle before reading the tree.
 fn tree(cx: &mut VisualTestContext) -> Value {
-    for _ in 0..3 {
-        cx.update(|window, _| window.refresh());
-        cx.run_until_parked();
-    }
+    kit::refresh(cx);
+    last_tree(cx)
+}
+
+/// The accessibility tree GPUI kept for the last frame, without forcing another draw.
+fn last_tree(cx: &mut VisualTestContext) -> Value {
     let json = cx
         .update(|window, _| window.debug_a11y_tree_json())
         .expect("the tree is built once a screen reader is connected");
@@ -853,19 +855,19 @@ fn settings_controls(tree: &Value) -> std::collections::BTreeSet<String> {
 fn tab_reaches_every_settings_control(cx: &mut TestAppContext) {
     let (_ws, cx) = window(cx);
     cx.dispatch_action(crate::workspace::OpenSettings);
-    let first = tree(cx);
-    let pages: Vec<String> = nodes(&first)
+    let mut t = tree(cx);
+    let pages: Vec<String> = nodes(&t)
         .filter(|n| role(n) == "Tab" && n["aria"]["selected"].is_boolean())
         .map(|n| label(n).to_owned())
         .filter(|l| l != "w" && l != "Settings")
         .collect();
+    assert!(pages.len() > 5, "settings pages {pages:?}");
     let mut missed = Vec::new();
     for page in &pages {
-        let t = tree(cx);
         cx.simulate_a11y_action(node_id(&t, page), gpui::AccessibleAction::Click);
         let mut seen = std::collections::HashSet::new();
         loop {
-            let t = tree(cx);
+            t = tree(cx);
             let next = nodes(&t).find(|n| {
                 role(n) == "Button"
                     && n["aria"]["expanded"] == Value::Bool(false)
@@ -878,22 +880,21 @@ fn tab_reaches_every_settings_control(cx: &mut TestAppContext) {
             let id = accesskit::NodeId(next["accesskit_id"].as_str().unwrap().parse().unwrap());
             cx.simulate_a11y_action(id, gpui::AccessibleAction::Expand);
         }
-        let t = tree(cx);
         let want = settings_controls(&t);
         // From the categories round to them again.
-        if !on_categories(&tree(cx)) {
+        if !on_categories(&t) {
             cx.simulate_keystrokes("f6");
+            t = tree(cx);
         }
-        assert!(
-            on_categories(&tree(cx)),
-            "{page}: F6 goes to the categories"
-        );
+        assert!(on_categories(&t), "{page}: F6 goes to the categories");
         let mut got = std::collections::BTreeSet::new();
         let mut path = Vec::new();
         let mut round = false;
         for _ in 0..want.len() + 20 {
             cx.simulate_keystrokes("tab");
-            let t = tree(cx);
+            // Tab refreshes the window and GPUI's test dispatcher draws it before
+            // returning. Three extra draws per stop can exhaust the CI timeout.
+            t = last_tree(cx);
             let at = focus_desc(&t).unwrap_or_else(|| format!("none ({:?})", t["gpui_focus"]));
             path.push(at.clone());
             if on_categories(&t) {
