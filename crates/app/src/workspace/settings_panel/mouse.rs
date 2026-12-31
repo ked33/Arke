@@ -139,19 +139,22 @@ fn binding(
     let editing = p.panel.mouse.editing == Some((r, g, bits));
     let current = value.map(|a| if a == A::ClassicClose { A::Close } else { a });
     let title = current.map_or_else(|| t!("mouse.default"), label);
+    let toggle = move |panel: &mut SettingsPanel, cx: &mut Context<SettingsPanel>| {
+        panel.mouse.editing = (!editing).then_some((r, g, bits));
+        cx.notify();
+    };
     let edit = Button::new(SharedString::from(id.clone()), title.to_string())
         .selector(id.clone())
         .key_stop()
         .tooltip(crate::workspace::tooltip(format!("{what} · {title}")))
-        .on_click(cx.listener(move |panel, _: &ClickEvent, _, cx| {
-            panel.mouse.editing = (!editing).then_some((r, g, bits));
-            cx.notify();
-        }))
+        .on_click(cx.listener(move |panel, _: &ClickEvent, _, cx| toggle(panel, cx)))
         .into_div()
         .aria_label(format!("{what} · {title}"))
         .max_w_full()
         .overflow_hidden()
-        .aria_expanded(editing);
+        .a11y_open_close(editing, cx.entity().downgrade(), move |panel, _, cx| {
+            toggle(panel, cx);
+        });
     let mut line = div()
         .flex()
         .flex_wrap()
@@ -193,7 +196,7 @@ fn binding(
         .flex()
         .flex_col()
         .gap(theme::s_8())
-        .px(theme::s_12())
+        .px(theme::s_16())
         .py(theme::s_8())
         .when(value.is_some(), |d| {
             d.border_l_2().border_color(theme::signal())
@@ -220,13 +223,19 @@ fn binding(
         }
         let mut choices = vec![(None, t!("mouse.default")), (Some(A::None), label(A::None))];
         choices.extend(r.actions().iter().map(|&a| (Some(a), label(a))));
-        row = row.child(editor.child(rows::choice(
-            "mouse-action",
-            &choices,
-            current,
-            move |s, v| s.bind_mouse(r, g, bits, v),
-            p.ui,
-        )));
+        let a11y = crate::a11y::active();
+        row = row.child(
+            editor
+                .when(a11y, |d| d.child(crate::a11y::label_scope(what.into())))
+                .child(rows::choice(
+                    "mouse-action",
+                    &choices,
+                    current,
+                    move |s, v| s.bind_mouse(r, g, bits, v),
+                    p.ui,
+                ))
+                .when(a11y, |d| d.child(crate::a11y::end_label_scope())),
+        );
     }
     row.into_any_element()
 }
@@ -236,8 +245,11 @@ pub(super) fn draw(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement 
     let mut content = div().flex().flex_col().gap(theme::s_8()).child(
         div()
             .flex()
+            .flex_wrap()
             .items_center()
             .justify_between()
+            .px(theme::s_16())
+            .gap(theme::s_8())
             .child(
                 div()
                     .id("mouse-bindings")
@@ -301,21 +313,24 @@ pub(super) fn draw(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement 
         let changed = p.s.mouse_shortcuts.iter().any(|b| b.region == r);
         let open = editor.expanded.get() & bit != 0;
         let id = format!("mouse-region-{}", r as usize);
+        let toggle = move |panel: &mut SettingsPanel, cx: &mut Context<SettingsPanel>| {
+            let state = &mut panel.mouse;
+            state.expanded.set(state.expanded.get() ^ bit);
+            if open && state.editing.is_some_and(|(region, _, _)| region == r) {
+                state.editing = None;
+            }
+            cx.notify();
+        };
         let head =
             Button::new(SharedString::from(id.clone()), region.to_string())
                 .selector(id.clone())
                 .key_stop()
                 .tooltip(crate::workspace::tooltip(region.to_string()))
-                .on_click(cx.listener(move |panel, _: &ClickEvent, _, cx| {
-                    let state = &mut panel.mouse;
-                    state.expanded.set(state.expanded.get() ^ bit);
-                    if open && state.editing.is_some_and(|(region, _, _)| region == r) {
-                        state.editing = None;
-                    }
-                    cx.notify();
-                }))
+                .on_click(cx.listener(move |panel, _: &ClickEvent, _, cx| toggle(panel, cx)))
                 .into_div()
-                .aria_expanded(open)
+                .a11y_open_close(open, cx.entity().downgrade(), move |panel, _, cx| {
+                    toggle(panel, cx);
+                })
                 .min_w_0()
                 .flex_shrink_1()
                 .overflow_hidden()
@@ -332,7 +347,8 @@ pub(super) fn draw(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement 
             .flex()
             .items_center()
             .gap(theme::s_8())
-            .p(theme::s_8())
+            .px(theme::s_16())
+            .py(theme::s_8())
             .child(head)
             .child(div().flex_1().min_w_0())
             .when(changed, |d| {

@@ -960,9 +960,7 @@ fn settings_work_from_the_keyboard(cx: &mut TestAppContext) {
         on_categories(&tree(cx)),
         "Shift+Tab goes back to the categories"
     );
-    // File operations, whose first control is a dropdown.
-    cx.simulate_keystrokes("down down down tab");
-    assert_eq!(focus_desc(&tree(cx)).as_deref(), Some(DRAG_COMBO));
+    focus_drag_dropdown(cx);
     let before = settings_now(cx).drag_default;
     press(cx, "enter");
     assert_eq!(
@@ -984,18 +982,34 @@ fn settings_work_from_the_keyboard(cx: &mut TestAppContext) {
     );
 }
 
-/// Settings › File operations' first control: what a drag with no key held does.
+/// Settings › Mouse shortcuts: what a drag with no key held does.
 const DRAG: &str = "Dragging files with no key held";
 const DRAG_COMBO: &str = "ComboBox Dragging files with no key held";
+
+/// From the categories, reach the drag setting using only the keyboard. Earlier controls
+/// on the page depend on whether single-click opening is enabled.
+fn focus_drag_dropdown(cx: &mut VisualTestContext) {
+    cx.simulate_keystrokes("end up up");
+    assert_eq!(
+        focus_desc(&tree(cx)).as_deref(),
+        Some("Tab Mouse shortcuts")
+    );
+    for _ in 0..10 {
+        cx.simulate_keystrokes("tab");
+        if focus_desc(&tree(cx)).as_deref() == Some(DRAG_COMBO) {
+            break;
+        }
+    }
+    assert_eq!(focus_desc(&tree(cx)).as_deref(), Some(DRAG_COMBO));
+}
 
 /// A closed dropdown changes its value with the arrows, Home and End, as a Windows combo box
 /// does, and Alt+Down opens the list (#322).
 #[gpui::test]
 fn arrows_change_a_closed_dropdown(cx: &mut TestAppContext) {
     let (_ws, cx) = window(cx);
-    settings_at(cx, 5);
-    cx.simulate_keystrokes("tab");
-    assert_eq!(focus_desc(&tree(cx)).as_deref(), Some(DRAG_COMBO));
+    settings_at(cx, 0);
+    focus_drag_dropdown(cx);
     let combo = |t: &Value| named_as(t, "ComboBox", DRAG)["aria"]["value"].clone();
     let first = settings_now(cx).drag_default;
     cx.simulate_keystrokes("end");
