@@ -126,6 +126,20 @@ pub(crate) fn in_front() -> String {
 /// it. Run from a task, not while GPUI is drawing or dispatching: the window answers the move
 /// right away.
 pub(crate) fn move_popup(hwnd: isize, frame: ScreenRect) {
+    place_popup(hwnd, frame, false);
+}
+
+/// A new owned popup must cover its older siblings when the cascade doubles back.
+/// HWND_TOP on first show only. Repositioning an ancestor preserves the stack.
+pub(crate) fn show_popup(hwnd: isize, frame: ScreenRect) {
+    place_popup(hwnd, frame, true);
+}
+
+fn place_popup(hwnd: isize, frame: ScreenRect, first: bool) {
+    let mut flags = SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW;
+    if !first {
+        flags |= SWP_NOZORDER;
+    }
     // SAFETY: a stale handle only makes the call fail.
     let moved = unsafe {
         SetWindowPos(
@@ -135,7 +149,7 @@ pub(crate) fn move_popup(hwnd: isize, frame: ScreenRect) {
             frame.top,
             frame.width(),
             frame.height(),
-            SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_SHOWWINDOW,
+            flags,
         )
     };
     // Logged only: a popup closed meanwhile has a stale handle, and there is nothing to retry.

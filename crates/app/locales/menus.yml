@@ -1701,6 +1701,78 @@ menu.open:
   uk: Відкрити
   sk: Otvoriť
   cs: Otevřít
+menu.expand_folder:
+  en: Expand
+  zh-TW: 展開
+  zh-CN: 展开
+  de: Aufklappen
+  es: Expandir
+  pt-BR: Expandir
+  ja: 展開
+  ru: Развернуть
+  fr: Développer
+  ko: 펼치기
+  th: ขยาย
+  vi: Mở rộng
+  it: Espandi
+  pl: Rozwiń
+  uk: Розгорнути
+  sk: Rozbaliť
+  cs: Rozbalit
+menu.folder_cycle:
+  en: This folder leads back to an earlier level
+  zh-TW: 此資料夾連回上層目錄
+  zh-CN: 此文件夹指向已展开的上级目录
+  de: Dieser Ordner führt zu einer vorherigen Ebene
+  es: Esta carpeta lleva a un nivel anterior
+  pt-BR: Esta pasta leva a um nível anterior
+  ja: このフォルダーは上の階層に戻ります
+  ru: Папка ведёт на предыдущий уровень
+  fr: Ce dossier renvoie à un niveau précédent
+  ko: 이 폴더는 이전 단계로 연결됩니다
+  th: โฟลเดอร์นี้เชื่อมกลับไปยังระดับก่อนหน้า
+  vi: Thư mục này dẫn về cấp trước
+  it: Questa cartella riporta a un livello precedente
+  pl: Ten folder prowadzi do poprzedniego poziomu
+  uk: Папка веде на попередній рівень
+  sk: Tento priečinok vedie na predošlú úroveň
+  cs: Tato složka vede na předchozí úroveň
+menu.folder_unavailable:
+  en: Folder unavailable
+  zh-TW: 無法存取資料夾
+  zh-CN: 无法访问文件夹
+  de: Ordner nicht verfügbar
+  es: Carpeta no disponible
+  pt-BR: Pasta indisponível
+  ja: フォルダーを利用できません
+  ru: Папка недоступна
+  fr: Dossier inaccessible
+  ko: 폴더를 사용할 수 없음
+  th: ไม่สามารถเข้าถึงโฟลเดอร์
+  vi: Không thể truy cập thư mục
+  it: Cartella non disponibile
+  pl: Folder niedostępny
+  uk: Папка недоступна
+  sk: Priečinok nie je dostupný
+  cs: Složka není dostupná
+menu.folder_timeout:
+  en: Reading the folder timed out
+  zh-TW: 讀取資料夾逾時
+  zh-CN: 读取文件夹超时
+  de: Zeitüberschreitung beim Lesen des Ordners
+  es: Tiempo agotado al leer la carpeta
+  pt-BR: Tempo esgotado ao ler a pasta
+  ja: フォルダーの読み取りがタイムアウトしました
+  ru: Время чтения папки истекло
+  fr: Délai de lecture du dossier dépassé
+  ko: 폴더 읽기 시간 초과
+  th: หมดเวลาอ่านโฟลเดอร์
+  vi: Hết thời gian đọc thư mục
+  it: Tempo scaduto per la lettura della cartella
+  pl: Przekroczono czas odczytu folderu
+  uk: Час читання папки вичерпано
+  sk: Čas čítania priečinka vypršal
+  cs: Čas čtení složky vypršel
 menu.open_as_folder:
   en: Open as a folder
   zh-TW: 當成資料夾開啟

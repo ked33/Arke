@@ -49,6 +49,7 @@ use crate::shell::{Access, ShellMenuEntry};
 mod access;
 pub(crate) mod bindings;
 mod archive;
+mod browse;
 mod build;
 mod commands;
 mod drop_parts;
@@ -173,6 +174,8 @@ pub(crate) enum MenuCommand {
     DropDelete,
     DropCancel,
     Open,
+    /// A movable command that opens a directory browser in the menu.
+    ExpandFolder,
     /// Archives: into them here, or several each in a tab, whatever their program is (#515).
     OpenAsFolder,
     OpenInNewTab,
@@ -376,6 +379,27 @@ pub(crate) fn app_name(exe: &std::path::Path) -> String {
 /// outside the file list too.
 pub(crate) const fn glyph_for(command: MenuCommand) -> Option<Icon> {
     command_def(command).glyph
+}
+
+/// The menus of places and the list already have different sets of access keys. Give
+/// Expand a free letter without changing the key of any existing row or icon.
+fn expand_entry(entries: &[MenuEntry]) -> MenuEntry {
+    let mut row = item(t!("menu.expand_folder"), None, MenuCommand::ExpandFolder);
+    if let MenuEntry::Item(expand) = &mut row {
+        let free = |key: &char| {
+            let used = |access: Option<Access>| access.is_some_and(|a| a.matches(*key));
+            !entries.iter().any(|entry| match entry {
+                MenuEntry::Item(item) => used(item.access),
+                MenuEntry::Submenu { access, .. } => used(*access),
+                MenuEntry::Actions(items) => items.iter().any(|item| used(item.access)),
+                MenuEntry::Separator => false,
+            })
+        };
+        let letter = expand.label.chars().filter(char::is_ascii_alphabetic)
+            .chain("expand".chars()).chain('a'..='z').find(free);
+        expand.access = letter.map(|c| bindings::temporary_access(c, &expand.label));
+    }
+    row
 }
 
 /// A button of the icon row whose letter an enabled row of the same menu has keeps no letter: the key
@@ -837,6 +861,7 @@ fn item_if(
 struct MenuGeometry {
     rows: HashMap<usize, Bounds<Pixels>>,
     panels: HashMap<usize, Bounds<Pixels>>,
+    scroll_offsets: HashMap<usize, Pixels>,
 }
 
 /// The window a menu level is drawn in (`popup.rs`), and the open submenus that lead to it.
@@ -858,6 +883,13 @@ pub(crate) struct ContextMenu {
     /// The levels' windows, top level first.
     popups: Vec<LevelPopup>,
     group: crate::popup::Group,
+    browse: browse::Browser,
+    /// The parent is inert while a single item in its browser owns the menu.
+    parent_menu: Option<Box<ContextMenu>>,
+    /// Arke rows before any Shell session supplied potentially short-lived IDs.
+    before_shell: Option<Vec<MenuEntry>>,
+    child_cloud: Option<bool>,
+    child_level: usize,
     /// Levels are being opened (after this update).
     opening: bool,
     /// A level's window could not be made: not tried again for this menu.
@@ -1013,6 +1045,8 @@ pub(crate) struct ContextMenu {
 pub(crate) struct Menus {
     /// The menu shown.
     pub(crate) open: Option<ContextMenu>,
+    browse_slots: browse::Slots,
+    pub(super) child_rename: Option<browse::Rename>,
     /// The menu for a right press on an item, made on the press so the Windows menu is read
     /// while the button is still down; shown on release (#278).
     pub(crate) early: Option<EarlyMenu>,
@@ -1106,6 +1140,11 @@ impl ContextMenu {
             at: (0, 0),
             popups: Vec::new(),
             group: crate::popup::Group::default(),
+            browse: browse::Browser::default(),
+            parent_menu: None,
+            before_shell: None,
+            child_cloud: None,
+            child_level: 0,
             opening: false,
             popup_failed: false,
             watch: Vec::new(),

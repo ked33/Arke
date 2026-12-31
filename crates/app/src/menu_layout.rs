@@ -115,12 +115,13 @@ pub(crate) fn item_of(hidden: &str) -> Option<&str> {
 /// they fit, in groups as there. It draws none of the others just as built; what a layout lacks is
 /// added by it. Only lines every menu with the rows around them has are in it: the one below the
 /// cloud's rows comes with them (`part_cloud_items`).
-pub(crate) const DEFAULT: [&str; 60] = [
+pub(crate) const DEFAULT: [&str; 61] = [
     "icon:cut",
     "icon:copy",
     "icon:rename",
     "icon:delete",
     "open",
+    "expand_folder",
     "open_as_folder",
     "new_tab",
     LINE,
@@ -1444,10 +1445,10 @@ mod tests {
             .iter()
             .position(|t| *t == Token::Entry("open"))
             .unwrap();
-        // "Open as folder" is an entry the layout doesn't mention: right after Open, as in the
-        // default, before the pin placed there.
-        assert_eq!(tokens[open + 1], Token::Entry("open_as_folder"));
-        assert_eq!(tokens[open + 2], Token::Pin("B".into()));
+        // The two newer commands follow Open in older layouts, before a placed pin.
+        assert_eq!(tokens[open + 1], Token::Entry("expand_folder"));
+        assert_eq!(tokens[open + 2], Token::Entry("open_as_folder"));
+        assert_eq!(tokens[open + 3], Token::Pin("B".into()));
         assert!(!tokens.contains(&Token::Pin("Gone".into())));
         assert!(tokens.contains(&Token::Pin("A".into())));
         // The layout of the menu as built stores nothing.
@@ -1467,7 +1468,7 @@ mod tests {
         let layout = of_menu(BACKGROUND.iter().map(slot), &texts(&["A"]));
         assert_eq!(
             written(&layout),
-            "icon:cut icon:copy icon:rename icon:delete open open_as_folder new_tab \
+            "icon:cut icon:copy icon:rename icon:delete open expand_folder open_as_folder new_tab \
              - new_folder new paste paste_shortcut undo search_folder - view \
              - extract - set_background - import_settings - archive move_new_folder - panes \
              - new_window open_split paste_into target open_with pin move_place move_group \

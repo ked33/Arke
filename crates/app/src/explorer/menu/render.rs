@@ -165,7 +165,7 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let side = (self.context_menu.open.as_ref())
-            .is_some_and(|menu| menu.side.is_some() || menu.run_by.is_outside());
+            .is_some_and(|menu| menu.side.is_some() || menu.window_routed());
         (!side).then(|| self.render_menu_keys(cx)).flatten()
     }
 
@@ -179,12 +179,13 @@ impl Explorer {
 
     /// Whether a menu the window draws is open here.
     pub(crate) fn window_menu_open(&self) -> bool {
-        (self.context_menu.open.as_ref()).is_some_and(|menu| menu.run_by.is_outside())
+        self.context_menu.open.as_ref().is_some_and(ContextMenu::window_routed)
     }
 
     /// The open menu's element in its window: its keys, focus and rows for a screen reader.
     pub(super) fn render_menu_keys(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.sync_menu_popups(cx);
+        self.sync_folder_popups(cx);
         let menu = self.context_menu.open.as_ref()?;
         Some(
             div()
@@ -220,6 +221,9 @@ impl Explorer {
         let Some(menu) = self.context_menu.open.as_mut() else {
             return;
         };
+        if menu.browse.active() && menu.expand_at(menu.open.len()).is_none() && !menu.find_expand() {
+            menu.stop_browsing();
+        }
         let open = &menu.open;
         let still = menu
             .popups
@@ -380,6 +384,10 @@ impl Explorer {
                     .into_any_element(),
             );
         }
+        if let Some(menu) = self.context_menu.open.as_ref().and_then(|m| m.parent_menu.as_deref()).filter(shows) {
+            let panel = Self::render_menu_panel(menu, level, &pinned, max_h, window, cx);
+            return Some(panel.child(Self::resume_layer(menu.owner, serial, cx)).into_any_element());
+        }
         let ghost = self
             .context_menu
             .closing
@@ -445,13 +453,14 @@ impl Explorer {
             Self::pin_tip_strip(menu, cx)
         });
         let current = level == menu.open.len();
+        let expanded = (current && menu.browse.active()).then(|| menu.expand_at(level)).flatten();
         let open_here = menu.open.get(level).copied();
         let marks = entries.iter().any(MenuEntry::has_mark);
         let mut rows: Vec<AnyElement> = entries
             .iter()
             .enumerate()
             .map(|(ix, entry)| {
-                let highlighted = (current && menu.highlighted == Some(ix))
+                let highlighted = (current && expanded.map_or(menu.highlighted, |(row, _)| Some(row)) == Some(ix))
                     || open_here == Some(ix)
                     || menu.runs_soon(entry);
                 Self::render_menu_row(menu, level, ix, entry, highlighted, marks, pinned, cx)
@@ -480,12 +489,22 @@ impl Explorer {
             .then(|| Self::render_menu_tag_colors(menu, window, cx))
             .flatten();
         let geometry = Rc::clone(&menu.geometry);
+        let serial = menu.serial;
+        let anchor = open_here.or_else(|| menu.expand_at(level).map(|(ix, _)| ix));
+        let anchor = anchor.filter(|&ix| ix < footer_start(entries));
+        let scroll = menu.scroll(level);
+        let view = cx.weak_entity();
         // A level taller than the screen is capped at `max_h`: its rows scroll, and the icon
         // buttons above or below them stay in view. One that fits lays out as a plain stack.
         div()
             .id(("context-menu", level))
             .debug_selector(move || format!("context-menu-{level}"))
             .role(gpui::Role::Menu)
+            .capture_any_mouse_down(cx.listener(move |view, e: &MouseDownEvent, window, _| {
+                if let Some(menu) = view.context_menu.open.as_mut().filter(|m| m.serial == serial) {
+                    menu.browse.pointer = Some(crate::popup::to_screen(window, e.position));
+                }
+            }))
             .when(level == 0, |d| d.aria_label(t!("a11y.context_menu")))
             .occlude()
             .min_w(theme::menu_min_w())
@@ -530,6 +549,36 @@ impl Explorer {
             )
             .children(colors)
             .children(footer)
+            .when_some(anchor, |panel, ix| {
+                let geometry = Rc::clone(&menu.geometry);
+                panel.child(canvas(move |_, _, cx| {
+                    let offset = scroll.offset().y;
+                    let old = geometry.borrow_mut().scroll_offsets.insert(level, offset);
+                    if old.is_none_or(|old| old == offset) { return }
+                    let outside = scroll.bounds_for_item(ix).is_some_and(|row| {
+                        row.bottom() + offset <= scroll.bounds().top()
+                            || row.top() + offset >= scroll.bounds().bottom()
+                    });
+                    cx.defer(move |cx| {
+                        let _ = view.update(cx, |view, cx| {
+                            let Some(menu) = view.context_menu.open.as_mut().filter(|m| m.serial == serial)
+                                else { return };
+                            if !menu.browse.active() && menu.browse.hover.is_none() { return }
+                            let current = menu.open.get(level).copied()
+                                .or_else(|| menu.expand_at(level).map(|(row, _)| row));
+                            if current != Some(ix) { return }
+                            menu.hover_task = None;
+                            menu.browse.reset_pointer();
+                            if outside && menu.browse.active() {
+                                menu.stop_browsing();
+                                menu.open.truncate(level);
+                                menu.group.refresh(cx);
+                                cx.notify();
+                            }
+                        });
+                    });
+                }, |_, (), _, _| {}).absolute().size_full())
+            })
     }
 
     /// The icon of an icon row's button in a box of its size, which the key is placed against. Every
@@ -581,6 +630,7 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         // Above the rows it stays where it is when some come in.
+        let serial = menu.serial;
         let on_top = menu.icon_row_on_top(level);
         let place = if on_top { 0 } else { usize::MAX };
         let count = items.len();
@@ -597,6 +647,9 @@ impl Explorer {
             .gap(theme::s_2())
             .children(items.iter().enumerate().map(|(ix, item)| {
                 let command = item.command;
+                let expand = command == MenuCommand::ExpandFolder;
+                let trigger = Rc::clone(&menu.browse.trigger);
+                let group = menu.group.clone();
                 let enabled = item.enabled;
                 let soon = menu.item_runs_soon(item);
                 let chord = menu.action_chord(item, cx);
@@ -604,6 +657,19 @@ impl Explorer {
                     .id(("menu-action", ix))
                     .debug_selector(move || format!("menu-action-{command:?}"))
                     .a11y_menu_item(item.label.clone(), enabled, item.checked, lit == Some(ix))
+                    .when(expand, |d| {
+                        d.relative()
+                            .a11y_open_close(menu.browse.active(), cx.entity().downgrade(), move |this, _, cx| {
+                                if let Some(menu) = this.context_menu.open.as_ref().filter(|m| m.serial == serial)
+                                    && let Some((row, _)) = menu.expand_at(level)
+                                {
+                                    this.a11y_toggle_submenu(level, row, cx);
+                                }
+                            })
+                            .child(canvas(move |bounds, _, cx| {
+                                if trigger.replace(Some(bounds)) != Some(bounds) { group.refresh(cx); }
+                            }, |_, (), _, _| {}).absolute().size_full())
+                    })
                     .when_some(chord.clone(), gpui::StatefulInteractiveElement::aria_keyshortcuts)
                     .flex_1()
                     .px(action_room())
@@ -622,7 +688,12 @@ impl Explorer {
                                 menu.owner,
                                 cx,
                                 move |this, event: &ClickEvent, window, cx| {
-                                    if this.meant_for_another(event, level, place, cx) {
+                                    if this.context_menu.open.as_ref().is_none_or(|m| m.serial != serial)
+                                        || this.meant_for_another(event, level, place, cx) {
+                                        return;
+                                    }
+                                    if expand {
+                                        this.expand_folder(level, false, cx);
                                         return;
                                     }
                                     this.run_menu_command(
@@ -645,11 +716,21 @@ impl Explorer {
                             |key| format!("{}  {key}", item.label));
                         d.tooltip(crate::workspace::tooltip(tip))
                     })
-                    .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                    .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
                         if *hovered {
-                            this.hover_row(level, ix, false, cx);
+                            let at = crate::popup::to_screen(window, window.mouse_position());
+                            if expand {
+                                this.over_trigger(serial, level, at, cx);
+                            } else {
+                                this.cross_trigger(serial, level, ix, false, at, cx);
+                            }
+                        } else if expand {
+                            this.leave_browse_row(serial, 0, level);
                         }
                     }))
+                    .when(expand, |d| d.on_mouse_move(cx.listener(move |this, e: &gpui::MouseMoveEvent, window, cx| {
+                        this.over_trigger(serial, level, crate::popup::to_screen(window, e.position), cx);
+                    })))
                     .child(Self::action_icon(menu, item))
                     .when(named, |d| {
                         d.child(action_label(
@@ -833,6 +914,9 @@ impl Explorer {
                 .bg(theme::line())
                 .into_any_element();
         };
+        let serial = menu.serial;
+        let expand = command == Some(MenuCommand::ExpandFolder);
+        let trigger = Rc::clone(&menu.browse.trigger);
         let shortcut = menu.chord_label(entry, cx).or_else(|| shortcut.map(SharedString::from));
         let key = level * LEVEL_STRIDE + ix;
         let geometry = Rc::clone(&menu.geometry);
@@ -845,11 +929,14 @@ impl Explorer {
         let has = super::tags::is_tags(entry).then(|| menu.tag_colors());
         // Chevrons point left when this level's submenu opens to the left, and in a level that
         // itself opened to the left.
-        let chevron_left = menu
-            .popups
+        let chevron_left = if expand && menu.browse.active() {
+            menu.browse.opens_left()
+        } else {
+            menu.popups
             .get(level + 1)
             .or_else(|| menu.popups.get(level))
-            .is_some_and(|p| p.state.opens_left());
+            .is_some_and(|p| p.state.opens_left())
+        };
         let group: SharedString = format!("menu-row-{key}").into();
         // The first time the items are expanded, the pin of the first row flashes once.
         let flash = (level == 0 && menu.pin_flash && menu.flash_row(pinned) == Some(ix))
@@ -876,7 +963,7 @@ impl Explorer {
             .a11y_menu_item(label.clone(), enabled, checked, highlighted)
             .when(submenu, |d| {
                 d.a11y_open_close(
-                    menu.open.get(level) == Some(&ix),
+                    menu.open.get(level) == Some(&ix) || (expand && menu.browse.active()),
                     cx.entity().downgrade(),
                     move |this, _, cx| this.a11y_toggle_submenu(level, ix, cx),
                 )
@@ -897,6 +984,9 @@ impl Explorer {
                         move |bounds, _, cx| {
                             // The row moved (e.g. "Show more options" shifted down after a pin):
                             // its submenu moves along.
+                            if expand && trigger.replace(Some(bounds)) != Some(bounds) {
+                                popups.refresh(cx);
+                            }
                             let old = geometry.borrow_mut().rows.insert(key, bounds);
                             if old != Some(bounds) {
                                 popups.refresh(cx);
@@ -920,7 +1010,9 @@ impl Explorer {
                         menu.owner,
                         cx,
                         move |this, event: &ClickEvent, window, cx| match command {
+                            _ if this.context_menu.open.as_ref().is_none_or(|m| m.serial != serial) => {}
                             _ if this.meant_for_another(event, level, ix, cx) => {}
+                            Some(MenuCommand::ExpandFolder) => this.expand_folder(level, false, cx),
                             Some(command) => this.run_menu_command(
                                 click_command(command, event.modifiers().shift),
                                 window,
@@ -931,18 +1023,26 @@ impl Explorer {
                     ))
             })
             .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
-                if *hovered
-                    && this.pointer_has_moved(crate::popup::to_screen(window, window.mouse_position()))
-                {
-                    this.hover_row(level, ix, submenu && enabled, cx);
+                let at = crate::popup::to_screen(window, window.mouse_position());
+                if expand {
+                    if *hovered {
+                        this.over_trigger(serial, level, at, cx);
+                    } else {
+                        this.leave_browse_row(serial, 0, level);
+                    }
+                } else if *hovered {
+                    this.cross_trigger(serial, level, ix, submenu && enabled, at, cx);
                 }
             }))
             // A pointer resting on the row the menu opened under hovers it once it moves.
-            .when(!menu.pointer_moved, |d| {
+            .when(expand || !menu.pointer_moved, |d| {
                 d.on_mouse_move(cx.listener(
                     move |this, event: &gpui::MouseMoveEvent, window, cx| {
-                        if this.pointer_has_moved(crate::popup::to_screen(window, event.position)) {
-                            this.hover_row(level, ix, submenu && enabled, cx);
+                        let at = crate::popup::to_screen(window, event.position);
+                        if expand {
+                            this.over_trigger(serial, level, at, cx);
+                        } else {
+                            this.cross_trigger(serial, level, ix, submenu && enabled, at, cx);
                         }
                     },
                 ))
@@ -1014,6 +1114,7 @@ struct RowParts {
 
 /// Name of the menu level the keys move in: the context menu, or the submenu open innermost.
 fn menu_a11y_label(menu: &ContextMenu) -> SharedString {
+    if let Some((label, _)) = menu.folder_a11y() { return label }
     let Some(&row) = menu.open.last() else {
         return t!("a11y.context_menu").into();
     };
@@ -1035,6 +1136,7 @@ fn menu_a11y_label(menu: &ContextMenu) -> SharedString {
 /// read them (#795). They come in the order they are drawn in: the icon buttons first when their
 /// row is at the top (#671).
 fn menu_a11y_items(menu: &ContextMenu, cx: &App) -> Vec<AnyElement> {
+    if let Some((_, item)) = menu.folder_a11y() { return vec![item] }
     let level = menu.open.len();
     let mut items = Vec::new();
     let mut buttons = Vec::new();
@@ -1050,6 +1152,7 @@ fn menu_a11y_items(menu: &ContextMenu, cx: &App) -> Vec<AnyElement> {
                             item.checked,
                             menu.highlighted == Some(ix) && menu.action == ax,
                         )
+                        .when(item.command == MenuCommand::ExpandFolder, |d| d.aria_expanded(false))
                         .when_some(
                             menu.action_chord(item, cx).or_else(|| item.shortcut.map(SharedString::from)),
                             StatefulInteractiveElement::aria_keyshortcuts,
@@ -1110,7 +1213,7 @@ impl RowParts {
                 bold: it.bold,
                 danger: it.danger,
                 shortcut: it.shortcut,
-                submenu: false,
+                submenu: it.command == MenuCommand::ExpandFolder,
                 command: Some(it.command),
                 glyph: it.glyph,
                 pin: it.pin.clone(),

@@ -2247,3 +2247,246 @@ fn the_arrow_keys_reach_the_icon_row_below_the_last_row_when_the_menu_opens_up(
     assert_eq!(after_keys(cx, "up"), last, "Up from the icon row");
     assert_eq!(after_keys(cx, "down down"), first, "Down from the icon row");
 }
+
+/// Find a drawn row in a menu window, without accessing the directory browser's internals.
+fn folder_popup(cx: &mut VisualTestContext, selector: &'static str) -> VisualTestContext {
+    let mut found = None;
+    wait(cx, selector, |cx| {
+        found = popups(cx).into_iter().find_map(|window| {
+            let mut popup = VisualTestContext::from_window(window, &cx.cx);
+            popup.debug_bounds(selector).is_some().then_some(popup)
+        });
+        found.is_some()
+    });
+    found.unwrap()
+}
+
+#[gpui::test]
+fn expand_is_a_single_folder_command_and_a_movable_button(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\m", vec![dir("docs"), dir("work"), file("a.txt", 1)]);
+    fs.insert_dir(Path::new(r"C:\m").join("docs"), vec![file("inside.txt", 2)]);
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\m");
+    wait_until(cx, &view, "load", loaded(r"C:\m"));
+    let expand = t!("menu.expand_folder").into_owned();
+    for row in [None, Some(2)] {
+        right_click(&view, cx, row);
+        assert!(!menu_labels(&view, cx).unwrap().contains(&expand));
+        cx.simulate_keystrokes("escape");
+    }
+    view.update(cx, |v, _| {
+        v.selection.select_names([Arc::<str>::from("docs"), Arc::<str>::from("work")].into_iter());
+    });
+    right_click(&view, cx, Some(0));
+    assert!(!menu_labels(&view, cx).unwrap().contains(&expand));
+    cx.simulate_keystrokes("escape");
+    right_click(&view, cx, None);
+    cx.simulate_keystrokes("escape");
+    right_click(&view, cx, Some(0));
+    let rows = menu_labels(&view, cx).unwrap();
+    assert_eq!(&rows[..2], &[t!("menu.open").into_owned(), expand.clone()]);
+    cx.simulate_keystrokes("escape");
+    kit::change(cx, |s| s.menu_layout = menu_customize::layout_with_buttons(&["expand_folder"]));
+    right_click(&view, cx, Some(0));
+    assert!(!menu_labels(&view, cx).unwrap().contains(&expand));
+    let mut top = folder_popup(cx, "menu-action-ExpandFolder");
+    let at = kit::bounds(&mut top, "menu-action-ExpandFolder").center();
+    press(&mut top, at);
+    let _panel = folder_popup(cx, "folder-item-1-0");
+    cx.simulate_keystrokes("escape escape");
+    assert!(popups(cx).is_empty());
+}
+
+#[gpui::test]
+fn folder_hover_is_delayed_and_cancelled_before_listing(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    let root = Path::new(r"C:\m");
+    let folder = root.join("docs");
+    fs.insert_dir(root, vec![dir("docs")]);
+    fs.insert_dir(&folder, vec![dir("book")]);
+    fs.insert_dir(folder.join("book"), Vec::new());
+    let (view, cx) = setup(cx, Arc::clone(&fs), Arc::default(), r"C:\m");
+    wait_until(cx, &view, "load", loaded(r"C:\m"));
+    right_click(&view, cx, Some(0));
+    let mut top = folder_popup(cx, "menu-row-0-1");
+    let trigger = kit::bounds(&mut top, "menu-row-0-1").center();
+    let other = kit::bounds(&mut top, "menu-row-0-0").center();
+    let calls = fs.listings_of(&folder);
+    top.simulate_mouse_move(trigger, None, Modifiers::none());
+    cx.executor().advance_clock(Duration::from_millis(150));
+    top.simulate_mouse_move(other, None, Modifiers::none());
+    cx.executor().advance_clock(Duration::from_millis(240));
+    cx.run_until_parked();
+    assert_eq!(fs.listings_of(&folder), calls);
+    assert_eq!(popups(cx).len(), 1);
+    top.simulate_mouse_move(trigger, None, Modifiers::none());
+    cx.executor().advance_clock(Duration::from_millis(181));
+    let mut panel = folder_popup(cx, "folder-item-1-0");
+    assert_eq!(fs.watcher_count(&folder), 0);
+    let book = kit::bounds(&mut panel, "folder-item-1-0").center();
+    panel.simulate_mouse_move(book, None, Modifiers::none());
+    cx.executor().advance_clock(Duration::from_millis(181));
+    let _empty = folder_popup(cx, "folder-panel-1");
+    cx.simulate_keystrokes("left escape escape");
+    assert!(popups(cx).is_empty());
+}
+
+#[gpui::test]
+fn a_child_has_its_own_commands_and_cancel_restores_the_chain(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    let docs = Path::new(r"C:\m").join("docs");
+    let book = docs.join("book");
+    fs.insert_dir(r"C:\m", vec![dir("docs")]);
+    fs.insert_dir(&docs, vec![dir("book")]);
+    fs.insert_dir(&book, vec![file("chapter.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, Arc::clone(&fs), Arc::clone(&shell), r"C:\m");
+    wait_until(cx, &view, "load", loaded(r"C:\m"));
+    right_click(&view, cx, Some(0));
+    highlight_row(cx, &t!("menu.expand_folder"));
+    cx.simulate_keystrokes("right");
+    let mut docs_menu = folder_popup(cx, "folder-item-1-0");
+    let at = kit::bounds(&mut docs_menu, "folder-item-1-0").center();
+    docs_menu.simulate_mouse_down(at, MouseButton::Right, Modifiers::shift());
+    docs_menu.simulate_mouse_up(at, MouseButton::Right, Modifiers::shift());
+    cx.run_until_parked();
+    let rows = menu_labels(&view, cx).unwrap();
+    assert!(!rows.contains(&t!("menu.expand_folder").into_owned()), "{rows:?}");
+    fs.hang(&book);
+    cx.simulate_keystrokes("escape right");
+    wait(cx, "reading book", |_| fs.listings_of(&book) > 0);
+    // Open an ancestor's menu during the read. The frozen child must still receive
+    // its answer, so Escape restores a ready list without another request.
+    right_press(&mut docs_menu, at);
+    fs.release(&book);
+    let mut book_menu = folder_popup(cx, "folder-item-2-0");
+    let calls = fs.listings_of(&book);
+    cx.simulate_keystrokes("escape");
+    assert_eq!(fs.listings_of(&book), calls);
+    let at = kit::bounds(&mut book_menu, "folder-item-2-0").center();
+    right_press(&mut book_menu, at);
+    cx.simulate_keystrokes("escape");
+    assert_eq!(popups(cx).len(), 3);
+    assert_eq!(fs.listings_of(&book), calls);
+    right_press(&mut book_menu, at);
+    run_command(&view, cx, MenuCommand::Copy);
+    wait_shell("clipboard", || shell.clipboard().is_some());
+    assert_eq!(shell.clipboard().unwrap().paths, [book.join("chapter.txt")]);
+    assert!(popups(cx).is_empty());
+    assert_eq!(view.update(cx, |v, _| selected_names(v)), ["docs"]);
+}
+
+#[gpui::test]
+fn middle_click_preserves_the_chain_and_reuses_tabs(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    let docs = Path::new(r"C:\m").join("docs");
+    let book = docs.join("book");
+    fs.insert_dir(r"C:\m", vec![dir("docs")]);
+    fs.insert_dir(&docs, vec![dir("book")]);
+    fs.insert_dir(&book, Vec::new());
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\m");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\m"));
+    right_click(&view, cx, Some(0));
+    run_command(&view, cx, MenuCommand::ExpandFolder);
+    let mut docs_menu = folder_popup(cx, "folder-item-1-0");
+    let at = kit::bounds(&mut docs_menu, "folder-item-1-0").center();
+    let tabs = |cx: &mut VisualTestContext| {
+        ws.update(cx, |ws, _| (ws.tab_views().count(), ws.active))
+    };
+    for _ in 0..2 {
+        docs_menu.simulate_mouse_down(at, MouseButton::Middle, Modifiers::none());
+        docs_menu.simulate_mouse_up(at, MouseButton::Middle, Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(tabs(cx), (2, 0));
+        assert!(docs_menu.debug_bounds("folder-item-1-0").is_some());
+    }
+    docs_menu.simulate_mouse_down(at, MouseButton::Middle, Modifiers::control());
+    cx.run_until_parked();
+    assert_eq!(tabs(cx), (2, 1));
+    assert!(menu_labels(&view, cx).is_none());
+    let active = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &active, "opened child", loaded(book.to_str().unwrap()));
+}
+
+#[gpui::test]
+fn folder_listing_filters_hidden_items_and_stops_ancestor_links(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    let docs = Path::new(r"C:\m").join("docs");
+    let link = docs.join("loop");
+    fs.insert_dir(r"C:\m", vec![dir("docs")]);
+    fs.insert_dir(&docs, vec![
+        Entry::new("hidden", EntryKind::File, 0, None, 0x2),
+        Entry::new("loop", EntryKind::Link { is_dir: true }, 0, None, 0),
+    ]);
+    fs.insert_link(&link, &docs);
+    let (view, cx) = setup(cx, Arc::clone(&fs), Arc::default(), r"C:\m");
+    wait_until(cx, &view, "load", loaded(r"C:\m"));
+    kit::change(cx, |s| s.show_hidden = false);
+    right_click(&view, cx, Some(0));
+    run_command(&view, cx, MenuCommand::ExpandFolder);
+    let mut docs_menu = folder_popup(cx, "folder-item-1-0");
+    assert!(docs_menu.debug_bounds("folder-item-1-1").is_none());
+    cx.simulate_keystrokes("right");
+    let _cycle = folder_popup(cx, "folder-retry");
+    assert_eq!(fs.listings_of(&link), 0);
+    cx.simulate_keystrokes("escape escape escape");
+    assert!(popups(cx).is_empty());
+}
+
+#[gpui::test]
+fn directory_retry_and_late_results_never_replace_another_level(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    let docs = Path::new(r"C:\m").join("docs");
+    fs.insert_dir(r"C:\m", vec![dir("docs")]);
+    fs.insert_dir(&docs, vec![dir("blocked"), dir("good")]);
+    let blocked = docs.join("blocked");
+    fs.insert_dir(&blocked, vec![file("stale", 0)]);
+    fs.insert_dir(docs.join("good"), vec![file("current", 0)]);
+    fs.fail(&docs, std::io::ErrorKind::PermissionDenied);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, Arc::clone(&fs), Arc::clone(&shell), r"C:\m");
+    wait_until(cx, &view, "load", loaded(r"C:\m"));
+    right_click(&view, cx, Some(0));
+    run_command(&view, cx, MenuCommand::ExpandFolder);
+    let _retry = folder_popup(cx, "folder-retry");
+    fs.stop_failing(&docs);
+    cx.simulate_keystrokes("enter");
+    let _docs = folder_popup(cx, "folder-item-2-1");
+    fs.hang(&blocked);
+    cx.simulate_keystrokes("right");
+    wait(cx, "started blocked listing", |_| fs.listings_of(&blocked) > 0);
+    cx.simulate_keystrokes("left end right");
+    let _good = folder_popup(cx, "folder-item-4-0");
+    fs.release(&blocked);
+    cx.simulate_keystrokes("enter");
+    wait_shell("opened the current file", || !shell.opened.lock().is_empty());
+    assert_eq!(*shell.opened.lock(), [docs.join("good").join("current")]);
+    assert!(popups(cx).is_empty());
+}
+
+#[gpui::test]
+fn large_folder_keys_scroll_to_real_items_beyond_the_menu_stride(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    let docs = Path::new(r"C:\m").join("docs");
+    fs.insert_dir(r"C:\m", vec![dir("docs")]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, Arc::clone(&fs), Arc::clone(&shell), r"C:\m");
+    wait_until(cx, &view, "load", loaded(r"C:\m"));
+    for count in [1001, 10_000, 100_000] {
+        fs.insert_many(&docs, count);
+        right_click(&view, cx, Some(0));
+        run_command(&view, cx, MenuCommand::ExpandFolder);
+        let mut panel = folder_popup(cx, "folder-item-1-0");
+        let last: &'static str = format!("folder-item-1-{}", count - 1).leak();
+        assert!(panel.debug_bounds(last).is_none(), "only visible rows are drawn");
+        cx.simulate_keystrokes("end home up");
+        wait(cx, "last row", |_| panel.debug_bounds(last).is_some());
+        shell.opened.lock().clear();
+        cx.simulate_keystrokes("enter");
+        wait_shell("the last file", || !shell.opened.lock().is_empty());
+        assert_eq!(*shell.opened.lock(), [docs.join(format!("file_{:06}.txt", count - 1))]);
+        assert!(popups(cx).is_empty());
+        assert_eq!(fs.watcher_count(&docs), 0);
+    }
+}

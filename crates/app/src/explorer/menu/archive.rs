@@ -226,6 +226,16 @@ impl Explorer {
         self.run_extraction(work, password, None, cx);
     }
 
+    pub(super) fn extract_beside(&mut self, archive: PathBuf, here: bool, parent: PathBuf, cx: &mut Context<Self>) {
+        if !in_archive(&archive) && is_archive(&archive) {
+            self.run_extraction(Extraction { archive, here, parent }, None, None, cx);
+        }
+    }
+
+    pub(super) fn compress_beside(&mut self, targets: &[(PathBuf, bool)], parent: &Path, cx: &mut Context<Self>) {
+        self.compress_into(targets, folder_on_disk(parent), cx);
+    }
+
     /// The other pane's folder, when files can be extracted or zipped into it: one on this PC,
     /// not in an archive.
     pub(super) fn peer_on_disk(&self) -> Option<&Path> {

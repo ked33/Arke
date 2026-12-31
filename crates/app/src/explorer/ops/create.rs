@@ -213,9 +213,18 @@ impl Explorer {
             .iter()
             .map(|e| e.name.to_lowercase())
             .collect();
+        self.move_paths_into_new_folder(model.path.clone(), sources, existing, cx);
+    }
+
+    pub(in crate::explorer) fn move_paths_into_new_folder(
+        &mut self,
+        parent: PathBuf,
+        sources: Vec<PathBuf>,
+        existing: HashSet<String>,
+        cx: &mut Context<Self>,
+    ) {
         let name =
             arke_core::path::unique_name(&t!("ops.new_folder_name"), |n| existing.contains(n));
-        let parent = model.path.clone();
         let name_arc: Arc<str> = Arc::from(name.as_str());
         let follow = OpFollowUp {
             dest: Some(parent.clone()),

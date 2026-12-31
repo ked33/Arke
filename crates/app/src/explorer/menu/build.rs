@@ -180,6 +180,15 @@ impl Explorer {
     }
 
     pub(in crate::explorer) fn menu_targets(&self) -> Vec<(PathBuf, bool)> {
+        // An open item's shortcuts check their targets against the active menu. The
+        // underlying list keeps its original selection throughout the child session.
+        if let Some(menu) = self.context_menu.open.as_ref().filter(|m| m.parent_menu.is_some()) {
+            return menu.targets.clone();
+        }
+        self.list_menu_targets()
+    }
+
+    fn list_menu_targets(&self) -> Vec<(PathBuf, bool)> {
         if self.search.mode {
             return self.selected_hit_items();
         }
@@ -286,7 +295,7 @@ impl Explorer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let targets = self.menu_targets();
+        let targets = self.list_menu_targets();
         // Beside its items the shelf's list has no folder to offer anything for.
         if targets.is_empty() && self.shows_shelf() {
             return;
@@ -384,7 +393,19 @@ impl Explorer {
     ) -> ContextMenu {
         // The menu's timeline starts here: what it takes to make it counts too (#1945).
         let asked = std::time::Instant::now();
-        let targets = self.menu_targets();
+        let targets = self.list_menu_targets();
+        self.menu_for_targets(position, extended, targets, None, asked, cx)
+    }
+
+    pub(super) fn menu_for_targets(
+        &mut self,
+        position: Point<Pixels>,
+        extended: bool,
+        targets: Vec<(PathBuf, bool)>,
+        child: Option<&arke_core::Entry>,
+        asked: std::time::Instant,
+        cx: &mut Context<Self>,
+    ) -> ContextMenu {
         let pinned = {
             let store = SettingsStore::global(cx);
             let settings = &store.read(cx).settings;
@@ -401,7 +422,12 @@ impl Explorer {
         let redo = crate::explorer::RedoStack::last(cx)
             .map(|e| t!("menu.redo_op", op = t!(e.verb)).into_owned());
         let apps = open_with_list(&SettingsStore::global(cx).read(cx).settings);
-        let cloud = self.cloud_state(&targets);
+        let cloud = match child {
+            Some(entry) => (crate::platform::sys::cloud_files_available()
+                && targets.first().is_some_and(|(path, _)| self.in_cloud(path)))
+                .then(|| entry.is_cloud_pinned()),
+            None => self.cloud_state(&targets),
+        };
         // A single folder can be added to or removed from whole-PC search (network: add, local:
         // exclude).
         let net_search = match targets.as_slice() {
@@ -426,6 +452,7 @@ impl Explorer {
             &apps,
             net_search,
             new_list.as_ref(),
+            child,
         );
         #[cfg(target_family = "wasm")]
         {
@@ -454,7 +481,7 @@ impl Explorer {
         // Opened from the pane row's "⋯" with Sort folded into it (#474): its choices come along.
         // The background menu has them anyway.
         // The background menu has "Sort by" anyway, and while searching there is no Sort.
-        let from_more = std::mem::take(&mut self.row_fold.menu_from_more);
+        let from_more = child.is_none() && std::mem::take(&mut self.row_fold.menu_from_more);
         let row = self.row_fold.row.filter(|_| from_more);
         // "New folder" folded in with a selection (#2385): the selection's menu has none.
         if row.is_some_and(|row| self.new_folder_folded(&row)) && !targets.is_empty() {
@@ -480,6 +507,7 @@ impl Explorer {
         super::organize::place(&mut entries, settings, extended, cx);
         super::bindings::apply(&mut entries, &settings.menu_access_keys);
         let mut menu = ContextMenu::new(position, entries, cx.focus_handle(), targets, Some(&**cx));
+        menu.child_cloud = cloud;
         menu.timeline.made = asked;
         menu.mark("Arke's rows built");
         // Shift held, as File Explorer: the Windows menu includes commands registered to show
@@ -497,6 +525,9 @@ impl Explorer {
     /// pinned commands' sources: every menu of a folder or a file goes through here, the ones
     /// outside the file list too (`side.rs`).
     pub(super) fn add_windows_menu(&self, menu: &mut ContextMenu, cx: &mut Context<Self>) {
+        if matches!(menu.targets.as_slice(), [(_, true)]) && menu.before_shell.is_none() {
+            menu.before_shell = Some(menu.entries.clone());
+        }
         menu.shell_slot = menu
             .entries
             .iter()
@@ -633,6 +664,8 @@ impl Explorer {
         menu.watch.push(cx.on_blur(&menu.focus, window, |this, _, _| {
             if let Some(menu) = this.context_menu.open.as_mut() {
                 menu.shortcut = None;
+                menu.hover_task = None;
+                menu.browse.hover = None;
             }
         }));
         self.context_menu.open = Some(menu);
@@ -856,8 +889,10 @@ impl Explorer {
         apps: &[OpenWithApp],
         net_search: Option<bool>,
         new_list: Option<&NewList>,
+        child: Option<&arke_core::Entry>,
     ) -> Vec<MenuEntry> {
         use MenuCommand as C;
+        let searching = child.is_none() && self.search.mode;
         if targets.is_empty() {
             // Folder, Shortcut and the file types programs register, as in File Explorer (#735).
             let none = NewList::default();
@@ -898,7 +933,7 @@ impl Explorer {
                 self.view_submenu(),
             ]);
             // Search results keep their own order (relevance, or their headers).
-            if !self.search.mode {
+            if !searching {
                 entries.push(self.sort_submenu());
             }
             entries.extend([
@@ -960,7 +995,7 @@ impl Explorer {
         }
         // A shortcut may lead to a folder; whether it does is read when it is picked, not while
         // the menu opens (#875).
-        let folder_shortcut = single && !*is_dir && !self.search.mode && is_shortcut_file(path);
+        let folder_shortcut = single && !*is_dir && !searching && is_shortcut_file(path);
         if all_folders || folder_shortcut {
             entries.push(item(
                 lab("open_tab", t!("menu.open_in_new_tab")),
@@ -1065,7 +1100,7 @@ impl Explorer {
             ));
         }
         // Search results may span folders, so compress is only offered in the normal list.
-        if !self.search.mode {
+        if !searching {
             entries.push(MenuEntry::Separator);
             let zip = menu_name(&format!(
                 "{}.zip",
@@ -1097,7 +1132,7 @@ impl Explorer {
                     C::ExtractToPeer,
                 ));
             }
-            if !self.search.mode {
+            if !searching {
                 entries.push(item(
                     t!("menu.compress_to_other_pane"),
                     KEYED,
@@ -1117,7 +1152,7 @@ impl Explorer {
             entries.push(item(t!("menu.open_in_split"), KEYED, C::OpenInSplit));
         }
         // Only show the dedicated key here. Ctrl+V pastes into the folder shown (#1087).
-        if new_in && self.can_paste_here() {
+        if new_in && child.map_or_else(|| self.can_paste_here(), |_| self.can_paste_into(path)) {
             entries.push(item(t!("menu.paste"), KEYED, C::PasteInto));
         }
         // Apps the user added, single selection only: a folder's as rows of their own, a file's
@@ -1132,7 +1167,7 @@ impl Explorer {
             }
         }
         // Symlinks and junctions (files or folders): where they point.
-        if single && self.target_is_link(path) {
+        if single && child.map_or_else(|| self.target_is_link(path), arke_core::Entry::is_link) {
             entries.push(item(
                 lab("link", t!("menu.go_to_link_target")),
                 KEYED,
@@ -1141,7 +1176,7 @@ impl Explorer {
         }
         // A search result: the folder it is in, here (one hit) or in new tabs (#487, #695). It
         // stands for "Open file location" of shortcuts too, as in File Explorer's results.
-        if self.search.mode {
+        if searching {
             // Every folder opens beside the shelf's list, so there one row says it.
             if single && !self.shows_shelf() {
                 entries.push(item(
@@ -1159,7 +1194,7 @@ impl Explorer {
         // Single file: "Open with", a submenu as in File Explorer (#821); shortcuts also get
         // "Open file location".
         if single && !*is_dir {
-            if !self.search.mode && name.to_lowercase().ends_with(".lnk") {
+            if !searching && name.to_lowercase().ends_with(".lnk") {
                 entries.push(item(
                     lab("file_location", t!("menu.open_file_location")),
                     KEYED,
@@ -1170,7 +1205,7 @@ impl Explorer {
             // A file can be a favorite too (#348), a row of the sidebar's list that opens it.
             entries.push(item(file_pin_label(pinned), KEYED, C::TogglePin));
         }
-        let on_shelf = self.shows_shelf();
+        let on_shelf = child.is_none() && self.shows_shelf();
         entries.push(if on_shelf {
             item(lab("shelf", t!("shelf.remove")), KEYED, C::TakeOffShelf)
         } else {
@@ -1192,7 +1227,7 @@ impl Explorer {
             C::CopyFileNameWithoutExtension,
         ));
         // The tree names nested rows by their path below the folder shown.
-        if self.tree_active() {
+        if child.is_none() && self.tree_active() {
             entries.push(item(
                 lab("copy_rel", t!("menu.copy_relative_path")),
                 KEYED,
@@ -1225,6 +1260,9 @@ impl Explorer {
                 .collect(),
             ),
         ]);
+        if single && *is_dir && child.is_none() {
+            entries.insert(1, super::expand_entry(&entries));
+        }
         entries
     }
 

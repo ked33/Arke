@@ -2379,7 +2379,7 @@ fn the_home_menu_takes_the_keyboard_and_gives_it_back(cx: &mut TestAppContext) {
     assert_eq!(item(cx), row(last), "and back");
     cx.simulate_keystrokes("home");
     assert_eq!(item(cx), row(0));
-    // No submenus: Left and Right stay in the menu.
+    // Right expands the card, Left returns to its trigger.
     cx.simulate_keystrokes("right left");
     assert_eq!(item(cx), row(0));
 
@@ -2391,13 +2391,14 @@ fn the_home_menu_takes_the_keyboard_and_gives_it_back(cx: &mut TestAppContext) {
         "the keys are back on the card"
     );
 
-    // Enter runs the row: the first is "Open in new tab".
-    assert_eq!(labels[0], t!("sidebar.open_in_new_tab"));
+    // The first row expands, the next opens in a new tab.
+    assert_eq!(labels[0], t!("menu.expand_folder"));
+    assert_eq!(labels[1], t!("sidebar.open_in_new_tab"));
     let tabs = ws.update(cx, |ws, _| ws.tab_views().count());
     cx.simulate_keystrokes("shift-f10");
     // Drawn once, which gives it the keys.
     tree(cx);
-    cx.simulate_keystrokes("down enter");
+    cx.simulate_keystrokes("down down enter");
     cx.run_until_parked();
     assert_eq!(ws_menu(cx), None, "Enter closes it");
     assert_eq!(ws.update(cx, |ws, _| ws.tab_views().count()), tabs + 1);

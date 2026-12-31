@@ -80,6 +80,9 @@ impl Explorer {
                 if menu.owner != Some(window.window_handle()) {
                     return false;
                 }
+                if menu.browse.active() {
+                    return view.menu_keeps_from_others(key, window, cx);
+                }
                 if menu.focus.is_focused(window) && !key.is_modifier_key() {
                     let chord = super::bindings::chord(key);
                     if (menu.shortcut.is_some() || chord.is_some()) && menu.temporary.pending.is_none() {
@@ -228,19 +231,19 @@ impl Explorer {
     }
 
     pub(super) fn menu_up(&mut self, _: &MenuUp, _: &mut Window, cx: &mut Context<Self>) {
-        self.move_highlight(false, cx);
+        if !self.folder_move(false, false, cx) { self.move_highlight(false, cx); }
     }
 
     pub(super) fn menu_down(&mut self, _: &MenuDown, _: &mut Window, cx: &mut Context<Self>) {
-        self.move_highlight(true, cx);
+        if !self.folder_move(true, false, cx) { self.move_highlight(true, cx); }
     }
 
     pub(super) fn menu_home(&mut self, _: &MenuHome, _: &mut Window, cx: &mut Context<Self>) {
-        self.highlight_edge(false, cx);
+        if !self.folder_move(false, true, cx) { self.highlight_edge(false, cx); }
     }
 
     pub(super) fn menu_end(&mut self, _: &MenuEnd, _: &mut Window, cx: &mut Context<Self>) {
-        self.highlight_edge(true, cx);
+        if !self.folder_move(true, true, cx) { self.highlight_edge(true, cx); }
     }
 
     /// A letter or digit: picks the row with that access key (`access_hit`), as Windows does.
@@ -262,6 +265,7 @@ impl Explorer {
         let Some(menu) = self.context_menu.open.as_mut() else {
             return;
         };
+        if menu.browse.active() { return }
         // Any key shows the underlines.
         menu.cues.pressed();
         cx.notify();
@@ -292,7 +296,7 @@ impl Explorer {
     /// Right: opens the highlighted submenu and selects its first item; on the icon row, the
     /// next button.
     pub(super) fn menu_right(&mut self, _: &MenuRight, _: &mut Window, cx: &mut Context<Self>) {
-        if !self.step_action(true, cx) {
+        if !self.folder_enter(None, cx) && !self.step_action(true, cx) {
             self.enter_submenu(cx);
         }
     }
@@ -300,7 +304,7 @@ impl Explorer {
     /// Left: closes the innermost submenu and returns to the row that opened it; on the icon row,
     /// the button before.
     pub(super) fn menu_left(&mut self, _: &MenuLeft, window: &mut Window, cx: &mut Context<Self>) {
-        if self.step_action(false, cx) || self.leave_side_menu(window, cx) {
+        if self.folder_back(cx) || self.step_action(false, cx) || self.leave_side_menu(window, cx) {
             return;
         }
         if let Some(menu) = self.context_menu.open.as_mut()
@@ -318,6 +322,15 @@ impl Explorer {
         let Some(menu) = self.context_menu.open.as_mut() else {
             return;
         };
+        if menu.expand_at(level).is_some_and(|(row, _)| row == ix) {
+            if menu.browse.active() {
+                menu.stop_browsing();
+                cx.notify();
+            } else {
+                self.expand_folder(level, true, cx);
+            }
+            return;
+        }
         let was_open = menu.open.get(level) == Some(&ix);
         menu.open.truncate(level);
         menu.highlighted = Some(ix);
@@ -336,6 +349,11 @@ impl Explorer {
         let Some(ix) = menu.highlighted else {
             return false;
         };
+        let depth = menu.open.len();
+        if menu.expand_at(depth).is_some_and(|(row, button)| row == ix && button.is_none_or(|b| menu.action == b)) {
+            self.expand_folder(depth, true, cx);
+            return true;
+        }
         let first = match menu.level(menu.open.len()).get(ix) {
             Some(MenuEntry::Submenu {
                 enabled: true,
@@ -365,7 +383,7 @@ impl Explorer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.enter_submenu(cx) {
+        if self.folder_enter(Some(window), cx) || self.enter_submenu(cx) {
             return;
         }
         let command = self.context_menu.open.as_ref().and_then(|m| {
@@ -390,6 +408,7 @@ impl Explorer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.folder_back(cx) { return }
         if self
             .context_menu
             .open
@@ -399,6 +418,7 @@ impl Explorer {
             self.menu_left(&MenuLeft, window, cx);
             return;
         }
+        if self.resume_folder(window, cx) { return }
         log::info!("menu closes: Esc");
         self.close_menu(window, cx);
     }
@@ -413,6 +433,8 @@ impl Explorer {
             menu.shortcut = None;
             menu.hover_task = None;
             menu.watch.clear();
+            menu.parent_menu = None;
+            menu.browse = super::browse::Browser::default();
             self.give_back_keys(&menu, window, cx);
             crate::motion::Leaving::start(self, menu, |this| &mut this.context_menu.closing, cx);
             cx.notify();
@@ -459,6 +481,7 @@ impl Explorer {
         level: usize,
         ix: usize,
         submenu: bool,
+        delay: Duration,
         cx: &mut Context<Self>,
     ) {
         let Some(menu) = self.context_menu.open.as_mut() else {
@@ -474,14 +497,17 @@ impl Explorer {
             .copied()
             .chain(submenu.then_some(ix))
             .collect();
-        if menu.open == want {
+        menu.browse.hover = None;
+        if menu.open == want && !menu.browse.active() {
             menu.hover_task = None;
             return;
         }
+        let serial = menu.serial;
         let task = cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(SUBMENU_DELAY).await;
+            cx.background_executor().timer(delay).await;
             let _ = this.update(cx, |this, cx| {
-                if let Some(menu) = this.context_menu.open.as_mut() {
+                if let Some(menu) = this.context_menu.open.as_mut().filter(|m| m.serial == serial) {
+                    menu.stop_browsing();
                     menu.open = want;
                     menu.highlighted = None;
                     menu.keyboard = false;
@@ -502,6 +528,7 @@ impl Explorer {
     /// Clicking a submenu row opens it immediately.
     pub(super) fn click_submenu(&mut self, level: usize, ix: usize, cx: &mut Context<Self>) {
         if let Some(menu) = self.context_menu.open.as_mut() {
+            menu.stop_browsing();
             menu.shortcut = None;
             menu.open.truncate(level);
             menu.open.push(ix);

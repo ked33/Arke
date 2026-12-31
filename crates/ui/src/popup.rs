@@ -482,7 +482,7 @@ impl PopupState {
 
     /// Where the panel as last drawn is on the screen (physical pixels): its window's place plus
     /// its place in the window.
-    pub(crate) fn drawn_on_screen(&self) -> Option<ScreenRect> {
+    pub fn drawn_on_screen(&self) -> Option<ScreenRect> {
         let (frame, panel) = (self.frame.get()?, self.panel.get()?);
         let scale = self.monitor.get().scale;
         let left = frame.left + phys(f32::from(panel.origin.x), scale);
@@ -568,6 +568,8 @@ impl PopupState {
         if self.placed.get().is_some_and(|was| was.top != panel.top) {
             self.moves.set(self.moves.get().wrapping_add(1));
         }
+        #[cfg(windows)]
+        let first = self.placed.get().is_none();
         self.placed.set(Some(panel));
         self.frame.set(Some(frame));
         self.left.set(left);
@@ -586,7 +588,14 @@ impl PopupState {
             crate::os_popup::cut_to_panel(hwnd, area, phys(f32::from(crate::theme::r_12()), scale));
             // Not now: the window answers the move at once, and GPUI is drawing it.
             cx.foreground_executor()
-                .spawn(async move { crate::os_popup::move_popup(hwnd, frame) })
+                .spawn(async move {
+                    #[cfg(windows)]
+                    if first {
+                        crate::os_popup::show_popup(hwnd, frame);
+                        return;
+                    }
+                    crate::os_popup::move_popup(hwnd, frame);
+                })
                 .detach();
         }
         self.group.refresh(cx);
@@ -1083,6 +1092,14 @@ pub struct PopupView {
     owner: Option<AnyWindowHandle>,
 }
 
+impl Drop for PopupView {
+    fn drop(&mut self) {
+        if let Some(handle) = self.state.window.take() {
+            self.state.group.0.borrow_mut().retain(|h| *h != handle);
+        }
+    }
+}
+
 impl Render for PopupView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // GPUI takes the last window that drew a view for the window it lives in: events it emits
@@ -1177,6 +1194,11 @@ impl Render for PopupView {
 /// `position` in `window` (logical pixels) on the screen, in physical pixels.
 pub fn to_screen(window: &Window, position: Point<Pixels>) -> (i32, i32) {
     screen_point(content_origin(window), position, window.scale_factor())
+}
+
+/// Translate a pointer position from another popup back to the owner window.
+pub fn from_screen(window: &Window, at: (i32, i32)) -> Point<Pixels> {
+    window_point(content_origin(window), (at.0 as f32, at.1 as f32), window.scale_factor())
 }
 
 /// `position` (logical pixels of a window drawn at `scale`) on the screen, for a window whose
@@ -1471,6 +1493,22 @@ mod tests {
         let (rect, left) = place_beside(parent, 320, (240, 300), WORK, true, 2);
         assert!(!left, "no room on the left");
         assert_eq!(rect.left, parent.right - 2);
+    }
+
+    #[test]
+    fn a_deep_cascade_repeatedly_reverses_at_both_edges() {
+        let work = ScreenRect::new(-1200, -300, 1200, 900);
+        let mut parent = ScreenRect::new(-300, 20, 300, 200);
+        let mut left = false;
+        let mut turns = 0;
+        for _ in 0..40 {
+            let (next, direction) = place_beside(parent, 20, (300, 200), work, left, 2);
+            assert!(next.left >= work.left && next.right <= work.right);
+            assert_eq!(next.left.abs_diff(parent.left), 298);
+            if left != direction { turns += 1; }
+            (parent, left) = (next, direction);
+        }
+        assert!(turns >= 12);
     }
 
     #[test]

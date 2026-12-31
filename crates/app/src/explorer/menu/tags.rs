@@ -361,6 +361,26 @@ impl Explorer {
         };
         let paths: Vec<PathBuf> = menu.targets.iter().map(|(path, _)| path.clone()).collect();
         let undo = store.update(cx, |store, cx| store.set(&paths, tag, on, cx));
+        if menu.parent_menu.is_some() {
+            if let Some(undo) = undo {
+                UndoHistory::push_tags(cx, undo, true);
+            }
+            let owner = menu.owner;
+            let serial = menu.serial;
+            let view = cx.weak_entity();
+            gpui::App::defer(cx, move |cx| {
+                if let Some(owner) = owner {
+                    let _ = owner.update(cx, |_, window, cx| {
+                        view.update(cx, |view, cx| {
+                            if view.context_menu.open.as_ref().is_some_and(|m| m.serial == serial) {
+                                view.close_menu(window, cx);
+                            }
+                        })
+                    });
+                }
+            });
+            return true;
+        }
         menu.tags.find.clear(cx);
         menu.tags.read(&menu.targets, cx);
         menu.list_tags(cx);

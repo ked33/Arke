@@ -941,6 +941,9 @@ impl Explorer {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
+        if let Some(rename) = self.render_child_rename() {
+            return Some(rename);
+        }
         let viewport = window.viewport_size();
         if let Some(confirm) = &self.confirm_dialog.open {
             return Some(Self::confirm_dialog(confirm, None, viewport, cx));

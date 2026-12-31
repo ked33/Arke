@@ -1060,6 +1060,7 @@ fn network_menus_keep_the_folder_order(cx: &mut TestAppContext) {
             .flat_map(|k| match *k {
                 "-" => vec!["-".to_owned()],
                 "open" => vec![
+                    t!("menu.expand_folder").into_owned(),
                     format!(
                         "{} [{}]",
                         t!("sidebar.open_in_new_tab"),

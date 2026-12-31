@@ -574,7 +574,7 @@ fn row_of(entry: &MenuEntry, owner: Option<Owner>) -> Option<ShownRow> {
             key_of: (item.shortcut == KEYED || is_built_button(item.command))
                 .then(|| super::command_id(item.command))
                 .flatten(),
-            submenu: false,
+            submenu: item.command == MenuCommand::ExpandFolder,
             enabled: item.enabled,
             owner,
             inside: None,
@@ -861,6 +861,7 @@ fn folder() -> Vec<MenuEntry> {
     use MenuCommand as C;
     let mut rows = vec![
         open_row(),
+        row(C::ExpandFolder),
         row(C::OpenInNewTab),
         MenuEntry::Separator,
         row(C::NewFolderIn),
@@ -938,6 +939,7 @@ fn background() -> Vec<MenuEntry> {
 fn side() -> Vec<MenuEntry> {
     use MenuCommand as C;
     vec![
+        row(C::ExpandFolder),
         // A place's menu shows no key for it: that opens what is selected in the list.
         item(label_of(C::OpenInNewTab), None, C::OpenInNewTab),
         item(label_of(C::OpenInNewWindow), None, C::OpenInNewWindow),
@@ -1199,6 +1201,8 @@ mod tests {
         let all = |kind| owners(kind, &Settings::default());
         for (kind, key, beside) in [
             (MenuKind::File, "open_as_folder", "open"),
+            (MenuKind::Folder, "expand_folder", "open"),
+            (MenuKind::Side, "expand_folder", "new_tab"),
             (MenuKind::Folder, "open_split", "new_window"),
             (MenuKind::Folder, "paste_into", "new_window"),
             (MenuKind::Side, "paste_into", "terminal"),

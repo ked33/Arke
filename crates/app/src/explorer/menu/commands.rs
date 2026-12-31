@@ -39,6 +39,12 @@ impl Explorer {
         if let Some(menu) = self.context_menu.open.as_mut() {
             menu.shortcut = None;
         }
+        if command == C::ExpandFolder {
+            if let Some(menu) = self.context_menu.open.as_ref() {
+                self.expand_folder(menu.open.len(), true, cx);
+            }
+            return;
+        }
         if self.run_tag_row(command, cx) {
             return;
         }
@@ -81,6 +87,9 @@ impl Explorer {
             return;
         };
         self.give_back_keys(&menu, window, cx);
+        if self.run_child_command(&menu, command, window, cx) {
+            return;
+        }
         if let RunBy::Page(run) = &menu.run_by {
             // Not now: the page may look at this list (`page_menu_open`).
             let run = Rc::clone(run);
@@ -197,7 +206,12 @@ impl Explorer {
             C::EditAddress => self.start_edit_path(window, cx),
             C::ClearHistory => crate::session_state::clear_recent_folders(cx),
             C::KeepOnDevice | C::FreeUpSpace => {
-                let pin = match (command, self.cloud_state(&targets)) {
+                let state = if menu.parent_menu.is_some() {
+                    menu.child_cloud
+                } else {
+                    self.cloud_state(&targets)
+                };
+                let pin = match (command, state) {
                     (C::FreeUpSpace, _) => crate::shell::CloudPin::Free,
                     (_, Some(true)) => crate::shell::CloudPin::Default,
                     _ => crate::shell::CloudPin::Keep,
@@ -316,6 +330,7 @@ impl Explorer {
             // Disabled rows like "Loading..."; never executed.
             C::TurnTags(on) => self.turn_tags(on, cx),
             C::DropCancel
+            | C::ExpandFolder
             | C::MoreOptions
             | C::PinPending(_)
             | C::Recalled(_)

@@ -295,6 +295,9 @@ impl Explorer {
         if !buttons.is_empty() {
             entries.extend([MenuEntry::Separator, MenuEntry::Actions(buttons)]);
         }
+        if place.folder {
+            entries.insert(0, super::expand_entry(&entries));
+        }
         let targets = vec![(place.path, place.folder)];
         add_custom_rows(&mut entries, self.custom_rows(&targets, cx), None);
         let entries = as_set(entries, place.extended, place.keeps, cx);

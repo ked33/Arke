@@ -1421,6 +1421,7 @@ fn folder_menus_match_wherever_the_folder_is(cx: &mut TestAppContext) {
         side_menus::drawn(cx).expect("a menu opens")
     };
     let open = [
+        "menu.expand_folder",
         "sidebar.open_in_new_tab|menu.ctrl_click",
         "menu.open_new_window",
         "menu.open_in_split",
@@ -1582,7 +1583,8 @@ fn a_home_favorites_menu_has_the_windows_items_in_it(cx: &mut TestAppContext) {
         t!("sidebar.open_in_new_tab"),
         t!("menu.ctrl_click")
     );
-    assert_eq!(rows.first(), Some(&first), "{rows:?}");
+    assert_eq!(rows[0], t!("menu.expand_folder"));
+    assert_eq!(rows.get(1), Some(&first), "{rows:?}");
 }
 
 /// The tab menu shows its keys on the right, as the file list's menu does, instead of in the

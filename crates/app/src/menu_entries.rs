@@ -218,6 +218,9 @@ menu_entries! {
         entry("open", Icon::Open, &["menu.open"]).core() => {
             C::Open => row("open").verbs(&["open", "explore"]),
         }
+        entry("expand_folder", Icon::Folder, &["menu.expand_folder"]) => {
+            C::ExpandFolder => plain(),
+        }
         entry("open_as_folder", Icon::Folder, &["menu.open_as_folder"]) => {
             C::OpenAsFolder => plain().keyed("open_as_folder"),
         }

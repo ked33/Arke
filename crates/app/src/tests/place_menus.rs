@@ -195,7 +195,8 @@ fn everywhere(
 }
 
 /// The keys of Settings › Context menu these tests turn off.
-const OFF: [&str; 6] = [
+const OFF: [&str; 7] = [
+    "expand_folder",
     "new_tab",
     "new_window",
     "pin",
@@ -206,8 +207,9 @@ const OFF: [&str; 6] = [
 
 /// Their rows, as one menu or another words them. Not "Remove from favorites", which a favorite
 /// keeps (#2785).
-fn turned_off() -> [String; 7] {
+fn turned_off() -> [String; 8] {
     [
+        "menu.expand_folder",
         "sidebar.open_in_new_tab",
         "menu.open_in_new_tab",
         "menu.open_new_window",
