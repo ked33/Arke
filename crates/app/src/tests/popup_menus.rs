@@ -2392,6 +2392,81 @@ fn folder_hover_is_delayed_and_cancelled_before_listing(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
+fn expanded_names_fit_below_the_top_padding_and_clear_the_right_edge(cx: &mut TestAppContext) {
+    use crate::theme;
+
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\m", vec![dir("docs")]);
+    fs.insert_dir(
+        Path::new(r"C:\m").join("docs"),
+        vec![
+            dir(&"很长的文件夹名称".repeat(12)),
+            file(&format!("{}.txt", "long-file-name-".repeat(10)), 1),
+        ],
+    );
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\m");
+    wait_until(cx, &view, "load", loaded(r"C:\m"));
+    right_click(&view, cx, Some(0));
+    run_command(&view, cx, MenuCommand::ExpandFolder);
+    let mut panel = folder_popup(cx, "folder-item-1-0");
+    let menu = kit::bounds(&mut panel, "folder-panel-0");
+    let first = kit::bounds(&mut panel, "folder-item-1-0");
+    let last = kit::bounds(&mut panel, "folder-item-1-1");
+    assert!((first.top() - menu.top() - theme::s_4()).abs() <= px(1.));
+    assert!((menu.bottom() - last.bottom() - theme::s_4()).abs() <= px(1.));
+    for (index, row, extra) in [(0, first, theme::icon() + theme::s_8()), (1, last, px(0.))] {
+        let name = kit::bounds(&mut panel, &format!("folder-name-1-{index}"));
+        assert!(name.size.width > px(0.));
+        assert!(row.right() <= menu.right());
+        assert!(name.right() + extra + theme::s_16() <= row.right() + px(1.));
+    }
+    cx.simulate_keystrokes("escape escape");
+    assert!(popups(cx).is_empty());
+}
+
+#[gpui::test]
+fn expanded_names_have_their_own_tooltip_above_the_cascade(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    let docs = Path::new(r"C:\m").join("docs");
+    let folder = "很长的文件夹名称".repeat(10);
+    let name = format!("{}.txt", "file-name-".repeat(10));
+    fs.insert_dir(r"C:\m", vec![dir("docs")]);
+    fs.insert_dir(&docs, vec![dir(&folder), file(&name, 1)]);
+    fs.insert_dir(docs.join(&folder), Vec::new());
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\m");
+    wait_until(cx, &view, "load", loaded(r"C:\m"));
+    right_click(&view, cx, Some(0));
+    run_command(&view, cx, MenuCommand::ExpandFolder);
+    let mut panel = folder_popup(cx, "folder-item-1-0");
+    for (index, full, levels) in [(0, folder, 3), (1, name, 2)] {
+        let at = kit::bounds(&mut panel, &format!("folder-item-1-{index}")).center();
+        panel.simulate_mouse_move(at, None, Modifiers::none());
+        cx.executor().advance_clock(Duration::from_millis(181));
+        if index == 0 {
+            let _child = folder_popup(cx, "folder-panel-1");
+        }
+        cx.executor().advance_clock(Duration::from_millis(600));
+        kit::settle(&mut panel);
+        let mut tip = folder_popup(cx, "tooltip-card");
+        assert_eq!(popups(cx).len(), levels + 1);
+        assert!(panel.debug_bounds("tooltip-card").is_none());
+        screen::connect(&mut tip);
+        assert_eq!(screen::Screen::read(&mut tip).labels("Tooltip"), [full]);
+        panel.simulate_event(gpui::MouseExitEvent {
+            position: at,
+            ..Default::default()
+        });
+        kit::settle(&mut panel);
+        assert_eq!(popups(cx).len(), levels);
+        if index == 0 {
+            cx.simulate_keystrokes("left");
+        }
+    }
+    cx.simulate_keystrokes("escape escape");
+    assert!(popups(cx).is_empty());
+}
+
+#[gpui::test]
 fn a_child_has_its_own_commands_and_cancel_restores_the_chain(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     let docs = Path::new(r"C:\m").join("docs");

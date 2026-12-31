@@ -1,11 +1,12 @@
 //! One virtual list per visible popup. Older layers keep their geometry on a turn.
 
+use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, Context, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, SharedString,
-    canvas, div, prelude::*, svg,
+    AnyElement, AnyView, App, Bounds, Context, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels,
+    SharedString, Window, canvas, div, prelude::*, svg,
 };
 
 use super::{Contents, ContextMenu, Explorer, Level, input::Hit, popup};
@@ -17,6 +18,64 @@ use crate::theme::{self, UiFont as _};
 
 fn height() -> Pixels {
     theme::h_ctl_sm() + theme::s_4()
+}
+
+fn width() -> Pixels {
+    theme::scaled_px(304.)
+}
+
+/// Each menu level is a native window. Keep GPUI's hover delay and dismissal,
+/// but draw the name in a mouse-transparent popup above the open levels.
+fn name_tooltip(
+    label: SharedString,
+    row: Rc<Cell<Option<Bounds<Pixels>>>>,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    move |window, cx| {
+        let lifetime = cx.new(|_| gpui::Empty);
+        let Some(bounds) = row.get().filter(|b| b.contains(&window.mouse_position())) else {
+            return lifetime.into();
+        };
+        let owner = window.window_handle();
+        let anchor = popup::Anchor::Below {
+            control: popup::rect_to_screen(window, bounds),
+            align_right: false,
+        };
+        let weak = lifetime.downgrade();
+        let label = label.clone();
+        cx.defer(move |cx| {
+            let Some(lifetime) = weak.upgrade() else {
+                return;
+            };
+            let content: popup::Content = Rc::new(move |_, window, _| {
+                popup::pass_mouse_through(window);
+                Some(
+                    div()
+                        .id("folder-tooltip")
+                        .role(gpui::Role::Tooltip)
+                        .aria_label(label.clone())
+                        .max_w(theme::tooltip_max_w())
+                        .child(crate::workspace::tooltip_text(&label))
+                        .into_any_element(),
+                )
+            });
+            let state = popup::open(
+                owner,
+                anchor,
+                &popup::Group::default(),
+                content,
+                Rc::new(|_| {}),
+                false,
+                cx,
+            );
+            if let Some(handle) = state.and_then(|s| s.window()) {
+                cx.observe_release(&lifetime, move |_, cx| {
+                    let _ = handle.update(cx, |_, window, _| window.remove_window());
+                })
+                .detach();
+            }
+        });
+        lifetime.into()
+    }
 }
 
 impl ContextMenu {
@@ -82,7 +141,7 @@ impl Explorer {
         let anchor = popup::Anchor::Beside {
             parent: Rc::downgrade(parent),
             row: Rc::new(move || row.get()),
-            pad: theme::s_4() + height(),
+            pad: theme::s_4(),
         };
         let (serial, id, group) = (menu.serial, menu.browse.levels[depth].id, menu.group.clone());
         menu.browse.opening = true;
@@ -139,41 +198,27 @@ impl Explorer {
         let title = arke_core::path::shown_name(&level.path);
         let count = level.entries().map_or(0, |e| e.len());
         let h = height();
-        let total = (h * (count.clamp(1, 36) + 1) as f32 + theme::s_8()).min(max_h);
+        let total = (h * count.clamp(1, 36) as f32 + theme::s_8()).min(max_h);
         let mut panel = div().id("folder-panel")
             .debug_selector(move || format!("folder-panel-{depth}"))
             .role(gpui::Role::Menu)
             .aria_label(title)
             .relative().occlude()
             .on_mouse_move(cx.listener(move |view, _, _, _| {
-                // Reaching even the header or the empty area cancels a pending switch
-                // in the original menu.
+                // Even the empty area cancels a pending switch in the original menu.
                 if let Some(menu) = view.context_menu.open.as_mut().filter(|m| m.serial == serial)
                     && menu.browse.crossing.take().is_some()
                 {
                     menu.hover_task = None;
                 }
             }))
-            .w(theme::scaled_px(304.)).h(total)
+            .w(width())
+            .h(total)
             .flex().flex_col().py(theme::s_4())
             .rounded(theme::r_12()).bg(theme::overlay()).shadow(theme::elev_menu())
-            .ui_font().text_size(theme::fs_14()).text_color(theme::text())
-            .child(
-                div().id("folder-back").a11y_button(t!("cmd.go_back"))
-                    .flex_none().h(h).mx(theme::s_4()).px(theme::s_8())
-                    .flex().items_center().gap(theme::s_8()).rounded(theme::r_8())
-                    .text_color(theme::text_muted()).cursor_pointer()
-                    .hover(|s| s.bg(theme::wash()))
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        if let Some(menu) = view.context_menu.open.as_mut().filter(|m| m.serial == serial)
-                            && menu.browse.levels.get(depth).is_some_and(|l| l.id == id)
-                        {
-                            menu.browse.truncate(depth + 1);
-                            view.folder_back(cx);
-                        }
-                    }))
-                    .child(submenu_chevron(!level.popup.as_ref().is_some_and(|p| p.opens_left())))
-            );
+            .ui_font()
+            .text_size(theme::fs_14())
+            .text_color(theme::text());
         let message = || div().h(h).mx(theme::s_4()).px(theme::s_8()).flex().items_center()
             .gap(theme::s_8()).text_color(theme::text_subtle()).rounded(theme::r_8());
         panel = match &level.state {
@@ -196,7 +241,11 @@ impl Explorer {
                         let Some(level) = menu.browse.levels.get(depth).filter(|l| l.id == id) else { return Vec::new() };
                         let next = menu.browse.levels.get(depth + 1);
                         let left = next.and_then(|l| l.popup.as_ref()).or(level.popup.as_ref()).is_some_and(|p| p.opens_left());
-                        range.filter_map(|ix| Self::folder_row(menu, level, ix, left, cx)).collect()
+                        range
+                            .filter_map(|ix| {
+                                Self::folder_row(menu, level, ix, left, frozen, cx)
+                            })
+                            .collect()
                     }).unwrap_or_default()
                 });
                 let scroll = level.scroll.0.borrow().base_handle.clone();
@@ -237,12 +286,13 @@ impl Explorer {
         level: &Level,
         index: usize,
         left: bool,
+        frozen: bool,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let (path, entry) = level.item(index)?;
         let folder = entry.is_dir_like();
         let icon = if folder { Icon::Folder } else { Icon::PageLine };
-        let label = entry.shown_name().to_owned();
+        let label = SharedString::from(entry.shown_name().to_owned());
         let selected = level.selected == Some(index);
         let (serial, id) = (menu.serial, level.id);
         let expanded = menu.browse.levels.windows(2)
@@ -250,6 +300,8 @@ impl Explorer {
         let hit = Hit { serial, level: id, index, entries: Arc::clone(level.entries()?), path };
         let (hover, click, middle) = (hit.clone(), hit.clone(), hit.clone());
         let anchor = Rc::clone(&level.anchor);
+        let row = Rc::new(Cell::new(None));
+        let measured = Rc::clone(&row);
         let group = menu.group.clone();
         let owner = menu.owner?;
         let weak = cx.weak_entity();
@@ -257,17 +309,25 @@ impl Explorer {
             .debug_selector(move || format!("folder-item-{id}-{index}"))
             .a11y_menu_item(label.clone(), true, false, selected)
             .when(folder, |d| d.aria_expanded(expanded))
-            .relative().h(height()).mx(theme::s_4()).px(theme::s_8())
+            // Uniform-list items lay out as roots. Constrain the row before measuring its name.
+            .relative().w(width() - theme::s_4() * 2.).h(height()).mx(theme::s_4())
+            .pl(theme::s_8()).pr(theme::s_16())
             .flex().items_center().gap(theme::s_8()).rounded(theme::r_8())
             .cursor_pointer()
-            .when(selected, |d| d.bg(theme::wash_strong()).child(canvas(move |bounds, _, cx| {
-                if anchor.replace(Some(bounds)) != Some(bounds) { group.refresh(cx) }
-            }, |_, (), _, _| {}).absolute().size_full()))
+            .when(selected, |d| d.bg(theme::wash_strong()))
+            .child(canvas(move |bounds, _, cx| {
+                measured.set(Some(bounds));
+                if selected && anchor.replace(Some(bounds)) != Some(bounds) { group.refresh(cx) }
+            }, |_, (), _, _| {}).absolute().top_0().left_0().size_full())
             .on_mouse_move(cx.listener(move |view, e: &MouseMoveEvent, window, cx| {
                 view.hover_folder_item(&hover, popup::to_screen(window, e.position), cx);
             }))
-            .on_hover(cx.listener(move |view, on: &bool, _, _| {
-                if !on { view.leave_browse_row(serial, id, index); }
+            .on_hover(cx.listener(move |view, on: &bool, window, _| {
+                if !on {
+                    view.leave_browse_row(serial, id, index);
+                    // Crossing into another window can leave without a final mouse move.
+                    window.refresh();
+                }
             }))
             .on_click(popup::listener_in(Some(owner), cx, move |view, _, window, cx| {
                 view.folder_press(&click, None, window, cx);
@@ -281,9 +341,11 @@ impl Explorer {
                     weak.update(cx, |view, cx| view.folder_context(&hit, at, e.modifiers.shift, window, cx))
                 });
             })
-            .tooltip(crate::workspace::tooltip(label.clone()))
+            .when(!frozen, |d| d.tooltip(name_tooltip(label.clone(), row)))
             .child(svg().path(icon.path()).size(theme::icon()).flex_none().text_color(theme::text_muted()))
-            .child(div().flex_1().min_w_0().truncate().child(label))
+            .child(div().debug_selector(move || format!("folder-name-{id}-{index}"))
+                .flex_1().min_w_0().overflow_hidden().whitespace_nowrap()
+                .text_overflow(gpui::TextOverflow::Truncate("...".into())).child(label))
             .when(folder, |d| d.child(submenu_chevron(left)))
             .into_any_element())
     }
