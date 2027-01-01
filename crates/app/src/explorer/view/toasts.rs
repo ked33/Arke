@@ -425,6 +425,7 @@ impl Explorer {
                 let label = match a {
                     ErrorAction::Retry(_)
                     | ErrorAction::RetryOp(_)
+                    | ErrorAction::RetryTransfer(_)
                     | ErrorAction::BrokenDrive(_)
                     | ErrorAction::UnlistedDisc(_) => t!("toast.retry"),
                     ErrorAction::Login(_) => t!("toast.login"),

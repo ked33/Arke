@@ -388,6 +388,8 @@ pub(crate) enum ErrorAction {
     /// Run this file operation again: the items of a failed one that are worth retrying (a
     /// program had them open, say).
     RetryOp(Box<crate::shell::FileOp>),
+    /// Failed copies and moves keep the destinations and replacements already agreed to.
+    RetryTransfer(Box<crate::shell::SettledOp>),
     /// Open this archive with the app Windows has for it: Arke can't read how it is compressed
     /// (#341).
     OpenDefault(PathBuf),

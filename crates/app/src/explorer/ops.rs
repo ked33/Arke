@@ -128,8 +128,7 @@ pub(crate) struct OpFollowUp {
     /// It was to run as administrator, and the system's permission prompt was answered no: nothing
     /// ran, and the card or the dialog asks again.
     refused: bool,
-    /// For a copy or move, the items that failed and can run again where they were going: Arke
-    /// asks about them instead of reporting them.
+    /// Copy or move items to offer again in a prompt or on the error toast.
     reruns: Option<Box<Reruns>>,
     /// A new file of a type from a folder's "New" (#735): what it is given once it is made,
     /// before it is renamed (a template's or the registry's bytes, or the shortcut wizard).
@@ -453,6 +452,8 @@ struct Reruns {
     lossy: Option<SettledOp>,
     /// Those refused for lack of permission, to run again as administrator ([`denied_rerun`]).
     denied: Option<SettledOp>,
+    /// Retry from the error toast, with the original name decisions.
+    retry: Option<SettledOp>,
 }
 
 impl Reruns {
@@ -461,8 +462,10 @@ impl Reruns {
         let reruns = Self {
             lossy: lossy_rerun(settled, failed),
             denied: denied_rerun(settled, failed),
+            retry: transfer_retry(settled, failed),
         };
-        (reruns.lossy.is_some() || reruns.denied.is_some()).then(|| Box::new(reruns))
+        (reruns.lossy.is_some() || reruns.denied.is_some() || reruns.retry.is_some())
+            .then(|| Box::new(reruns))
     }
 }
 
@@ -1224,6 +1227,53 @@ pub(crate) fn denied_rerun(settled: &SettledOp, failed: &[ItemFailure]) -> Optio
         .iter()
         .any(|item| !handed.contains(&path_key(&item.source)))
         .then_some(rerun)
+}
+
+/// Retry only failures that can clear up. Permissions and property loss have their own
+/// prompts. Failures can name the destination, even for a file inside a merged folder.
+fn transfer_retry(settled: &SettledOp, failed: &[ItemFailure]) -> Option<SettledOp> {
+    use arke_core::failure::FailReason;
+    let paths: Vec<_> = failed
+        .iter()
+        .filter(|f| {
+            matches!(
+                f.reason,
+                FailReason::InUse
+                    | FailReason::StillBusy
+                    | FailReason::Offline
+                    | FailReason::DriveGone
+                    | FailReason::DiskFull
+                    | FailReason::ReadOnly
+                    | FailReason::Other
+            )
+        })
+        .filter_map(|f| {
+            let path = arke_core::path::unverbatim(&f.path);
+            // A name alone must not pick a successful sibling in a different folder.
+            if path.parent().is_none_or(|p| p.as_os_str().is_empty()) {
+                let mut named = settled.items.iter().filter(|item| {
+                    item.source
+                        .file_name()
+                        .is_some_and(|name| name.eq_ignore_ascii_case(path.as_os_str()))
+                });
+                let only = named.next()?;
+                return named.next().is_none().then(|| only.source.clone());
+            }
+            Some(source_of(settled, &path))
+        })
+        .collect();
+    let mut retry = rerun_of(settled, &paths)?;
+    let targets: HashSet<_> = retry
+        .items
+        .iter()
+        .filter_map(Placed::target)
+        .map(|path| arke_core::path::key(&path))
+        .collect();
+    retry
+        .replaced
+        .retain(|seen| targets.contains(&arke_core::path::key(&seen.path)));
+    retry.drop_properties = settled.drop_properties;
+    Some(retry)
 }
 
 /// The item of the settled copy or move `settled` that the failure of `path` is about: `path`
@@ -2153,14 +2203,13 @@ impl Explorer {
     /// trying again can help. Items refused for lack of permission, where that permission can be
     /// asked for, are asked about instead (#586): on the operation's card (a copy, move or delete,
     /// listed in the operation center) or in a dialog (a rename or a new item); the toast reports
-    /// only what else failed, if anything did. `denied` are the items refused inside a folder being
-    /// copied or moved, with where they were going ([`denied_rerun`]).
+    /// only what else failed, if anything did. Transfers retain their original destinations.
     fn show_op_failure(
         &mut self,
         verb: &'static str,
         error: &ShellError,
         op: Option<&FileOp>,
-        denied: Option<SettledOp>,
+        transfers: Option<Box<Reruns>>,
         job: Option<u64>,
         cx: &mut Context<Self>,
     ) {
@@ -2184,6 +2233,11 @@ impl Explorer {
         if let (Some(job), Some(list)) = (job, list.clone()) {
             crate::op_center::OpCenter::set_failures(cx, job, list);
         }
+        let Reruns {
+            denied,
+            retry: transfer,
+            ..
+        } = transfers.map_or_default(|r| *r);
         let placed = denied.map(Box::new);
         let elevate = match &placed {
             Some(placed) => op.map(|_| placed.op.clone()),
@@ -2239,7 +2293,9 @@ impl Explorer {
         let text = t!("ops.failed", op = t!(verb), error = summary).into_owned();
         self.error_failures = list.map(|list| (text.clone(), list));
         self.error = Some(text);
-        self.error_action = retry.map(|op| super::ErrorAction::RetryOp(Box::new(op)));
+        self.error_action = transfer
+            .map(|op| super::ErrorAction::RetryTransfer(Box::new(op)))
+            .or_else(|| retry.map(|op| super::ErrorAction::RetryOp(Box::new(op))));
         // The toast takes the keyboard if the list has it (`ErrorKeys`, #795).
         self.error_keys.take();
     }
@@ -2334,8 +2390,17 @@ impl Explorer {
     /// again, without those properties, into the same places. Recorded for Ctrl+Z like any
     /// operation.
     pub(super) fn run_without_properties(&mut self, ask: PropertiesAsk, cx: &mut Context<Self>) {
+        self.rerun_transfer(ask.rerun, ask.dest, cx);
+    }
+
+    pub(super) fn retry_transfer(&mut self, rerun: SettledOp, cx: &mut Context<Self>) {
+        self.error_failures = None;
+        let dest = self.current_path().map(PathBuf::from);
+        self.rerun_transfer(rerun, dest, cx);
+    }
+
+    fn rerun_transfer(&mut self, rerun: SettledOp, dest: Option<PathBuf>, cx: &mut Context<Self>) {
         use arke_core::path::key as path_key;
-        let PropertiesAsk { rerun, dest, .. } = ask;
         let env = self.job_env(false, cx);
         let tx = self.events_tx.clone();
         self.running.start();
@@ -2358,8 +2423,12 @@ impl Explorer {
             dest,
             ..OpFollowUp::default()
         };
-        spawn_thread("file-op-without-properties", move || {
+        spawn_thread("file-op-retry", move || {
             let (result, undo) = env.run_settled(&rerun, &progress);
+            let reruns = match &result {
+                Err(ShellError::Items { failed }) => Reruns::of(&rerun, failed),
+                _ => None,
+            };
             deliver(
                 &tx,
                 AppEvent::OpFinished {
@@ -2369,6 +2438,7 @@ impl Explorer {
                         undo,
                         job,
                         op: plain.then(|| Box::new(rerun.op)),
+                        reruns,
                         ..follow
                     }),
                 },
@@ -2704,7 +2774,8 @@ impl Explorer {
             Some(FileOp::Delete { recycle: true, .. })
         );
         let rename_again = follow.rename_again.take();
-        let Reruns { lossy, denied } = follow.reruns.take().map_or_default(|reruns| *reruns);
+        let mut transfers = follow.reruns.take();
+        let lossy = transfers.as_mut().and_then(|r| r.lossy.take());
         // What a failure offers to try again: nothing after running as administrator.
         let failed_op = follow.op.as_deref().filter(|_| !follow.elevated);
         match result {
@@ -2771,7 +2842,7 @@ impl Explorer {
                     self.scroll_to_cursor = None;
                 } else {
                     let rest = ShellError::Items { failed: rest };
-                    self.show_op_failure(verb, &rest, failed_op, denied, follow.job, cx);
+                    self.show_op_failure(verb, &rest, failed_op, transfers, follow.job, cx);
                 }
             }
             Err(error) => {
@@ -2798,7 +2869,7 @@ impl Explorer {
                         self.ask_instead(taken, follow.job, cx);
                     }
                     (again, ..) => {
-                        self.show_op_failure(verb, &error, failed_op, denied, follow.job, cx);
+                        self.show_op_failure(verb, &error, failed_op, transfers, follow.job, cx);
                         if let Some(again) = again {
                             self.awaited.rename_again = Some(*again);
                         }
@@ -3230,6 +3301,44 @@ mod tests {
         };
         assert_eq!(names(&created), ["a - Copy.txt", "b.txt"]);
         assert_eq!(names(&[]), ["b.txt"]);
+    }
+
+    #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
+    fn retry_maps_failed_targets_once_and_ignores_ambiguous_names() {
+        use arke_core::failure::FailReason;
+        let copy = SettledOp {
+            items: vec![
+                placed(
+                    r"C:\src\a.dll",
+                    r"D:\dst",
+                    Landing::Renamed("a (2).dll".into()),
+                ),
+                placed(r"C:\src\sub\a.dll", r"D:\dst\sub", Landing::Replaces),
+                placed(r"C:\src\gone", r"D:\dst", Landing::Free),
+            ],
+            ..SettledOp::plain(FileOp::Copy {
+                sources: vec![
+                    r"C:\src\a.dll".into(),
+                    r"C:\src\sub".into(),
+                    r"C:\src\gone".into(),
+                ],
+                dest: r"D:\dst".into(),
+            })
+        };
+        let busy = |path| failure(path, FailReason::InUse);
+        assert!(transfer_retry(&copy, &[busy("a.dll")]).is_none());
+        let retry = transfer_retry(
+            &copy,
+            &[
+                busy(r"D:\dst\a (2).dll"),
+                busy(r"C:\src\a.dll"),
+                failure(r"C:\src\gone", FailReason::Gone),
+            ],
+        )
+        .unwrap();
+        assert_eq!(retry.items, copy.items[..1]);
+        assert!(matches!(retry.op, FileOp::Copy { .. }));
     }
 
     /// Items that failed only for properties the destination can't keep (#613) run again where

@@ -608,6 +608,8 @@ struct FakeShell {
     /// Items a copy or move refuses for lack of permission, as into a folder only administrators
     /// may change: the operation stops with them, nothing done.
     deny_settled: Mutex<Vec<PathBuf>>,
+    /// Files still held by another program at the destination.
+    busy_settled: Mutex<Vec<PathBuf>>,
     /// Drives (or folders) without a Recycle Bin: nothing under them has one.
     no_bin: Mutex<Vec<PathBuf>>,
     /// Programs started (program, command line after it), for the external copy and preview
@@ -968,6 +970,14 @@ impl Shell for FakeShell {
         let gate = self.op_gate.lock().clone();
         if let Some(gate) = gate {
             let _ = gate.recv();
+        }
+        let busy = self.busy_settled.lock().clone();
+        if !busy.is_empty() {
+            let failed = busy
+                .into_iter()
+                .map(|path| crate::shell::ItemFailure::new(path, FailReason::InUse, String::new()))
+                .collect();
+            return (Err(ShellError::Items { failed }), None);
         }
         let denied: Vec<_> = {
             let denying = self.deny_settled.lock();

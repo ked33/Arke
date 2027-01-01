@@ -516,6 +516,7 @@ impl Explorer {
             | ErrorAction::BrokenDrive(path)
             | ErrorAction::UnlistedDisc(path) => self.retry(path, cx),
             ErrorAction::RetryOp(op) => self.retry_op(*op, cx),
+            ErrorAction::RetryTransfer(op) => self.retry_transfer(*op, cx),
             ErrorAction::OpenDefault(path) => self.open_file(path, cx),
             ErrorAction::ArchivePassword(path) => self.give_password(path),
             ErrorAction::Login(path) => {

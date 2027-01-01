@@ -164,6 +164,62 @@ fn each_rows_choice_reaches_the_engine(cx: &mut TestAppContext) {
     assert!(shell.unsettled.lock().is_empty());
 }
 
+/// Replace all, then retry the one busy file inside a merged folder. It stays busy once.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn retry_keeps_the_move_and_only_the_failed_replacement(cx: &mut TestAppContext) {
+    let shell = Arc::new(FakeShell::default());
+    let busy = PathBuf::from(r"C:\dst\docs\Sub\deep.txt");
+    shell.busy_settled.lock().push(busy.clone());
+    let (view, cx) = setup(cx, two_folders(), Arc::clone(&shell), r"C:\src");
+    wait_until(cx, &view, "load", loaded(r"C:\src"));
+    view.update(cx, |v, cx| {
+        v.run_transfer(everything(), PathBuf::from(r"C:\dst"), true, cx);
+    });
+    wait_until(cx, &view, "asks", |v| v.conflict_rows().is_some());
+    let replace = cx.debug_bounds("conflict-all-replace").unwrap();
+    cx.simulate_click(replace.center(), gpui::Modifiers::none());
+    cx.simulate_keystrokes("enter");
+    for attempt in 1..=2 {
+        wait_until(cx, &view, "failed", |v| {
+            v.running.count() == 0 && v.error.is_some()
+        });
+        assert_eq!(settled(&shell).len(), attempt);
+        view.update(cx, |v, _| {
+            assert!(matches!(
+                &v.error_action,
+                Some(crate::explorer::ErrorAction::RetryTransfer(_))
+            ));
+        });
+        if attempt == 2 {
+            shell.busy_settled.lock().clear();
+        }
+        cx.update(|window, cx| view.update(cx, |v, cx| v.run_error_action(window, cx)));
+    }
+    wait_until(cx, &view, "retried", |v| v.running.count() == 0);
+    let [first, retry, last] = settled(&shell).try_into().unwrap();
+    assert_eq!(retry, last);
+    assert!(retry.is_move());
+    assert_eq!(
+        retry.items,
+        [placed(
+            r"C:\src\Docs\sub\deep.txt",
+            r"C:\dst\docs\Sub",
+            Landing::Replaces
+        )]
+    );
+    assert_eq!(
+        retry.replaced,
+        [first
+            .replaced
+            .iter()
+            .find(|s| s.path == busy)
+            .unwrap()
+            .clone()]
+    );
+    assert!(!asking(&view, cx));
+}
+
 /// The buttons above the list set every row (Replace only where it is offered), and so do
 /// Ctrl+1, 2, 3; Esc then cancels and nothing runs. A paste asks the same way.
 #[gpui::test]
