@@ -224,7 +224,6 @@ impl Explorer {
     /// needed (preview, parent, folder sizes).
     fn before_render(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.on_frame(window, cx);
-        self.begin_recent_frame(window, cx);
         self.follow_tag_drag(cx);
         // Before the columns are laid out: a zip has two of its own.
         self.sync_archive_facts();
@@ -290,6 +289,7 @@ impl Explorer {
         self.sync_asked_sizes();
         self.count_selection(cx);
         self.sync_cloud_states(window, cx);
+        self.begin_recent_frame(window, cx);
         self.sync_version_marks(cx);
         self.sync_program_marks(cx);
         self.sync_tags(window, cx);

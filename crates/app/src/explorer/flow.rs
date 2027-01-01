@@ -548,7 +548,7 @@ pub(super) struct WidthKey {
     /// What the states drawn after the names come from (`Explorer::states_stamp`).
     pub(super) states: (u64, u64, u64),
     /// Refit when the setting changes. An individual clock expiring needn't move the columns.
-    pub(super) recent: Option<std::time::Duration>,
+    pub(super) recent: Option<(std::time::Duration, usize)>,
     /// Blank between two columns.
     pub(super) gap: Pixels,
 }
@@ -667,8 +667,13 @@ impl FlowState {
     /// Forgets the column widths and the names measured for them (`fresh.rs`); the next draw
     /// works them out again.
     pub(super) fn forget_width(&self) {
-        self.widths.borrow_mut().take();
+        self.refit_columns();
         *self.names.borrow_mut() = NameWidths::default();
+    }
+
+    /// A badge can change a column's width without changing the measured names.
+    pub(super) fn refit_columns(&self) {
+        self.widths.borrow_mut().take();
     }
 
     /// The geometry as last laid out.
@@ -1342,9 +1347,9 @@ mod tests {
             len
         ]);
         let checks = Cell::new(0);
-        let layout = |period| {
+        let layout = |period, limit| {
             let key = WidthKey {
-                recent: Some(std::time::Duration::from_secs(period)),
+                recent: Some((std::time::Duration::from_secs(period), limit)),
                 ..key()
             };
             let names = Names {
@@ -1358,14 +1363,17 @@ mod tests {
             let end = Some((len - 1, ScrollStrategy::Bottom));
             state.lay_out(&list, key, frame(), (Pixels::ZERO, end), names)
         };
-        let (flow, scroll) = layout(36_000);
+        let (flow, scroll) = layout(36_000, 3);
         assert_eq!(flow.visible_items(scroll, len).end, len);
         assert!(flow.widths.is_estimated(0));
         assert!((1..200).contains(&checks.get()));
         checks.set(0);
-        layout(36_000);
+        layout(36_000, 3);
         assert_eq!(checks.get(), 0);
-        layout(1_200);
+        layout(36_000, 1);
+        assert!((1..200).contains(&checks.get()));
+        checks.set(0);
+        layout(1_200, 1);
         assert!((1..200).contains(&checks.get()));
     }
 }

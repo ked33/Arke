@@ -1390,7 +1390,7 @@ pub(crate) struct DisplayPrefs {
     pub(crate) network_thumbnails: bool,
     /// Mark what Git, Subversion and other programs say of an item (settings).
     pub(crate) status_marks: bool,
-    recent_period: Option<Duration>,
+    recent_options: Option<(Duration, usize)>,
     /// Names given to mapped drives and network places (settings), shown for their roots.
     pub(crate) place_names: crate::place_names::Names,
     /// Language currently used for input placeholders.
@@ -1419,7 +1419,7 @@ impl DisplayPrefs {
             show_thumbnails: settings.show_thumbnails,
             network_thumbnails: settings.network_thumbnails,
             status_marks: settings.status_marks,
-            recent_period: settings.recent_duration(),
+            recent_options: settings.recent_options(),
             place_names: settings.place_names.clone(),
             language: crate::settings::Language::System,
             show_hidden: settings.show_hidden,
@@ -1443,7 +1443,7 @@ impl DisplayPrefs {
         self.show_thumbnails = settings.show_thumbnails;
         self.network_thumbnails = settings.network_thumbnails;
         self.status_marks = settings.status_marks;
-        self.recent_period = settings.recent_duration();
+        self.recent_options = settings.recent_options();
         if self.place_names != settings.place_names {
             self.place_names = settings.place_names.clone();
         }
@@ -1838,9 +1838,9 @@ impl Explorer {
             if settings.preview_pane && !self.display.preview_pane {
                 self.preview_cue.fire();
             }
-            let period = self.display.recent_period;
+            let recent = self.display.recent_options;
             self.display.follow(settings);
-            if self.display.recent_period != period {
+            if self.display.recent_options != recent {
                 self.recent = None;
             }
             self.tree_setting(settings.details_tree);

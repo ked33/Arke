@@ -18,7 +18,7 @@ fn scheduled(view: &Entity<Explorer>, cx: &mut VisualTestContext) -> bool {
 }
 
 #[gpui::test]
-fn the_range_only_accepts_positive_values_while_the_switch_is_on(cx: &mut TestAppContext) {
+fn the_range_and_limit_only_accept_positive_values_while_enabled(cx: &mut TestAppContext) {
     let amount = |cx: &mut VisualTestContext| {
         let screen = screen::Screen::read(cx);
         let input = screen.focused().expect("amount has focus");
@@ -41,6 +41,7 @@ fn the_range_only_accepts_positive_values_while_the_switch_is_on(cx: &mut TestAp
     refresh(cx);
     assert!(cx.debug_bounds("recent-amount").is_none());
     assert!(cx.debug_bounds("recent-unit").is_none());
+    assert!(cx.debug_bounds("recent-limit-input").is_none());
     change(cx, |s| s.recent_marks = true);
     refresh(cx);
     click_drawn(cx, "recent-amount");
@@ -59,17 +60,82 @@ fn the_range_only_accepts_positive_values_while_the_switch_is_on(cx: &mut TestAp
     cx.simulate_keystrokes("enter");
     click_drawn(cx, "recent-amount");
     assert_eq!(amount(cx), "20");
+    click_drawn(cx, "recent-limit-input");
+    assert_eq!(amount(cx), "3");
+    cx.simulate_keystrokes("ctrl-a");
+    cx.simulate_input("5");
+    cx.run_until_parked();
+    assert_eq!(settings(cx).recent_limit.get(), 5);
+    for invalid in ["0", "-1", "1.5", "4294967296"] {
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(invalid.into()));
+        cx.simulate_keystrokes("ctrl-a ctrl-v");
+        assert_eq!(amount(cx), invalid);
+        assert_eq!(settings(cx).recent_limit.get(), 5);
+    }
+    cx.simulate_keystrokes("enter");
+    click_drawn(cx, "recent-limit-input");
+    assert_eq!(amount(cx), "5");
     // Another window switches it off with a draft still in the field.
     cx.simulate_keystrokes("ctrl-a backspace");
     change(cx, |s| s.recent_marks = false);
     refresh(cx);
     assert!(cx.debug_bounds("recent-amount").is_none());
     assert!(cx.debug_bounds("recent-unit").is_none());
+    assert!(cx.debug_bounds("recent-limit-input").is_none());
     assert_eq!(settings(cx).recent_period, period);
+    assert_eq!(settings(cx).recent_limit.get(), 5);
     change(cx, |s| s.recent_marks = true);
     refresh(cx);
     click_drawn(cx, "recent-amount");
     assert_eq!(amount(cx), "20");
+    click_drawn(cx, "recent-limit-input");
+    assert_eq!(amount(cx), "5");
+}
+
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn newest_items_keep_their_clocks_across_sorts_and_yield_to_updates(cx: &mut TestAppContext) {
+    let root = r"C:\latest";
+    let fs = FakeFs::new();
+    let now = SystemTime::now();
+    let ago = |minutes: u64| now - Duration::from_secs(60 * minutes);
+    let written = |name: &str, minutes| Entry::new(name, EntryKind::File, 1, Some(ago(minutes)), 0);
+    fs.insert_dir(
+        root,
+        vec![
+            written("a.txt", 30),
+            written("b.txt", 10),
+            written("c.txt", 10),
+            written("d.txt", 40).with_created(Some(ago(5))),
+            written("z.txt", 1),
+        ],
+    );
+    let (view, cx) = setup(cx, fs.clone(), Arc::new(FakeShell::default()), root);
+    wait_until(cx, &view, "listing", loaded(root));
+    wait_watcher(&fs, Path::new(root));
+    change(cx, |s| s.recent_marks = true);
+    let top = [
+        ("b.txt", "Modified"),
+        ("d.txt", "Created"),
+        ("z.txt", "Modified"),
+    ];
+    draws_marks(cx, "recent: ", &top);
+    view.update(cx, |v, cx| {
+        v.set_sort(SortSpec::by(SortColumn::Name, false, false), cx);
+    });
+    wait_until(cx, &view, "descending", |v| {
+        view_names(v) == ["z.txt", "d.txt", "c.txt", "b.txt", "a.txt"]
+    });
+    draws_marks(cx, "recent: ", &top);
+    change(cx, |s| s.recent_limit = 1u32.try_into().unwrap());
+    draws_marks(cx, "recent: ", &[("z.txt", "Modified")]);
+    fs.add_entry(Path::new(root), written("a.txt", 0));
+    fs.emit_changed(Path::new(root), &["a.txt"]);
+    draws_marks(cx, "recent: ", &[("a.txt", "Modified")]);
+    cx.dispatch_action(FocusFilter);
+    cx.simulate_input("d.txt");
+    wait_until(cx, &view, "filtered", |v| view_names(v) == ["d.txt"]);
+    draws_marks(cx, "recent: ", &[("d.txt", "Created")]);
 }
 
 #[gpui::test]
@@ -350,7 +416,16 @@ fn clocks_visit_a_screen_and_do_no_io_even_in_a_large_folder(cx: &mut TestAppCon
     ];
     for (path, count) in paths {
         fs.insert_many(path, count);
-        fs.add_entry(Path::new(path), fresh("file_000000.txt"));
+        for name in ["file_000000.txt", "file_000001.txt", "file_000002.txt"] {
+            fs.add_entry(Path::new(path), fresh(name));
+        }
+        // A fourth recent file, on the last screen, loses to the three on the first.
+        let last = format!("file_{:06}.txt", count - 1);
+        let older = SystemTime::now() - Duration::from_secs(300);
+        fs.add_entry(
+            Path::new(path),
+            Entry::new(last, EntryKind::File, 1, Some(older), 0),
+        );
     }
     let (view, cx) = setup(cx, fs.clone(), Arc::new(FakeShell::default()), paths[0].0);
     change(cx, |s| {
@@ -388,6 +463,15 @@ fn clocks_visit_a_screen_and_do_no_io_even_in_a_large_folder(cx: &mut TestAppCon
         cx.simulate_keystrokes("end");
         refresh(cx);
         assert!(!scheduled(&view, cx), "the first row is only measured");
+        change(cx, |s| s.recent_limit = 4u32.try_into().unwrap());
+        refresh(cx);
+        assert!(
+            scheduled(&view, cx),
+            "the fourth most recent item is now marked"
+        );
+        change(cx, |s| s.recent_limit = 3u32.try_into().unwrap());
+        refresh(cx);
+        assert!(!scheduled(&view, cx));
         cx.simulate_keystrokes("home");
         refresh(cx);
         assert!(scheduled(&view, cx));

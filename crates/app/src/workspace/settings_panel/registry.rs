@@ -883,7 +883,18 @@ pub(super) static ROWS: &[Row] = &[
         "settings.recent_days",
     ])
     .holds(plain!(recent_period, files::period_label)),
-    Row::new((P::Browsing, G::Shown, 68), "tags", "tag.list", files::tags)
+    Row::new(
+        (P::Browsing, G::Shown, 68),
+        "recent-limit",
+        "settings.recent_limit",
+        files::recent_limit,
+    )
+    .sub()
+    .words(&["settings.recent_limit_desc"])
+    .holds(plain!(recent_limit, |s| Cow::Owned(
+        s.recent_limit.to_string()
+    ))),
+    Row::new((P::Browsing, G::Shown, 69), "tags", "tag.list", files::tags)
         .words(&["label", "bookmark", "color", "tag.turn_off"])
         .holds(on_off!(tags_on)),
     Row::new(
@@ -1953,10 +1964,11 @@ mod tests {
     }
 
     #[test]
-    fn recent_clock_and_its_range_reset_independently() {
+    fn recent_clock_range_and_limit_reset_independently() {
         let defaults = Settings::default();
         let mut s = Settings {
             recent_marks: true,
+            recent_limit: 9u32.try_into().unwrap(),
             status_marks: false,
             ..Settings::default()
         };
@@ -1964,8 +1976,9 @@ mod tests {
         let period = s.recent_period;
         let clock = find("recent-marks").unwrap();
         let range = find("recent-period").unwrap();
-        assert!(!clock.sub && range.sub);
-        assert!(clock.modified(&s) && range.modified(&s));
+        let limit = find("recent-limit").unwrap();
+        assert!(!clock.sub && range.sub && limit.sub);
+        assert!(clock.modified(&s) && range.modified(&s) && limit.modified(&s));
         copy_rows(&[clock], &mut s, &defaults);
         assert!(!s.recent_marks && !s.status_marks);
         assert_eq!(s.recent_period, period);
@@ -1973,6 +1986,13 @@ mod tests {
         copy_rows(&[range], &mut s, &defaults);
         assert!(s.recent_marks && !s.status_marks);
         assert_eq!(s.recent_period, defaults.recent_period);
+        assert_eq!(s.recent_limit.get(), 9);
+        s.recent_period = period;
+        copy_rows(&[limit], &mut s, &defaults);
+        assert!(s.recent_marks && !s.status_marks);
+        assert_eq!(s.recent_period, period);
+        assert_eq!(s.recent_limit.get(), 3);
+        assert!(!limit.modified(&s));
     }
 
     /// Nothing differs from the defaults in the defaults, and copying the defaults into changed

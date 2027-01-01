@@ -1,15 +1,23 @@
 //! Clocks on items in the directory being displayed. The listing already has both times.
-//! Keep only the frame's time and the first expiry among the rows drawn, never a list of files.
+//! Rank the listing once, then check just the rows being measured or drawn against its cutoff.
 
 use std::cell::Cell;
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use arke_core::Entry;
+use arke_core::pace::Pace;
 use arke_core::service::ListingWake;
-use gpui::{Context, Subscription, Window};
+use gpui::{Context, Subscription, Task, Window};
 
+use super::groups::ListOf;
 use super::{AppEvent, Explorer};
 use crate::shell::Shell;
+
+/// Estimate how much of a listing fits in a frame, as for filtering and selection totals.
+static RANK_PACE: Pace = Pace::new(4_096);
 
 /// A system clock adjustment, received through the existing platform notification window.
 pub(crate) struct ClockAdjusted;
@@ -40,6 +48,12 @@ impl Mark {
         (now.duration_since(time).ok()? < period).then_some(Self { kind, time })
     }
 
+    /// Newest first. Break ties by file before folder, then by the full listing name so a
+    /// different sort (or an expanded folder with a namesake) doesn't move the badges.
+    fn rank(self, entry: &Entry) -> (Reverse<SystemTime>, bool, &Arc<str>) {
+        (Reverse(self.time), entry.is_dir_like(), &entry.name)
+    }
+
     /// Only called for a tooltip or an accessibility client.
     pub(super) fn words(self, shell: &dyn Shell) -> String {
         let time = shell.format_time_long(self.time);
@@ -47,6 +61,54 @@ impl Mark {
             Kind::Created => t!("recent_marks.created", time = time).into_owned(),
             Kind::Modified => t!("recent_marks.modified", time = time).into_owned(),
         }
+    }
+}
+
+/// The last item that gets a clock. Older entries expire first, so an expiry can never
+/// promote an item below the cutoff. A future timestamp becoming valid can change the order.
+#[derive(Default)]
+struct Cutoff {
+    last: Option<(Reverse<SystemTime>, bool, Arc<str>)>,
+    next: Option<SystemTime>,
+}
+
+impl Cutoff {
+    fn of(entries: &[Entry], now: SystemTime, period: Duration, limit: usize) -> Self {
+        if entries.len() <= limit {
+            return Self::default();
+        }
+        let mut next = None;
+        // The heap's root is the worst of the best N. Borrow names during the scan and
+        // allocate only as qualifying items arrive, even for a very large user limit.
+        let mut best = BinaryHeap::new();
+        for entry in entries {
+            for time in [entry.created, entry.modified].into_iter().flatten() {
+                if time > now && next.is_none_or(|old| time < old) {
+                    next = Some(time);
+                }
+            }
+            let Some(mark) = Mark::of(entry, now, period) else {
+                continue;
+            };
+            let rank = mark.rank(entry);
+            if best.len() < limit {
+                best.push(rank);
+            } else if let Some(mut worst) = best.peek_mut()
+                && rank < *worst
+            {
+                *worst = rank;
+            }
+        }
+        let last = best
+            .peek()
+            .map(|&(time, folder, name)| (time, folder, Arc::clone(name)));
+        Self { last, next }
+    }
+
+    fn includes(&self, entry: &Entry, mark: Mark) -> bool {
+        self.last
+            .as_ref()
+            .is_none_or(|(time, folder, name)| mark.rank(entry) <= (*time, *folder, name))
     }
 }
 
@@ -75,6 +137,9 @@ pub(super) struct Frame {
     now: SystemTime,
     sampled: Instant,
     period: Duration,
+    list: Option<ListOf>,
+    cutoff: Option<Cutoff>,
+    ranking: Option<Task<()>>,
     schedule: Schedule,
     _clock: Subscription,
     _resume: Subscription,
@@ -98,6 +163,9 @@ impl Frame {
             now,
             sampled,
             period,
+            list: None,
+            cutoff: None,
+            ranking: None,
             schedule: Schedule::default(),
             _clock: cx.observe_global::<ClockAdjusted>(Explorer::recalibrate_recent),
             _resume: cx.on_system_wake(move |cx| {
@@ -113,18 +181,61 @@ impl Frame {
         }
     }
 
-    /// A width measurement never contributes a deadline. It may be for the column just
-    /// beyond the viewport, or for a scroll position that layout is still adjusting.
-    pub(super) fn marked(&self, entry: &Entry) -> bool {
-        #[cfg(test)]
-        self.visits.set(self.visits.get() + 1);
-        Mark::of(entry, self.now, self.period).is_some()
+    fn rank(&mut self, entries: Arc<Vec<Entry>>, limit: usize, cx: &mut Context<Explorer>) {
+        if self.list.as_ref().is_some_and(|list| list.is(&entries)) {
+            return;
+        }
+        self.list = Some(ListOf::new(&entries));
+        self.ranking = None;
+        if entries.len() <= limit {
+            self.cutoff = Some(Cutoff::default());
+            return;
+        }
+        let (now, period) = (self.now, self.period);
+        // Avoid a frame with no badges in small folders. Large folders use GPUI's existing
+        // executor. Replacing the listing or dropping this frame cancels its pending task.
+        let count = entries.len();
+        let rank = move || RANK_PACE.time(count, || Cutoff::of(&entries, now, period, limit));
+        if RANK_PACE.fits(count) {
+            #[cfg(test)]
+            self.visits.set(count);
+            self.cutoff = Some(rank());
+            return;
+        }
+        self.cutoff = None;
+        self.ranking = Some(cx.spawn(async move |pane, cx| {
+            let cutoff = cx.background_executor().spawn(async move { rank() }).await;
+            let _ = pane.update(cx, |pane, cx| {
+                if pane.display.recent_options == Some((period, limit))
+                    && let Some(entries) = pane.view()
+                    && let Some(frame) = &mut pane.recent
+                    && frame.list.as_ref().is_some_and(|list| list.is(&entries))
+                {
+                    frame.cutoff = Some(cutoff);
+                    frame.ranking = None;
+                    pane.list_flow.refit_columns();
+                    cx.notify();
+                }
+            });
+        }));
     }
 
-    pub(super) fn draw(&self, entry: &Entry) -> Option<Mark> {
+    fn mark(&self, entry: &Entry) -> Option<Mark> {
+        let cutoff = self.cutoff.as_ref()?;
         #[cfg(test)]
         self.visits.set(self.visits.get() + 1);
         let mark = Mark::of(entry, self.now, self.period)?;
+        cutoff.includes(entry, mark).then_some(mark)
+    }
+
+    /// A width measurement never contributes a deadline. It may be for the column just
+    /// beyond the viewport, or for a scroll position that layout is still adjusting.
+    pub(super) fn marked(&self, entry: &Entry) -> bool {
+        self.mark(entry).is_some()
+    }
+
+    pub(super) fn draw(&self, entry: &Entry) -> Option<Mark> {
+        let mark = self.mark(entry)?;
         if let Some(at) = mark.time.checked_add(self.period) {
             self.schedule.include(at);
         }
@@ -183,27 +294,42 @@ impl Explorer {
     }
 
     pub(super) fn begin_recent_frame(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let Some(period) = self.display.recent_period else {
+        let Some((period, limit)) = self.display.recent_options else {
             return;
         };
         if !window.is_visible() || !self.recent_directory() {
             self.recent = None;
             return;
         }
+        let Some(entries) = self.view() else {
+            self.recent = None;
+            return;
+        };
         let now = SystemTime::now();
         let sampled = Instant::now();
         let frame = self
             .recent
             .get_or_insert_with(|| Box::new(Frame::new(now, sampled, period, window, cx)));
+        let next = frame.cutoff.as_ref().and_then(|cutoff| cutoff.next);
+        if now < frame.now || next.is_some_and(|at| at <= now) {
+            frame.list = None;
+            self.list_flow.refit_columns();
+        }
         frame.now = now;
         frame.sampled = sampled;
         frame.schedule.earliest.set(None);
         #[cfg(test)]
         frame.visits.set(0);
+        frame.rank(entries, limit, cx);
         let pane = cx.weak_entity();
         cx.defer(move |cx| {
             let _ = pane.update(cx, |pane, _| {
                 if let Some(frame) = &mut pane.recent {
+                    if frame.schedule.earliest.get().is_some()
+                        && let Some(at) = frame.cutoff.as_ref().and_then(|c| c.next)
+                    {
+                        frame.schedule.include(at);
+                    }
                     frame
                         .schedule
                         .finish(frame.now, frame.sampled, &pane.events_tx);
@@ -231,6 +357,8 @@ impl Explorer {
     pub(super) fn recalibrate_recent(&mut self, cx: &mut Context<Self>) {
         if let Some(frame) = &mut self.recent {
             frame.schedule.pending = None;
+            frame.list = None;
+            self.list_flow.refit_columns();
             cx.notify();
         }
     }
@@ -238,7 +366,7 @@ impl Explorer {
     pub(super) fn recent_visibility_changed(&mut self, cx: &mut Context<Self>) {
         if !self.pane_visible() {
             self.recent = None;
-        } else if self.display.recent_period.is_some() && self.recent_directory() {
+        } else if self.display.recent_options.is_some() && self.recent_directory() {
             cx.notify();
         }
     }
@@ -248,7 +376,7 @@ impl Explorer {
         self.recent = None;
     }
 
-    /// Number of timestamp comparisons and the one registered deadline of this pane's last frame.
+    /// Timestamp lookups on the UI thread and the one registered deadline of the last frame.
     #[cfg(test)]
     pub(crate) fn recent_activity(&self) -> Option<(usize, Option<SystemTime>)> {
         let frame = self.recent.as_ref()?;
@@ -299,6 +427,39 @@ mod tests {
             assert_eq!(mark(Some(fresh), Some(now)), Some((Kind::Modified, now)));
             assert_eq!(mark(None, Some(fresh)), Some((Kind::Modified, fresh)));
         }
+    }
+
+    #[test]
+    fn cutoff_shares_one_limit_and_does_not_fill_it_with_expired_items() {
+        let period = Duration::from_secs(600);
+        let now = UNIX_EPOCH + period * 2;
+        let old = now - period;
+        let soon = now + Duration::from_secs(5);
+        let entries = [
+            Entry::new("folder", EntryKind::Dir, 0, Some(now), 0),
+            Entry::new("z", EntryKind::File, 0, Some(now), 0),
+            Entry::new("a", EntryKind::File, 0, Some(old), 0).with_created(Some(now)),
+            Entry::new("expired", EntryKind::File, 0, Some(old), 0),
+            Entry::new("future", EntryKind::File, 0, Some(soon), 0),
+            Entry::new("unknown", EntryKind::File, 0, None, 0),
+        ];
+        let marked = |limit, at| {
+            let cutoff = Cutoff::of(&entries, at, period, limit);
+            entries
+                .iter()
+                .filter_map(|entry| {
+                    let mark = Mark::of(entry, at, period)?;
+                    cutoff.includes(entry, mark).then_some(entry.name.as_ref())
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(marked(1, now), ["a"]);
+        assert_eq!(marked(2, now), ["z", "a"]);
+        assert_eq!(marked(3, now), ["folder", "z", "a"]);
+        assert_eq!(marked(usize::MAX, now), marked(3, now));
+        assert_eq!(Cutoff::of(&entries, now, period, 1).next, Some(soon));
+        assert_eq!(marked(1, soon), ["future"]);
+        assert_eq!(marked(3, now + period), ["future"]);
     }
 
     #[test]

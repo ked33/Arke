@@ -169,6 +169,7 @@ pub(crate) struct SettingsPanel {
     /// Accent hex input (`#RRGGBB`).
     accent_input: Entity<TextInput>,
     recent_input: Entity<TextInput>,
+    recent_limit_input: Entity<TextInput>,
     /// Expanded cards.
     expanded: HashSet<&'static str>,
     /// Background image path input.
@@ -811,17 +812,22 @@ impl SettingsPanel {
             input
         });
         subscriptions.push(cx.subscribe_in(&accent_input, window, Self::on_accent_input));
-        let recent_input = cx.new(|cx| {
-            let mut input = TextInput::new("", cx).key_stop();
-            input.set_text(settings.recent_period.amount.to_string(), cx);
+        let mut recent_number = |value: std::num::NonZeroU32| {
+            let input = cx.new(|cx| {
+                let mut input = TextInput::new("", cx).key_stop();
+                input.set_text(value.to_string(), cx);
+                input
+            });
+            subscriptions.push(cx.subscribe_in(&input, window, Self::on_recent_input));
+            subscriptions.push(cx.on_blur(
+                &input.focus_handle(cx),
+                window,
+                Self::sync_recent_inputs,
+            ));
             input
-        });
-        subscriptions.push(cx.subscribe_in(&recent_input, window, Self::on_recent_input));
-        subscriptions.push(
-            cx.on_blur(&recent_input.focus_handle(cx), window, |this, _, cx| {
-                this.restore_recent_input(cx);
-            }),
-        );
+        };
+        let recent_input = recent_number(settings.recent_period.amount);
+        let recent_limit_input = recent_number(settings.recent_limit);
         let image_input = cx.new(|cx| {
             let mut input =
                 TextInput::new(t!("settings.background_path").to_string(), cx).key_stop();
@@ -942,6 +948,7 @@ impl SettingsPanel {
             report_scrollbar: ScrollbarDrag::default(),
             accent_input,
             recent_input,
+            recent_limit_input,
             // Everything starts collapsed to keep the page short, but a color of the user's own
             // shows its hue strip and code.
             expanded: if appearance::custom_accent(settings.accent) {

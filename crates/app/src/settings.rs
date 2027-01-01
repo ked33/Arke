@@ -1350,6 +1350,8 @@ pub(crate) struct Settings {
     /// Show a clock beside items recently created or written, independently of version control.
     pub(crate) recent_marks: bool,
     pub(crate) recent_period: RecentPeriod,
+    /// Maximum clocks in one listing, shared by files and folders.
+    pub(crate) recent_limit: std::num::NonZeroU32,
     /// The tags the user made, in their order (#312). What is tagged with them is not here but in
     /// a file of its own (`tags.rs`).
     pub(crate) tags: Vec<arke_core::tags::Tag>,
@@ -1706,6 +1708,7 @@ impl Default for Settings {
             status_marks: true,
             recent_marks: false,
             recent_period: RecentPeriod::default(),
+            recent_limit: std::num::NonZeroU32::new(3).unwrap_or(std::num::NonZeroU32::MIN),
             tags: Vec::new(),
             tags_on: true,
             tag_names: false,
@@ -1818,9 +1821,14 @@ pub(crate) const NET_PLACES_MAX: usize = 6;
 const NET_PLACES_REMOVED_MAX: usize = 100;
 
 impl Settings {
-    /// Turning the marks off leaves the chosen duration in the settings.
-    pub(crate) fn recent_duration(&self) -> Option<Duration> {
-        self.recent_marks.then(|| self.recent_period.duration())
+    /// Turning the marks off leaves both the duration and the limit in the settings.
+    pub(crate) fn recent_options(&self) -> Option<(Duration, usize)> {
+        self.recent_marks.then(|| {
+            (
+                self.recent_period.duration(),
+                self.recent_limit.get() as usize,
+            )
+        })
     }
 
     /// Default sort from settings.
@@ -3282,7 +3290,8 @@ mod tests {
         let path = Path::new("settings.json");
         let old = parse_settings(br#"{"status_marks":true}"#, path).unwrap();
         assert!(old.status_marks);
-        assert_eq!(old.recent_duration(), None);
+        assert_eq!(old.recent_options(), None);
+        assert_eq!(old.recent_limit.get(), 3);
         assert_eq!(old.recent_period.duration(), Duration::from_secs(36_000));
         let mut s = parse_settings(
             br#"{"status_marks":false,"recent_marks":true,
@@ -3291,18 +3300,22 @@ mod tests {
         )
         .unwrap();
         assert!(!s.status_marks);
-        assert_eq!(s.recent_duration(), Some(Duration::from_secs(1_200)));
+        assert_eq!(s.recent_options(), Some((Duration::from_secs(1_200), 3)));
+        s.recent_limit = 7u32.try_into().unwrap();
         s.recent_marks = false;
         let exported = export_json(&s).unwrap();
         let mut restored = Settings::default().imported(parse_export(&exported).unwrap());
-        assert_eq!(restored.recent_duration(), None);
+        assert_eq!(restored.recent_options(), None);
         assert_eq!(restored.recent_period, s.recent_period);
         restored.recent_marks = true;
-        assert_eq!(restored.recent_duration(), Some(Duration::from_secs(1_200)));
+        assert_eq!(
+            restored.recent_options(),
+            Some((Duration::from_secs(1_200), 7))
+        );
         restored.recent_period.unit = RecentUnit::Days;
         assert_eq!(
-            restored.recent_duration(),
-            Some(Duration::from_secs(20 * 86_400))
+            restored.recent_options(),
+            Some((Duration::from_secs(20 * 86_400), 7))
         );
     }
 
@@ -3319,9 +3332,24 @@ mod tests {
             let json = format!(r#"{{"recent_marks":true,"recent_period":{period}}}"#);
             let (s, bad) = parse_noting(json.as_bytes(), Path::new("settings.json")).unwrap();
             assert_eq!(bad, ["recent_period"]);
-            assert_eq!(s.recent_duration(), Some(Duration::from_secs(36_000)));
+            assert_eq!(s.recent_options(), Some((Duration::from_secs(36_000), 3)));
             assert!(!s.other.contains_key("recent_period"));
             assert!(!s.kept.contains_key("recent_period"));
+        }
+    }
+
+    #[test]
+    fn invalid_recent_limit_keeps_the_time_range_and_defaults_to_three() {
+        for limit in ["0", "-1", "1.5", "4294967296"] {
+            let json = format!(
+                r#"{{"recent_marks":true,"recent_limit":{limit},
+                    "recent_period":{{"amount":20,"unit":"minutes"}}}}"#
+            );
+            let (s, bad) = parse_noting(json.as_bytes(), Path::new("settings.json")).unwrap();
+            assert_eq!(bad, ["recent_limit"]);
+            assert_eq!(s.recent_options(), Some((Duration::from_secs(1_200), 3)));
+            assert!(!s.other.contains_key("recent_limit"));
+            assert!(!s.kept.contains_key("recent_limit"));
         }
     }
 

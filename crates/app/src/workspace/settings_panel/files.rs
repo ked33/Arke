@@ -115,14 +115,23 @@ pub(super) fn period_label(s: &Settings) -> Cow<'static, str> {
     Cow::Owned(format!("{} {unit}", period.amount))
 }
 
+fn recent_number(
+    input: &Entity<TextInput>,
+    selector: &'static str,
+    window: &Window,
+    cx: &Context<SettingsPanel>,
+) -> AnyElement {
+    let focused = input.focus_handle(cx).is_focused(window);
+    crate::components::field_frame(focused)
+        .debug_selector(move || selector.to_owned())
+        .w(theme::width_for_text(88.))
+        .child(input.clone())
+        .into_any_element()
+}
+
 pub(super) fn recent_period(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
     let controls = if p.s.recent_marks {
-        let input = &p.panel.recent_input;
-        let focused = input.focus_handle(cx).is_focused(p.window);
-        let amount = crate::components::field_frame(focused)
-            .debug_selector(|| "recent-amount".to_owned())
-            .w(theme::width_for_text(88.))
-            .child(input.clone());
+        let amount = recent_number(&p.panel.recent_input, "recent-amount", p.window, cx);
         let unit = choice(
             RECENT_UNIT,
             &recent_units(),
@@ -143,6 +152,27 @@ pub(super) fn recent_period(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> An
             .into_any_element()
     };
     sub_row(t!("settings.recent_period"), controls)
+}
+
+pub(super) fn recent_limit(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
+    let control = if p.s.recent_marks {
+        recent_number(
+            &p.panel.recent_limit_input,
+            "recent-limit-input",
+            p.window,
+            cx,
+        )
+    } else {
+        gpui::div()
+            .text_color(theme::text_disabled())
+            .child(p.s.recent_limit.to_string())
+            .into_any_element()
+    };
+    sub_row_with(
+        t!("settings.recent_limit"),
+        Some(t!("settings.recent_limit_desc")),
+        control,
+    )
 }
 
 on_off_row!(
@@ -433,12 +463,24 @@ impl SettingsPanel {
         // An event may already be queued when another window disables the control.
         let store = SettingsStore::global(cx);
         let settings = &store.read(cx).settings;
+        let limit = input == &self.recent_limit_input;
+        let current = if limit {
+            settings.recent_limit
+        } else {
+            settings.recent_period.amount
+        };
         if settings.recent_marks
             && matches!(event, InputEvent::Changed)
             && let Ok(amount) = input.read(cx).committed_text().trim().parse::<NonZeroU32>()
-            && amount != settings.recent_period.amount
+            && amount != current
         {
-            set(cx, |s| s.recent_period.amount = amount);
+            set(cx, |s| {
+                if limit {
+                    s.recent_limit = amount;
+                } else {
+                    s.recent_period.amount = amount;
+                }
+            });
         }
         if matches!(event, InputEvent::Confirm | InputEvent::Cancel)
             && input.focus_handle(cx).is_focused(window)
@@ -448,16 +490,29 @@ impl SettingsPanel {
     }
 
     /// Allow an empty field while editing. On blur discard any unparseable draft.
-    pub(super) fn restore_recent_input(&self, cx: &mut Context<Self>) {
-        let amount = SettingsStore::global(cx)
-            .read(cx)
-            .settings
-            .recent_period
-            .amount;
-        let text = amount.to_string();
-        if self.recent_input.read(cx).text() != text {
-            self.recent_input
-                .update(cx, |input, cx| input.set_text(text, cx));
+    pub(super) fn sync_recent_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (enabled, amount, limit) = {
+            let s = &SettingsStore::global(cx).read(cx).settings;
+            (s.recent_marks, s.recent_period.amount, s.recent_limit)
+        };
+        for (input, value) in [
+            (&self.recent_input, amount),
+            (&self.recent_limit_input, limit),
+        ] {
+            if input.focus_handle(cx).is_focused(window) {
+                if !enabled {
+                    window.focus(&self.focus, cx);
+                } else if window.is_window_active() {
+                    continue;
+                }
+            }
+            let text = value.to_string();
+            if input.read(cx).text() != text {
+                input.update(cx, |input, cx| input.set_text(text, cx));
+            }
+        }
+        if !enabled && self.dropdown.as_ref().is_some_and(|d| d.id == RECENT_UNIT) {
+            self.close_dropdown(cx);
         }
     }
 
@@ -526,19 +581,7 @@ impl SettingsPanel {
     /// The command lines and the download route follow the settings changed elsewhere (a
     /// reset, its undo, an import), while they don't have the keyboard.
     pub(super) fn sync_text_boxes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let enabled = SettingsStore::global(cx).read(cx).settings.recent_marks;
-        let editing = self.recent_input.focus_handle(cx).is_focused(window);
-        if !enabled {
-            if editing {
-                window.focus(&self.focus, cx);
-            }
-            if self.dropdown.as_ref().is_some_and(|d| d.id == RECENT_UNIT) {
-                self.close_dropdown(cx);
-            }
-        }
-        if !enabled || !editing || !window.is_window_active() {
-            self.restore_recent_input(cx);
-        }
+        self.sync_recent_inputs(window, cx);
         let (copy, preview, switch, route) = {
             let s = &SettingsStore::global(cx).read(cx).settings;
             (
