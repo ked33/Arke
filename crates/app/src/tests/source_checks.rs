@@ -2015,6 +2015,10 @@ const NOT_DRAWN: &[(&str, &str)] = &[
         "the jump list's thread and what it was last given; never drawn",
     ),
     (
+        "resident.rs GpuRelease",
+        "holds the subscription that releases the GPU when file operations finish with no windows",
+    ),
+    (
         "saved_workspaces.rs GlobalWorkspaces",
         "holds the WorkspaceStore entity, which views follow",
     ),
@@ -2220,8 +2224,8 @@ fn non_test_lines(source: &str) -> Vec<(usize, &str, bool)> {
         }
         if test_item_next {
             test_item_next = false;
-            // A one-line item (`mod tests;`, `fn f() {}`) ends here.
-            if !(code.ends_with(';') || code.ends_with('}')) {
+            // A one-line item or field ends here, including a field in a struct literal.
+            if !code.ends_with([';', '}', ',']) {
                 skipping = Some((indent(line), code.ends_with('{')));
             }
             continue;
@@ -2236,6 +2240,29 @@ fn non_test_lines(source: &str) -> Vec<(usize, &str, bool)> {
         found.push((no, line, thread_local.is_some()));
     }
     found
+}
+
+#[test]
+fn test_fields_do_not_hide_the_code_that_follows() {
+    let source = r#"struct Frame {
+    watch: Subscription,
+    #[cfg(test)]
+    visits: Cell<usize>,
+}
+impl Frame {
+    fn new() -> Self {
+        let watch = observe();
+        Self {
+            #[cfg(test)]
+            visits: Cell::new(0),
+            watch,
+        }
+    }
+}"#;
+    let lines = non_test_lines(source);
+    assert!(lines.iter().all(|(_, line, _)| !line.contains("visits")));
+    assert!(lines.iter().any(|(_, line, _)| line.contains("observe()")));
+    assert!(lines.iter().any(|(_, line, _)| line.trim() == "watch,"));
 }
 
 /// The statics `source` declares outside tests that can change while the app runs: with
