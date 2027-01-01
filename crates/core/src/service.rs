@@ -24,6 +24,7 @@ mod ahead;
 mod watch_hub;
 
 pub use ahead::ListAhead;
+pub use watch_hub::ListingWake;
 
 use parking_lot::Mutex;
 use rust_i18n::t;

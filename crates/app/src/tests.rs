@@ -118,6 +118,7 @@ mod quick_look;
 mod quick_look_video;
 mod quiet_toasts;
 mod quiet_update;
+mod recent_marks;
 mod remembered_drives;
 mod remote;
 mod row_marquee;

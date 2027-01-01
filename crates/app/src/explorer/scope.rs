@@ -925,16 +925,26 @@ impl Explorer {
         }
     }
 
+    pub(super) const fn pane_visible(&self) -> bool {
+        !self.pc_query.tab_behind && !self.pc_query.window_hidden
+    }
+
     /// The tab came to the front or went behind another one. What changed meanwhile is looked for
     /// when it is back.
     pub(crate) fn set_tab_behind(&mut self, behind: bool, cx: &mut Context<Self>) {
-        self.pc_query.tab_behind = behind;
+        if self.pc_query.tab_behind != behind {
+            self.pc_query.tab_behind = behind;
+            self.recent_visibility_changed(cx);
+        }
         self.ask_again_if_due(cx);
     }
 
     /// [`Self::set_tab_behind`] for the whole window, minimized or shown again.
     pub(super) fn set_window_hidden(&mut self, hidden: bool, cx: &mut Context<Self>) {
-        self.pc_query.window_hidden = hidden;
+        if self.pc_query.window_hidden != hidden {
+            self.pc_query.window_hidden = hidden;
+            self.recent_visibility_changed(cx);
+        }
         self.ask_again_if_due(cx);
     }
 

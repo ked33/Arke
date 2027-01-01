@@ -3,6 +3,7 @@
 //! preview programs (Integration). The page's own state here is those programs' command lines.
 
 use std::borrow::Cow;
+use std::num::NonZeroU32;
 
 use gpui::{AnyElement, ClickEvent, Context, Entity, Focusable as _, Window, prelude::*};
 
@@ -12,7 +13,7 @@ use super::rows::{
 use super::{Page, SettingsPanel};
 use crate::assets::Icon;
 use crate::explorer::drop_policy::DragDefault;
-use crate::settings::{NavScope, Settings, SettingsStore};
+use crate::settings::{NavScope, RecentUnit, Settings, SettingsStore};
 use crate::text_input::{InputEvent, TextInput};
 use crate::theme;
 
@@ -89,6 +90,61 @@ on_off_row!(
     "status-marks",
     status_marks
 );
+on_off_row!(
+    recent_marks,
+    Icon::Clock,
+    t!("settings.recent_marks"),
+    Some(t!("settings.recent_marks_desc")),
+    "recent-marks",
+    recent_marks
+);
+
+const RECENT_UNIT: &str = "recent-unit";
+
+fn recent_units() -> [(RecentUnit, Cow<'static, str>); 3] {
+    [
+        (RecentUnit::Minutes, t!("settings.recent_minutes")),
+        (RecentUnit::Hours, t!("settings.recent_hours")),
+        (RecentUnit::Days, t!("settings.recent_days")),
+    ]
+}
+
+pub(super) fn period_label(s: &Settings) -> Cow<'static, str> {
+    let period = s.recent_period;
+    let unit = super::registry::label_of(&recent_units(), &period.unit);
+    Cow::Owned(format!("{} {unit}", period.amount))
+}
+
+pub(super) fn recent_period(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
+    let controls = if p.s.recent_marks {
+        let input = &p.panel.recent_input;
+        let focused = input.focus_handle(cx).is_focused(p.window);
+        let amount = crate::components::field_frame(focused)
+            .debug_selector(|| "recent-amount".to_owned())
+            .w(theme::width_for_text(88.))
+            .child(input.clone());
+        let unit = choice(
+            RECENT_UNIT,
+            &recent_units(),
+            p.s.recent_period.unit,
+            |s, unit| {
+                if s.recent_marks {
+                    s.recent_period.unit = unit;
+                }
+            },
+            p.ui,
+        );
+        two_controls(amount, theme::s_8(), unit)
+    } else {
+        // Leave no hidden tab stops or editable text behind when switched off.
+        gpui::div()
+            .text_color(theme::text_disabled())
+            .child(period_label(p.s).into_owned())
+            .into_any_element()
+    };
+    sub_row(t!("settings.recent_period"), controls)
+}
+
 on_off_row!(
     tags,
     Icon::Tag,
@@ -367,6 +423,44 @@ pub(super) fn external_copy(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> An
 }
 
 impl SettingsPanel {
+    pub(super) fn on_recent_input(
+        &mut self,
+        input: &Entity<TextInput>,
+        event: &InputEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // An event may already be queued when another window disables the control.
+        let store = SettingsStore::global(cx);
+        let settings = &store.read(cx).settings;
+        if settings.recent_marks
+            && matches!(event, InputEvent::Changed)
+            && let Ok(amount) = input.read(cx).committed_text().trim().parse::<NonZeroU32>()
+            && amount != settings.recent_period.amount
+        {
+            set(cx, |s| s.recent_period.amount = amount);
+        }
+        if matches!(event, InputEvent::Confirm | InputEvent::Cancel)
+            && input.focus_handle(cx).is_focused(window)
+        {
+            window.focus(&self.focus, cx);
+        }
+    }
+
+    /// Allow an empty field while editing. On blur discard any unparseable draft.
+    pub(super) fn restore_recent_input(&self, cx: &mut Context<Self>) {
+        let amount = SettingsStore::global(cx)
+            .read(cx)
+            .settings
+            .recent_period
+            .amount;
+        let text = amount.to_string();
+        if self.recent_input.read(cx).text() != text {
+            self.recent_input
+                .update(cx, |input, cx| input.set_text(text, cx));
+        }
+    }
+
     /// An external program's command line: saved as typed (it is only read when a copy starts or
     /// Space is pressed); Enter and Esc return to the page.
     pub(super) fn on_command_input(
@@ -431,7 +525,20 @@ impl SettingsPanel {
 
     /// The command lines and the download route follow the settings changed elsewhere (a
     /// reset, its undo, an import), while they don't have the keyboard.
-    pub(super) fn sync_text_boxes(&mut self, window: &Window, cx: &mut Context<Self>) {
+    pub(super) fn sync_text_boxes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let enabled = SettingsStore::global(cx).read(cx).settings.recent_marks;
+        let editing = self.recent_input.focus_handle(cx).is_focused(window);
+        if !enabled {
+            if editing {
+                window.focus(&self.focus, cx);
+            }
+            if self.dropdown.as_ref().is_some_and(|d| d.id == RECENT_UNIT) {
+                self.close_dropdown(cx);
+            }
+        }
+        if !enabled || !editing || !window.is_window_active() {
+            self.restore_recent_input(cx);
+        }
         let (copy, preview, switch, route) = {
             let s = &SettingsStore::global(cx).read(cx).settings;
             (

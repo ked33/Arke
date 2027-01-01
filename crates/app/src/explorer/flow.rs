@@ -346,6 +346,18 @@ impl Flow {
         first.saturating_sub(1).min(columns)..(last + 2).min(columns)
     }
 
+    /// Rows in columns that actually intersect the viewport, excluding the two spare columns.
+    pub(super) fn visible_items(&self, scroll: Pixels, len: usize) -> Range<usize> {
+        let mut first = self.column_at(scroll);
+        if self.column_left(first) + self.cell(first) <= scroll {
+            first += 1;
+        }
+        let right = scroll + self.view.width;
+        let last = self.column_at(right);
+        let end = last + usize::from(self.column_left(last) < right);
+        (first * self.rows).min(len)..(end * self.rows).min(len)
+    }
+
     /// Whole columns in a screen from column `col` on (`ahead`) or back to it, at least one: how
     /// far Page Down and Page Up go.
     fn page_from(&self, col: usize, ahead: bool) -> usize {
@@ -535,6 +547,8 @@ pub(super) struct WidthKey {
     pub(super) tags: u64,
     /// What the states drawn after the names come from (`Explorer::states_stamp`).
     pub(super) states: (u64, u64, u64),
+    /// Refit when the setting changes. An individual clock expiring needn't move the columns.
+    pub(super) recent: Option<std::time::Duration>,
     /// Blank between two columns.
     pub(super) gap: Pixels,
 }
@@ -739,7 +753,13 @@ impl FlowState {
                 let widths = Rc::make_mut(&mut kept.widths);
                 while widths.known() < shown.end {
                     let items = column_items(list, rows, widths.known());
-                    let before = column_known(items, key.chrome, bounds, &mut known, &extra);
+                    // A long jump can pass thousands of columns. Their timestamps aren't
+                    // needed until the columns come into view and are measured below.
+                    let before = if key.recent.is_some() {
+                        None
+                    } else {
+                        column_known(items, key.chrome, bounds, &mut known, &extra)
+                    };
                     if let Some(cell) = before {
                         widths.push(cell);
                     } else {
@@ -926,6 +946,11 @@ mod tests {
         let far = px(8. + 110. * 5000.);
         let shown = f.shown(far, len);
         assert_eq!(shown, 4999..5007);
+        assert_eq!(f.visible_items(far, len), 50_000..50_060);
+        // Neither the gap after a column nor the left edge of the next is in view.
+        assert_eq!(f.visible_items(far + px(100.), len).start, 50_010);
+        assert_eq!(f.visible_items(far + px(60.), len).end, 50_060);
+        assert_eq!(f.visible_items(Pixels::ZERO, 3), 0..3);
         assert!(shown.len() < 10);
         assert_eq!(f.shown(f.max_scroll(len), len).end, f.columns(len));
         assert_eq!(f.shown(Pixels::ZERO, 0), 0..0);
@@ -1146,6 +1171,7 @@ mod tests {
             cap: px(400.),
             tags: 0,
             states: (0, 0, 0),
+            recent: None,
             gap: px(10.),
         }
     }
@@ -1305,5 +1331,41 @@ mod tests {
             assert!(measured.get() - before <= 2 * MEASURED);
             (flow, scroll) = (next, at);
         }
+    }
+
+    #[test]
+    fn jumping_to_the_end_only_checks_clocks_near_the_screen_and_reuses_widths() {
+        let state = FlowState::default();
+        let len = 100_000;
+        let list = Arc::new(vec![
+            Entry::new("a", arke_core::EntryKind::File, 0, None, 0);
+            len
+        ]);
+        let checks = Cell::new(0);
+        let layout = |period| {
+            let key = WidthKey {
+                recent: Some(std::time::Duration::from_secs(period)),
+                ..key()
+            };
+            let names = Names {
+                measure: |_: &Entry| px(80.),
+                known: |_: &Entry| Some(px(80.)),
+                extra: |_: &Entry| {
+                    checks.set(checks.get() + 1);
+                    px(20.)
+                },
+            };
+            let end = Some((len - 1, ScrollStrategy::Bottom));
+            state.lay_out(&list, key, frame(), (Pixels::ZERO, end), names)
+        };
+        let (flow, scroll) = layout(36_000);
+        assert_eq!(flow.visible_items(scroll, len).end, len);
+        assert!(flow.widths.is_estimated(0));
+        assert!((1..200).contains(&checks.get()));
+        checks.set(0);
+        layout(36_000);
+        assert_eq!(checks.get(), 0);
+        layout(1_200);
+        assert!((1..200).contains(&checks.get()));
     }
 }

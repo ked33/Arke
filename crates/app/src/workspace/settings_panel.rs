@@ -168,6 +168,7 @@ pub(crate) struct SettingsPanel {
     report_scrollbar: ScrollbarDrag,
     /// Accent hex input (`#RRGGBB`).
     accent_input: Entity<TextInput>,
+    recent_input: Entity<TextInput>,
     /// Expanded cards.
     expanded: HashSet<&'static str>,
     /// Background image path input.
@@ -810,6 +811,17 @@ impl SettingsPanel {
             input
         });
         subscriptions.push(cx.subscribe_in(&accent_input, window, Self::on_accent_input));
+        let recent_input = cx.new(|cx| {
+            let mut input = TextInput::new("", cx).key_stop();
+            input.set_text(settings.recent_period.amount.to_string(), cx);
+            input
+        });
+        subscriptions.push(cx.subscribe_in(&recent_input, window, Self::on_recent_input));
+        subscriptions.push(
+            cx.on_blur(&recent_input.focus_handle(cx), window, |this, _, cx| {
+                this.restore_recent_input(cx);
+            }),
+        );
         let image_input = cx.new(|cx| {
             let mut input =
                 TextInput::new(t!("settings.background_path").to_string(), cx).key_stop();
@@ -929,6 +941,7 @@ impl SettingsPanel {
             report_scroll: ScrollHandle::new(),
             report_scrollbar: ScrollbarDrag::default(),
             accent_input,
+            recent_input,
             // Everything starts collapsed to keep the page short, but a color of the user's own
             // shows its hue strip and code.
             expanded: if appearance::custom_accent(settings.accent) {

@@ -88,6 +88,8 @@ pub enum DriveEvent {
     Dismounted,
     /// A phone or other portable device came or went: the phone list is read again (#292).
     Phones,
+    /// The system clock changed. Delivered on the same hidden window as device notices.
+    ClockAdjusted,
     /// A program told the shell that icons or file types changed (a folder was given an icon, a
     /// program was installed): icons are read again (#2364).
     Icons,

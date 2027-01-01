@@ -133,6 +133,9 @@ impl Explorer {
             return;
         }
         self.search.mode = on;
+        if on {
+            self.recent = None;
+        }
         self.refresh_placeholders(&rust_i18n::locale(), cx);
         if on {
             self.update_search(cx);

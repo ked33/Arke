@@ -367,6 +367,7 @@ impl Explorer {
             self.printers = Printers::Stay;
         }
         if kind != NavKind::Refresh {
+            self.recent = None;
             // The folder this pane couldn't open yet, tried again (Retry, or its server is back):
             // the search waiting for it stays, and so does one across the PC, whatever is under it.
             let keeps_search = (self.search.kept.is_some() || self.search.global)
@@ -864,7 +865,7 @@ impl Explorer {
             Location::Page(page) => {
                 let from = self.here();
                 self.history.commit(kind, from, &Location::Page(page));
-                self.page = Some(page);
+                self.set_page(Some(page));
                 cx.emit(ExplorerEvent::PageShown { page, kind });
                 cx.notify();
             }
@@ -892,7 +893,7 @@ impl Explorer {
             self.page
                 .map_or_else(|| Location::Folder(path.to_path_buf()), Location::Page)
         });
-        self.page = Some(page);
+        self.set_page(Some(page));
         if start {
             self.history = History::default();
             return false;
@@ -939,7 +940,10 @@ impl Explorer {
 
     /// Puts the pane on `page` without touching the history (a tab moved here with its history
     /// and its Home page).
-    pub(crate) const fn set_page(&mut self, page: Option<NavPage>) {
+    pub(crate) fn set_page(&mut self, page: Option<NavPage>) {
+        if page.is_some() {
+            self.recent = None;
+        }
         self.page = page;
     }
 

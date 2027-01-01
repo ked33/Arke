@@ -221,7 +221,7 @@ settings! {
         sidebar_peek sidebar_peek_edge sidebar_follow
         layout_tip_seen font font_weight text_size background_image background_opacity ui_scale sidebar_width
         sidebar_split show_hidden show_extensions show_thumbnails network_thumbnails status_marks
-        tags_on tag_names
+        recent_marks recent_period tags_on tag_names
         sort_descending default_icon_size remember_folder_views keep_running open_folders_in_arke
         win_e_opens_arke win_e_folder single_window swipe_nav fast_recycle optimize_delete fast_copy confirm_recycle
         warn_extension_change queue_same_drive verify_copies external_copy

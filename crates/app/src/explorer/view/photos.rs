@@ -121,6 +121,7 @@ impl Explorer {
             count,
             &self.scroll,
             cx.processor(move |this, range: Range<usize>, window, cx| {
+                this.recent_list_pass();
                 this.photo_bands(range, focused, window, cx)
             }),
         );
@@ -432,7 +433,13 @@ impl Explorer {
             }
         };
         let play = (video && picture.is_some()).then(play_mark);
-        let corner = self.corner_marks(ix, entry, decor, Self::picture_tag(decor, icon));
+        let corner = self.corner_marks(
+            ix,
+            entry,
+            decor,
+            px(state.size.0),
+            Self::picture_tag(decor, icon),
+        );
         let check = self.check_of(ix, state.selected, cx).map(on_tile);
         let ime_anchor =
             (state.focused && self.cursor == Some(ix)).then(|| self.typing.cursor_probe());

@@ -862,7 +862,28 @@ pub(super) static ROWS: &[Row] = &[
         "google drive",
     ])
     .holds(on_off!(status_marks)),
-    Row::new((P::Browsing, G::Shown, 67), "tags", "tag.list", files::tags)
+    Row::new(
+        (P::Browsing, G::Shown, 66),
+        "recent-marks",
+        "settings.recent_marks",
+        files::recent_marks,
+    )
+    .words(&["settings.recent_marks_desc", "clock", "modified", "created"])
+    .holds(on_off!(recent_marks)),
+    Row::new(
+        (P::Browsing, G::Shown, 67),
+        "recent-period",
+        "settings.recent_period",
+        files::recent_period,
+    )
+    .sub()
+    .words(&[
+        "settings.recent_minutes",
+        "settings.recent_hours",
+        "settings.recent_days",
+    ])
+    .holds(plain!(recent_period, files::period_label)),
+    Row::new((P::Browsing, G::Shown, 68), "tags", "tag.list", files::tags)
         .words(&["label", "bookmark", "color", "tag.turn_off"])
         .holds(on_off!(tags_on)),
     Row::new(
@@ -1929,6 +1950,29 @@ mod tests {
             assert_eq!(by_key(key).group, GroupId::AboutAdvanced, "{key}");
             assert!(!by_key(key).sub, "{key}");
         }
+    }
+
+    #[test]
+    fn recent_clock_and_its_range_reset_independently() {
+        let defaults = Settings::default();
+        let mut s = Settings {
+            recent_marks: true,
+            status_marks: false,
+            ..Settings::default()
+        };
+        s.recent_period.unit = crate::settings::RecentUnit::Minutes;
+        let period = s.recent_period;
+        let clock = find("recent-marks").unwrap();
+        let range = find("recent-period").unwrap();
+        assert!(!clock.sub && range.sub);
+        assert!(clock.modified(&s) && range.modified(&s));
+        copy_rows(&[clock], &mut s, &defaults);
+        assert!(!s.recent_marks && !s.status_marks);
+        assert_eq!(s.recent_period, period);
+        s.recent_marks = true;
+        copy_rows(&[range], &mut s, &defaults);
+        assert!(s.recent_marks && !s.status_marks);
+        assert_eq!(s.recent_period, defaults.recent_period);
     }
 
     /// Nothing differs from the defaults in the defaults, and copying the defaults into changed

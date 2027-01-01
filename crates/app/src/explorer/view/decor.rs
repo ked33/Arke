@@ -35,6 +35,7 @@ use super::super::cloud::States;
 use super::super::details::{link_arrow, with_link_badge};
 use super::super::ops::CutMarks;
 use super::super::program_marks::ProgramMark;
+use super::super::recent_marks::Mark;
 use super::super::tagging::ItemTags;
 use super::super::version_marks::Statuses;
 use super::cells::{
@@ -44,7 +45,7 @@ use super::cells::{
 use super::name_text::NameText;
 use crate::assets::Icon;
 use crate::media::{ItemPicture, MediaKey};
-use crate::shell::{KnownFolder, SystemIcon};
+use crate::shell::{KnownFolder, Shell, SystemIcon};
 use crate::theme;
 
 /// How much shows of an item cut and not pasted yet, and of a hidden picture, like Explorer's.
@@ -67,6 +68,8 @@ pub(crate) struct Marks {
     /// Which of them are cut and not pasted yet.
     pub(in crate::explorer) cut: Vec<bool>,
     pub(in crate::explorer) cloud: CloudMarks,
+    /// Positions in this run eligible for a clock. Empty for hits, parent levels and plain lists.
+    pub(in crate::explorer) recent: Range<usize>,
     /// What Git or Subversion says of the items of the folder shown (`version_marks.rs`).
     pub(in crate::explorer) versions: Statuses,
     /// What other programs mark them with (`program_marks.rs`); empty when none does.
@@ -166,6 +169,7 @@ pub(crate) struct Decoration {
     shortcut: bool,
     app: Option<Arc<RenderImage>>,
     cloud: Option<CloudStatus>,
+    recent: Option<(Mark, Arc<dyn Shell>)>,
     version: Option<VcsStatus>,
     programs: Vec<ProgramMark>,
     locked: bool,
@@ -202,6 +206,7 @@ impl Explorer {
             known: self.known_folders(here, entries, items, cx),
             programs: self.program_marks_of(names),
             cut: self.cut_flags(names, cx),
+            recent: 0..names.len(),
             cloud: CloudMarks::Listed(
                 here.is_some_and(|p| self.in_cloud(p)),
                 self.cloud.snapshot(),
@@ -217,6 +222,11 @@ impl Explorer {
     pub(super) fn states_of(&self, entry: &Entry, in_cloud: bool) -> usize {
         let clouded = entry.cloud_status(in_cloud, None).is_some() || self.is_locked(&entry.name);
         usize::from(clouded)
+            + usize::from(
+                self.recent
+                    .as_ref()
+                    .is_some_and(|frame| frame.marked(entry)),
+            )
             + usize::from(self.version_marks.of(&entry.name).is_some())
             + self
                 .program_marks
@@ -335,7 +345,14 @@ impl Explorer {
         entry: &Entry,
         marks: &Marks,
     ) -> Decoration {
-        Decoration::of(k, entry, self.shown_name_of(entry), marks)
+        let mut decor = Decoration::of(k, entry, self.shown_name_of(entry), marks);
+        if let Some(frame) = &self.recent
+            && marks.recent.contains(&k)
+            && let Some(mark) = frame.draw(entry)
+        {
+            decor.recent = Some((mark, Arc::clone(&self.services.shell)));
+        }
+        decor
     }
 }
 
@@ -396,6 +413,7 @@ impl Decoration {
             shortcut: entry.extension() == "lnk",
             app: marks.apps.get(k).cloned().flatten(),
             cloud: marks.cloud.of(entry),
+            recent: None,
             version: marks.versions.get(&entry.name).copied(),
             programs: marks.programs.get(k).cloned().unwrap_or_default(),
             locked: marks.locked.get(k).copied().unwrap_or(false),
@@ -644,47 +662,80 @@ impl Decoration {
         Some((icon, color, version_words(status)))
     }
 
-    /// The item's states after its name: with version control, in the cloud, then what other
-    /// programs mark it with. Hover names each; of a program's, whose it is, as only the picture
-    /// is known.
-    pub(super) fn state_badges(&self, ix: usize) -> impl Iterator<Item = Stateful<Div>> + use<> {
-        let own = [self.version_badge(), self.cloud_badge()]
-            .into_iter()
-            .flatten()
-            .map(|(icon, color, tip)| {
-                let picture = svg()
-                    .path(icon.path())
-                    .size(theme::icon())
-                    .text_color(color);
-                (
-                    SharedString::from(tip.into_owned()),
-                    picture.into_any_element(),
+    pub(super) fn recent_words(&self) -> Option<String> {
+        let (mark, shell) = self.recent.as_ref()?;
+        Some(mark.words(shell.as_ref()))
+    }
+
+    /// The first badges on a tile stay together even when the others wrap.
+    pub(super) fn clock_group(&self) -> usize {
+        if self.recent.is_some() {
+            1 + usize::from(self.version.is_some())
+        } else {
+            0
+        }
+    }
+
+    /// Keep a stable identity for each tooltip when an earlier badge appears or expires.
+    pub(super) fn state_badges(&self, ix: usize) -> impl Iterator<Item = Stateful<Div>> + '_ {
+        let clock = self.recent.as_ref().map(|(mark, shell)| {
+            #[cfg(test)]
+            self.drew(format!("recent: {:?}", mark.kind));
+            let mark = *mark;
+            let shell = Arc::clone(shell);
+            div()
+                .id(("recent-badge", ix))
+                .debug_selector(move || format!("recent-badge-{ix}"))
+                .flex_none()
+                .tooltip(move |window, cx| {
+                    crate::workspace::tooltip(mark.words(shell.as_ref()))(window, cx)
+                })
+                .child(
+                    svg()
+                        .path(Icon::Clock.path())
+                        .size(theme::icon())
+                        .text_color(theme::signal()),
                 )
-            });
-        let programs = self.programs.iter().map(|mark| {
+        });
+        let own = [
+            ("version-badge", self.version_badge()),
+            ("cloud-badge", self.cloud_badge()),
+        ]
+        .into_iter()
+        .filter_map(move |(id, badge)| {
+            let (icon, color, tip) = badge?;
+            Some(
+                div()
+                    .id((id, ix))
+                    .debug_selector(move || format!("{id}-{ix}"))
+                    .flex_none()
+                    .tooltip(crate::workspace::tooltip(tip.into_owned()))
+                    .child(
+                        svg()
+                            .path(icon.path())
+                            .size(theme::icon())
+                            .text_color(color),
+                    ),
+            )
+        });
+        let programs = self.programs.iter().enumerate().map(move |(nth, mark)| {
             #[cfg(test)]
             self.drew(format!("marked by {}", mark.program));
             let picture = img(Arc::clone(&mark.picture))
                 .size(theme::icon())
                 .object_fit(ObjectFit::Contain);
-            (mark.program.clone(), picture.into_any_element())
+            div()
+                .id((SharedString::from(format!("program-badge-{nth}")), ix))
+                .flex_none()
+                .tooltip(crate::workspace::tooltip(mark.program.clone()))
+                .child(picture)
         });
-        let badges: Vec<(SharedString, AnyElement)> = own.chain(programs).collect();
-        badges
-            .into_iter()
-            .enumerate()
-            .map(move |(nth, (tip, picture))| {
-                div()
-                    .id((SharedString::from(format!("state-badge-{nth}")), ix))
-                    .flex_none()
-                    .tooltip(crate::workspace::tooltip(tip))
-                    .child(picture)
-            })
+        clock.into_iter().chain(own).chain(programs)
     }
 
     /// [`Self::state_badges`] for a tile, where a picture may lie under them: each on a small
     /// round surface of its own, as the play mark is, so it reads on any photo.
-    pub(super) fn states_on_tile(&self, ix: usize) -> impl Iterator<Item = Stateful<Div>> + use<> {
+    pub(super) fn states_on_tile(&self, ix: usize) -> impl Iterator<Item = Stateful<Div>> + '_ {
         self.state_badges(ix).map(|badge| {
             badge
                 .size(theme::s_20())

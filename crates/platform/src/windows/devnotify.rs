@@ -65,8 +65,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     DEVICE_NOTIFY_WINDOW_HANDLE, DefWindowProcW, DispatchMessageW, GUID_IO_VOLUME_DISMOUNT,
     GUID_IO_VOLUME_DISMOUNT_FAILED, GUID_IO_VOLUME_LOCK, GUID_IO_VOLUME_LOCK_FAILED,
     GUID_IO_VOLUME_MOUNT, GUID_IO_VOLUME_UNLOCK, GetMessageW, HDEVNOTIFY, MSG, RegisterClassW,
-    RegisterDeviceNotificationW, WM_APP, WM_DEVICECHANGE, WM_SETTINGCHANGE, WNDCLASSW,
-    WS_EX_TOOLWINDOW, WS_POPUP,
+    RegisterDeviceNotificationW, WM_APP, WM_DEVICECHANGE, WM_SETTINGCHANGE, WM_TIMECHANGE,
+    WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{Owned, PCWSTR, w};
 
@@ -587,6 +587,11 @@ fn on_setting_change(wparam: WPARAM, lparam: LPARAM) {
 }
 
 extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if msg == WM_TIMECHANGE
+        && let Some(events) = TELL.get()
+    {
+        let _ = events.send(DriveEvent::ClockAdjusted);
+    }
     if msg == WM_SETTINGCHANGE {
         on_setting_change(wparam, lparam);
     }

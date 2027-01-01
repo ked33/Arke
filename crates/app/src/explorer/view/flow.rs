@@ -158,6 +158,7 @@ impl Explorer {
             cap: snap(flow::max_cell(view.width, margins.left, gap)),
             tags: tagging::tags_stamp(cx),
             states: self.states_stamp(),
+            recent: self.display.recent_period,
             gap,
         };
         let frame = Frame {

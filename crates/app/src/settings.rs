@@ -47,6 +47,42 @@ const SAVE_DELAY: Duration = Duration::from_millis(500);
 pub(crate) const RESTORED_WINDOWS_MAX: usize = 20;
 /// Number of recent folders to remember.
 pub(crate) const RECENT_MAX: usize = 50;
+
+/// How far back the clock in a directory listing looks. Keep the chosen unit across edits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct RecentPeriod {
+    pub(crate) amount: std::num::NonZeroU32,
+    pub(crate) unit: RecentUnit,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum RecentUnit {
+    Minutes,
+    Hours,
+    Days,
+}
+
+impl Default for RecentPeriod {
+    fn default() -> Self {
+        Self {
+            amount: std::num::NonZeroU32::new(10).unwrap_or(std::num::NonZeroU32::MIN),
+            unit: RecentUnit::Hours,
+        }
+    }
+}
+
+impl RecentPeriod {
+    pub(crate) fn duration(self) -> Duration {
+        let seconds = match self.unit {
+            RecentUnit::Minutes => 60,
+            RecentUnit::Hours => 3600,
+            RecentUnit::Days => 86400,
+        };
+        Duration::from_secs(u64::from(self.amount.get()) * seconds)
+    }
+}
+
 /// Max favorite tiles; further pins go to the list below.
 pub(crate) const FAVORITES_MAX: usize = 12;
 
@@ -1311,6 +1347,9 @@ pub(crate) struct Settings {
     /// Mark the files Git or Subversion says were changed or are new, and what other programs'
     /// icon overlays say of a file.
     pub(crate) status_marks: bool,
+    /// Show a clock beside items recently created or written, independently of version control.
+    pub(crate) recent_marks: bool,
+    pub(crate) recent_period: RecentPeriod,
     /// The tags the user made, in their order (#312). What is tagged with them is not here but in
     /// a file of its own (`tags.rs`).
     pub(crate) tags: Vec<arke_core::tags::Tag>,
@@ -1665,6 +1704,8 @@ impl Default for Settings {
             show_thumbnails: true,
             network_thumbnails: true,
             status_marks: true,
+            recent_marks: false,
+            recent_period: RecentPeriod::default(),
             tags: Vec::new(),
             tags_on: true,
             tag_names: false,
@@ -1777,6 +1818,11 @@ pub(crate) const NET_PLACES_MAX: usize = 6;
 const NET_PLACES_REMOVED_MAX: usize = 100;
 
 impl Settings {
+    /// Turning the marks off leaves the chosen duration in the settings.
+    pub(crate) fn recent_duration(&self) -> Option<Duration> {
+        self.recent_marks.then(|| self.recent_period.duration())
+    }
+
     /// Default sort from settings.
     pub(crate) fn default_sort(&self) -> SortSpec {
         SortSpec::by(
@@ -3229,6 +3275,54 @@ mod tests {
             read(&bytes).sidebar_follow,
             "written, so stored from then on"
         );
+    }
+
+    #[test]
+    fn recent_clocks_are_opt_in_and_keep_their_unit() {
+        let path = Path::new("settings.json");
+        let old = parse_settings(br#"{"status_marks":true}"#, path).unwrap();
+        assert!(old.status_marks);
+        assert_eq!(old.recent_duration(), None);
+        assert_eq!(old.recent_period.duration(), Duration::from_secs(36_000));
+        let mut s = parse_settings(
+            br#"{"status_marks":false,"recent_marks":true,
+                "recent_period":{"amount":20,"unit":"minutes"}}"#,
+            path,
+        )
+        .unwrap();
+        assert!(!s.status_marks);
+        assert_eq!(s.recent_duration(), Some(Duration::from_secs(1_200)));
+        s.recent_marks = false;
+        let exported = export_json(&s).unwrap();
+        let mut restored = Settings::default().imported(parse_export(&exported).unwrap());
+        assert_eq!(restored.recent_duration(), None);
+        assert_eq!(restored.recent_period, s.recent_period);
+        restored.recent_marks = true;
+        assert_eq!(restored.recent_duration(), Some(Duration::from_secs(1_200)));
+        restored.recent_period.unit = RecentUnit::Days;
+        assert_eq!(
+            restored.recent_duration(),
+            Some(Duration::from_secs(20 * 86_400))
+        );
+    }
+
+    #[test]
+    fn invalid_recent_period_falls_back_without_disabling_the_clock() {
+        for period in [
+            r#"{"amount":0,"unit":"hours"}"#,
+            r#"{"amount":-1,"unit":"days"}"#,
+            r#"{"amount":1.5,"unit":"minutes"}"#,
+            r#"{"amount":4294967296,"unit":"hours"}"#,
+            r#"{"amount":2,"unit":"weeks"}"#,
+            r#"{"unit":"minutes"}"#,
+        ] {
+            let json = format!(r#"{{"recent_marks":true,"recent_period":{period}}}"#);
+            let (s, bad) = parse_noting(json.as_bytes(), Path::new("settings.json")).unwrap();
+            assert_eq!(bad, ["recent_period"]);
+            assert_eq!(s.recent_duration(), Some(Duration::from_secs(36_000)));
+            assert!(!s.other.contains_key("recent_period"));
+            assert!(!s.kept.contains_key("recent_period"));
+        }
     }
 
     #[test]

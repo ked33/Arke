@@ -87,6 +87,8 @@ pub(crate) use point::{HoverPick, PointList, stays_picked};
 mod preview;
 mod program_marks;
 mod reads;
+mod recent_marks;
+pub(crate) use recent_marks::ClockAdjusted;
 mod refresh_flash;
 pub(crate) mod restore_undo;
 #[cfg(test)]
@@ -418,6 +420,7 @@ pub(crate) struct Services {
 
 pub(crate) enum AppEvent {
     Io(IoEvent),
+    RecentElapsed(u64),
     Search(SearchResults),
     Places(Vec<Place>),
     /// Refreshed disk capacity: (root, (free, total)).
@@ -1135,6 +1138,8 @@ pub(crate) struct Explorer {
     folder_view: folder_view::State,
     /// The display settings this pane follows (`on_settings_changed` keeps them).
     pub(crate) display: DisplayPrefs,
+    /// Only a visible directory with clocks enabled keeps a frame and a deadline.
+    recent: Option<Box<recent_marks::Frame>>,
     /// Folders' localized names in this listing (#370).
     pub(crate) localized: localized_names::LocalizedNames,
     /// The Details view's divider drag and link targets (`details.rs` keeps them).
@@ -1385,6 +1390,7 @@ pub(crate) struct DisplayPrefs {
     pub(crate) network_thumbnails: bool,
     /// Mark what Git, Subversion and other programs say of an item (settings).
     pub(crate) status_marks: bool,
+    recent_period: Option<Duration>,
     /// Names given to mapped drives and network places (settings), shown for their roots.
     pub(crate) place_names: crate::place_names::Names,
     /// Language currently used for input placeholders.
@@ -1413,6 +1419,7 @@ impl DisplayPrefs {
             show_thumbnails: settings.show_thumbnails,
             network_thumbnails: settings.network_thumbnails,
             status_marks: settings.status_marks,
+            recent_period: settings.recent_duration(),
             place_names: settings.place_names.clone(),
             language: crate::settings::Language::System,
             show_hidden: settings.show_hidden,
@@ -1436,6 +1443,7 @@ impl DisplayPrefs {
         self.show_thumbnails = settings.show_thumbnails;
         self.network_thumbnails = settings.network_thumbnails;
         self.status_marks = settings.status_marks;
+        self.recent_period = settings.recent_duration();
         if self.place_names != settings.place_names {
             self.place_names = settings.place_names.clone();
         }
@@ -1577,6 +1585,7 @@ impl Explorer {
             // never found still open (and taking over clicks) on return.
             cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
+                    this.recalibrate_recent(cx);
                     this.reread_version_marks(cx);
                     this.ask_marks_again(cx);
                     this.look_for_tagged(cx);
@@ -1636,6 +1645,7 @@ impl Explorer {
                 defaults,
             ),
             display: DisplayPrefs::new(&settings.read(cx).settings),
+            recent: None,
             localized: localized_names::LocalizedNames::default(),
             details: details::DetailsView::new(),
             reads: reads::Reads::default(),
@@ -1828,7 +1838,11 @@ impl Explorer {
             if settings.preview_pane && !self.display.preview_pane {
                 self.preview_cue.fire();
             }
+            let period = self.display.recent_period;
             self.display.follow(settings);
+            if self.display.recent_period != period {
+                self.recent = None;
+            }
             self.tree_setting(settings.details_tree);
             (
                 crate::layout::Bar::of(settings),

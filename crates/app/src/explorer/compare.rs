@@ -167,7 +167,7 @@ fn toggle(
 
 /// The short label on a compared item: "Only here", "Newer", "Older" or "Differs", always text
 /// (never color alone), tinted blue for one-sided items and amber for changed ones.
-pub(super) fn compare_badge(mark: Option<Mark>) -> Option<impl IntoElement> {
+pub(super) fn compare_badge(mark: Option<Mark>) -> Option<gpui::Div> {
     let mark = mark?;
     let (text, color) = match mark {
         Mark::Unique => (t!("compare.only_here"), theme::diff_unique()),

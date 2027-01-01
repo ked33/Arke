@@ -301,7 +301,12 @@ impl Workspace {
                 trailing: shared.is_some() && i == last,
                 preview_host: shared.filter(|_| i == in_use),
             };
-            view.update(cx, |e, cx| e.set_pane_info(info, cx));
+            view.update(cx, |e, cx| {
+                e.set_pane_info(info, cx);
+                if covered(i) {
+                    e.stop_recent_marks();
+                }
+            });
         }
         self.shared_preview = shared;
         self.note_panes_drawn(cx);
@@ -379,8 +384,12 @@ impl Workspace {
             now.iter().map(Entity::downgrade).collect(),
         );
         for view in before.iter().filter_map(gpui::WeakEntity::upgrade) {
-            if !now.contains(&view) && self.locate(&view).is_some() {
-                view.update(cx, |e, cx| e.set_tab_behind(true, cx));
+            if !now.contains(&view) {
+                if self.locate(&view).is_some() {
+                    view.update(cx, |e, cx| e.set_tab_behind(true, cx));
+                } else {
+                    view.update(cx, |e, _| e.stop_recent_marks());
+                }
             }
         }
         for view in now {

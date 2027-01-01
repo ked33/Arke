@@ -273,6 +273,7 @@ impl Explorer {
             .map(|status| super::decor::version_words(status).into_owned());
         let parts: Vec<String> = found
             .into_iter()
+            .chain(decor.recent_words())
             .chain(version)
             .chain(decor.spoken_tags())
             .chain(cells)
@@ -531,12 +532,26 @@ impl Explorer {
             }));
         // The Name column of a split pane, and of the views without columns, is a narrow one.
         let room = !self.pane.split && self.measured.cols.is_some();
+        let clock = decor.clock_group() > 0;
+        let compared =
+            super::super::compare::compare_badge(self.compare_mark(&entry.name)).map(|badge| {
+                badge.when(clock, |d| {
+                    d.flex_shrink(1.)
+                        .min_w_0()
+                        .max_w(gpui::relative(0.4))
+                        .truncate()
+                })
+            });
+        let tags = Self::row_tags(decor, room, cx)
+            .map(|tags| tags.when(clock, |d| d.max_w(gpui::relative(0.5)).overflow_hidden()));
+        let crowded = clock && compared.is_some();
         div()
             .flex_1()
             .min_w_0()
+            .when(clock && rename_input.is_none(), Styled::overflow_hidden)
             .flex()
             .items_center()
-            .gap(states_gap())
+            .gap(if crowded { theme::s_4() } else { states_gap() })
             .child(name_cell(
                 entry,
                 rename_input,
@@ -544,11 +559,9 @@ impl Explorer {
                 RenamePlace::Row,
                 Some(press),
                 rename_box_h(self.row_height()),
-                Self::row_tags(decor, room, cx),
+                tags,
             ))
-            .children(super::super::compare::compare_badge(
-                self.compare_mark(&entry.name),
-            ))
+            .children(compared)
             .children(states_together(decor, ix))
     }
 
@@ -581,7 +594,16 @@ impl Explorer {
         let visible = names_in(&entries, range.clone());
         let flash = self.copy_flash_flags(&visible, cx);
         let images = self.media_for(&entries, range.clone(), false, cx);
-        let marks = self.marks(&entries, &visible, range.clone(), images, theme::icon(), cx);
+        let mut marks = self.marks(&entries, &visible, range.clone(), images, theme::icon(), cx);
+        if self.recent.is_some()
+            && self.flow_active()
+            && let Some(flow) = self.list_flow.laid()
+        {
+            let scroll = -self.scroll.0.borrow().base_handle.offset().x;
+            let shown = flow.visible_items(scroll, entries.len());
+            marks.recent =
+                shown.start.saturating_sub(range.start)..shown.end.saturating_sub(range.start);
+        }
         let renaming = self
             .list_renaming()
             .map(|r| (Arc::clone(&r.name), (r.input.clone(), r.problem)));
@@ -942,30 +964,62 @@ impl Explorer {
             .into_any_element()
     }
 
-    /// What a tile says in its top-right corner: how the item compares with the other folder's,
-    /// what version control says of it, its cloud state or lock, and on a picture its `tag`.
+    /// Leave the checkbox's entire press area free. A clock and version badge share the
+    /// first line. Overflow can use the full width on the next line, below the checkbox.
     pub(super) fn corner_marks(
         &self,
         ix: usize,
         entry: &Entry,
         decor: &Decoration,
+        width: Pixels,
         tag: Option<Div>,
     ) -> Option<Div> {
         let compared = super::super::compare::compare_badge(self.compare_mark(&entry.name));
         let mut states = decor.states_on_tile(ix).peekable();
-        (compared.is_some() || states.peek().is_some() || tag.is_some()).then(|| {
-            div()
-                .debug_selector(move || format!("corner-marks-{ix}"))
-                .absolute()
-                .top(theme::s_4())
-                .right(theme::s_4())
-                .flex()
+        if compared.is_none() && states.peek().is_none() && tag.is_none() {
+            return None;
+        }
+        let gap = theme::s_4();
+        let corner = div()
+            .debug_selector(move || format!("corner-marks-{ix}"))
+            .absolute()
+            .top(gap)
+            .right(gap)
+            .flex()
+            .gap(gap);
+        let together = decor.clock_group();
+        if together == 0 {
+            return Some(
+                corner
+                    .items_center()
+                    .children(compared)
+                    .children(states)
+                    .children(tag),
+            );
+        }
+        // The first flex item reserves the checkbox's press area only on the first line.
+        // The name of a comparison or a tag can be much wider in another language.
+        let full = width - gap * 2.;
+        let check = theme::icon() + theme::s_6() * 2.;
+        let group = div()
+            .flex_none()
+            .flex()
+            .gap(gap)
+            .children(states.by_ref().take(together));
+        Some(
+            corner
+                .w(full)
+                .flex_wrap()
+                .justify_end()
                 .items_center()
-                .gap(theme::s_4())
-                .children(compared)
+                .when(self.display.show_checkboxes, |d| {
+                    d.child(div().flex_none().w(check - gap).h(theme::s_20()))
+                })
+                .child(group)
                 .children(states)
-                .children(tag)
-        })
+                .children(compared.map(|badge| badge.max_w(full).truncate()))
+                .children(tag.map(|tag| tag.max_w(full).overflow_hidden())),
+        )
     }
 
     /// The play mark on a video's frame, so it isn't taken for a photo (#481).
@@ -1049,7 +1103,7 @@ impl Explorer {
                         let shown = decor.name_text();
                         let tag = Self::tile_tag(&decor, tile.image);
                         let label = Self::tile_label(ix, entry, rename_input, shown, tag, cx);
-                        let corner = self.corner_marks(ix, entry, &decor, None);
+                        let corner = self.corner_marks(ix, entry, &decor, tile.w, None);
                         let check = self.check_of(ix, is_selected, cx).map(on_tile);
                         let drops = (self.drop_dir(ix), self.drop_program(ix, cx));
                         // Where an input method's composition shows (`typing.rs`).
@@ -1119,12 +1173,13 @@ impl Explorer {
             "grid",
             items,
             &self.scroll,
-            cx.processor(
-                move |this, range: Range<usize>, _window, cx| match this.grid_groups() {
+            cx.processor(move |this, range: Range<usize>, _window, cx| {
+                this.recent_list_pass();
+                match this.grid_groups() {
                     Some(groups) => this.render_grouped_grid(&groups, range, focused, cx),
                     None => this.render_grid_rows(range, focused, cx),
-                },
-            ),
+                }
+            }),
         )
         .pt(theme::s_4());
         self.with_scrollbar(list, &self.scroll)
@@ -1141,6 +1196,7 @@ impl Explorer {
             &self.scroll,
             cx.processor(
                 move |this, range: Range<usize>, _window, cx| {
+                    this.recent_list_pass();
                     let groups = this.groups();
                     if let Some(similar) = this.similar_row() {
                         let groups = groups.as_deref();
@@ -1959,9 +2015,17 @@ impl Explorer {
 /// The marks of an item's states, side by side at the end of its name ([`Decoration::state_badges`]).
 fn states_together(decor: &Decoration, ix: usize) -> Option<gpui::Div> {
     let mut states = decor.state_badges(ix).peekable();
+    let group = decor.clock_group();
     states.peek().is_some().then(|| {
         div()
             .flex_none()
+            .when(group > 0, |d| {
+                // In a very narrow column keep the leading pair and clip surplus overlays
+                // within this cell, before they could cover a date or a size.
+                d.flex_shrink(1.)
+                    .min_w(states_width(group) - states_gap())
+                    .overflow_hidden()
+            })
             .flex()
             .items_center()
             .gap(theme::s_4())

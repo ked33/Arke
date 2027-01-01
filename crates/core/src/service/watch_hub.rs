@@ -15,7 +15,7 @@
 //! for too soon is only delayed, never dropped, and deltas aren't held up. An item reported gone
 //! by what looks like its 8.3 short name asks for one too ([`gone_unnamed`]).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -45,6 +45,55 @@ pub(super) enum Msg {
     /// The batch that was being stat'ed has been sent; whether the folder has to be listed again
     /// for what it couldn't tell.
     Flushed(WatchId, bool),
+    WakeAt(WakeKey, Notify),
+    CancelWake(WakeKey),
+}
+
+type WakeKey = (Instant, u64);
+type Notify = Box<dyn FnOnce(u64) + Send>;
+
+/// A single redraw notification for a listing. Dropping it removes the deadline from the
+/// shared wait, even if hours remain. No folder handle, listing or path is retained.
+pub struct ListingWake(WakeKey);
+
+impl ListingWake {
+    /// The callback runs on the batch thread and must only enqueue a notification.
+    /// Compare the delivered id with the current guard to discard messages already in transit.
+    pub fn at(due: Instant, notify: impl FnOnce(u64) + Send + 'static) -> Option<Self> {
+        let key = (due, next_id());
+        hub()?.send(Msg::WakeAt(key, Box::new(notify))).ok()?;
+        Some(Self(key))
+    }
+
+    /// Whether this is the registration that sent the notification.
+    pub fn matches(&self, id: u64) -> bool {
+        self.0.1 == id
+    }
+}
+
+impl Drop for ListingWake {
+    fn drop(&mut self) {
+        if let Some(hub) = hub() {
+            let _ = hub.send(Msg::CancelWake(self.0));
+        }
+    }
+}
+
+#[derive(Default)]
+struct Wakes(BTreeMap<WakeKey, Notify>);
+
+impl Wakes {
+    fn next(&self) -> Option<Instant> {
+        self.0.first_key_value().map(|(&(due, _), _)| due)
+    }
+
+    fn send_due(&mut self, now: Instant) {
+        while self.next().is_some_and(|due| due <= now) {
+            if let Some(((_, id), notify)) = self.0.pop_first() {
+                notify(id);
+            }
+        }
+    }
 }
 
 /// A new watch's id.
@@ -259,8 +308,10 @@ impl Relists {
 fn run(rx: &flume::Receiver<Msg>, back: &flume::Sender<Msg>) {
     let mut folders: HashMap<WatchId, Watched> = HashMap::new();
     let mut relists = Relists::default();
+    let mut wakes = Wakes::default();
+    let mut folder_due: Option<Instant> = None;
     loop {
-        let due = folders.values().filter_map(Watched::due).min();
+        let due = folder_due.into_iter().chain(wakes.next()).min();
         let msg = match due {
             None => match rx.recv() {
                 Ok(msg) => Some(msg),
@@ -273,13 +324,20 @@ fn run(rx: &flume::Receiver<Msg>, back: &flume::Sender<Msg>) {
             },
         };
         let now = Instant::now();
-        match msg {
-            Some(msg) => handle(&mut folders, msg, now),
-            None => {
-                for watched in folders.values() {
-                    if watched.due().is_some_and(|due| due <= now) {
-                        watched.job.woke();
-                    }
+        // A listing may scroll past many different deadlines. None of those changes a
+        // folder's batch, so leave even the sleeping tabs' watch records alone.
+        let clock_only = matches!(&msg, None | Some(Msg::WakeAt(..) | Msg::CancelWake(_)));
+        if let Some(msg) = msg {
+            handle(&mut folders, &mut wakes, msg, now);
+        }
+        wakes.send_due(now);
+        if clock_only {
+            if folder_due.is_none_or(|due| due > now) {
+                continue;
+            }
+            for watched in folders.values() {
+                if watched.due().is_some_and(|due| due <= now) {
+                    watched.job.woke();
                 }
             }
         }
@@ -290,11 +348,18 @@ fn run(rx: &flume::Receiver<Msg>, back: &flume::Sender<Msg>) {
                 watched.flush(*id, back, now, &mut relists);
             }
         }
+        folder_due = folders.values().filter_map(Watched::due).min();
     }
 }
 
-fn handle(folders: &mut HashMap<WatchId, Watched>, msg: Msg, now: Instant) {
+fn handle(folders: &mut HashMap<WatchId, Watched>, wakes: &mut Wakes, msg: Msg, now: Instant) {
     match msg {
+        Msg::WakeAt(key, notify) => {
+            wakes.0.insert(key, notify);
+        }
+        Msg::CancelWake(key) => {
+            wakes.0.remove(&key);
+        }
         Msg::Add(id, watched) => {
             // Left before the watch got here: its stop may have come first.
             if !watched.job.is_stale() {
@@ -335,6 +400,29 @@ mod tests {
     use std::sync::atomic::AtomicU8;
 
     type Events = Arc<Mutex<Vec<IoEvent>>>;
+
+    #[test]
+    fn redraws_share_the_wait_and_remove_cancelled_deadlines() {
+        let mut folders = HashMap::new();
+        let mut wakes = Wakes::default();
+        let now = Instant::now();
+        let next = now + Duration::from_secs(1);
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        for key in [(now, 1), (next, 2), (next, 3)] {
+            let got = Arc::clone(&sent);
+            let notify = Box::new(move |id| got.lock().push(id));
+            handle(&mut folders, &mut wakes, Msg::WakeAt(key, notify), now);
+        }
+        handle(&mut folders, &mut wakes, Msg::CancelWake((now, 1)), now);
+        assert_eq!(wakes.next(), Some(next));
+        wakes.send_due(now);
+        assert!(sent.lock().is_empty());
+        wakes.send_due(next);
+        wakes.send_due(next);
+        assert_eq!(*sent.lock(), [2, 3]);
+        assert_eq!(wakes.next(), None);
+        assert!(folders.is_empty());
+    }
 
     /// A watch of `dir` as the service makes it, with its events collected.
     fn watch_of(dir: &str) -> (Watched, Events) {
