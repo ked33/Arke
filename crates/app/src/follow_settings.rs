@@ -269,7 +269,6 @@ pub(crate) fn follow_win_e_hook(
     if !platform::takeover::key_hook_allowed() {
         return;
     }
-    let portable = paths::is_portable();
     let (tx, rx) = flume::bounded::<()>(4);
     let services = services.clone();
     let current = store.downgrade();
@@ -280,7 +279,7 @@ pub(crate) fn follow_win_e_hook(
             };
             cx.update(|cx| {
                 // A queued release may arrive after the switch was turned off.
-                if !store.read(cx).settings.win_e_opens_arke_now(portable) {
+                if !store.read(cx).settings.win_e_opens_arke {
                     return;
                 }
                 note_open_by("Win+E hook", "took Win+E");
@@ -296,7 +295,7 @@ pub(crate) fn follow_win_e_hook(
         if !store.loaded {
             return;
         }
-        let on = store.settings.win_e_opens_arke_now(portable);
+        let on = store.settings.win_e_opens_arke;
         platform::takeover::set_key_wanted(on);
         if on && hook.is_none() {
             hook = platform::takeover::KeyHook::start(tx.clone());

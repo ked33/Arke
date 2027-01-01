@@ -1523,15 +1523,13 @@ fn tab_from_the_first_home_card_walks_on(cx: &mut TestAppContext) {
     assert!(went[1..].contains(&start), "and comes back: {went:?}");
 }
 
-/// #2233: turning off "Keep running" stops "Open folders in Arke" and Win+E, which its row says
-/// before it happens: they show off and keep the user's choice, which is back with it. #2542: they
-/// can be turned on while it is off, which turns it on too, and say so.
+/// Only folder handling waits for "Keep running" and switches it on when asked (#2233, #2542).
 #[gpui::test]
 #[cfg_attr(
     not(windows),
     ignore = "Win+E is Windows' own; other systems don't show its switch"
 )]
-fn integration_switches_wait_for_keep_running_and_keep_their_values(cx: &mut TestAppContext) {
+fn win_e_stays_available_when_folder_handling_pauses(cx: &mut TestAppContext) {
     use crate::settings::SettingsStore;
     let (_ws, cx) = window(cx);
     cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(1400.)));
@@ -1591,8 +1589,8 @@ fn integration_switches_wait_for_keep_running_and_keep_their_values(cx: &mut Tes
     );
     assert_eq!(
         integration(cx),
-        (false, false, true),
-        "they do nothing now, and the note is there"
+        (false, true, true),
+        "Win+E still works and only the folder switch needs the note"
     );
     assert!(
         !press(cx, &general, "keep-running"),
@@ -1612,11 +1610,12 @@ fn integration_switches_wait_for_keep_running_and_keep_their_values(cx: &mut Tes
     press(cx, &general, "keep-running");
     press(cx, &integrated, "win-e");
     let s = settings(cx);
-    assert!(s.keep_running && s.open_folders_in_arke && s.win_e_opens_arke);
-    // Turned off, it leaves Arke in the background.
+    assert!(!s.keep_running && s.open_folders_in_arke && s.win_e_opens_arke);
+    assert_eq!(integration(cx), (false, true, true));
+    press(cx, &general, "keep-running");
     press(cx, &integrated, "takeover");
     let s = settings(cx);
-    assert!(s.keep_running && !s.open_folders_in_arke);
+    assert!(s.keep_running && !s.open_folders_in_arke && s.win_e_opens_arke);
 }
 
 /// The node with role `role` named `name`.

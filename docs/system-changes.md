@@ -44,7 +44,7 @@ The optional "Open folders in Arke" setting makes Arke the folder handler for yo
 Arke instead of File Explorer, and its `opennewwindow` verb, so File Explorer's "Open in new window"
 opens a new Arke window. For the places Win+E opens (Quick access, Home and This PC) that verb is
 set to Windows' own value under their `CLSID`, so Win+E stays as it was. Whatever Arke can't show, such as Control Panel, is handed straight to
-File Explorer. Only with "Win+E opens Arke too", the Win+E handler as well.
+File Explorer. Win+E has its own switch.
 
 **For programs running as administrator**, such as Task Manager's "Open file location": they don't
 read per-user registrations, so turning the setting on also asks once for administrator approval to
@@ -57,18 +57,17 @@ put back exactly when you turn the setting off or run `arke --restore-explorer`.
 removing Arke asks to remove the COM class again.
 
 **A copy you didn't install** (an exe run from where you downloaded or copied it, not the
-installer's, winget's or Scoop's) puts the same values back each time it quits, without turning the
+installer's, winget's or Scoop's) puts the folder verbs back each time it quits, without turning the
 setting off: while it isn't running, folders open in File Explorer, so moving or deleting the exe
 never leaves folders that don't open. The next time it starts, it registers again. An update that
 restarts it keeps the registration. While Arke runs, renaming its exe or moving it to another folder
 of the same drive is followed: the registration names the new place at once. Programs running as
 administrator need the approval again for that place ("Fix" under the setting).
 
-**A portable copy** (with a `data` folder or a `portable` file next to it) never registers anything,
-and shows the setting off. When it starts and finds folders registered to an Arke exe that is gone,
-or to itself (registered before it was made portable), it puts back what was there before, as
-`arke --restore-explorer` does, and turns that copy's setting off; another program's values and
-another copy of Arke that is still there are left alone.
+**Portable mode** uses a `data` folder, `portable` or `portable.txt` beside the exe. It keeps
+preferences in `data` and leaves ordinary folder handling and machine-wide COM registration
+disabled. It can still undo a stale folder registration from a missing copy or from before
+the current copy became portable.
 
 Arke also keeps watching for new File Explorer windows for the cases the registration can't reach,
 such as `explorer.exe /select,...`. It hides such a window, opens its folder in Arke and closes the
@@ -76,19 +75,32 @@ window, or shows it again if Arke can't open the folder; when a program running 
 asked for it, the window is hidden the moment it appears. Clicking the taskbar's File Explorer icon
 can make Windows show one of its own windows that is otherwise always hidden, named
 `MS_WebcheckMonitor`; Arke hides that one again. The log names each window Arke acts on and its
-process. On PCs where Windows sends Win+E straight to File Explorer without
-asking the registration (a change Windows has been rolling out since late 2026), Arke takes Win+E with
-a keyboard hook while it runs in the background: it only reacts to E while a Windows key is held and
-never records what you type. When File Explorer opens at Home or This PC anyway, the log gets one line
-saying how long ago a key and a Windows key reached the hook, and whether Shift, Ctrl or Alt was held
-with a Win+E; when the program in front ran as administrator (Windows passes none of its keys to
-the hook then), also that program's file name. When a program running as administrator asks File
-Explorer for a window, which Arke can't take from it, the log names that program. Where no hook runs, the line says instead what Arke
-read to decide that Windows doesn't send Win+E straight to File Explorer. Each Win+E Arke takes gets
-a line too: how long the hook took, and whether another program's keyboard hook kept the key or sent
-it again. The same Windows change sends the taskbar's File Explorer icon straight to File Explorer,
-which Arke does not work around: Settings › Integration says so under the setting, and the way to
-have the icon open Arke is to unpin File Explorer from the taskbar and pin Arke instead.
+process.
+
+### Win+E
+
+**Settings › Integration › Win+E opens Arke too** works independently of both folder handling
+and background mode, including in portable mode. While Arke runs, a keyboard hook takes Win+E,
+ignores repeats and opens the selected location once when E is released. It never records what
+you type. No helper stays running after you quit.
+
+The log records the hook's response time and whether another hook kept or resent the shortcut.
+If File Explorer still opens Home or This PC, diagnostics include how recently the hook saw a
+key or a Windows key, which modifiers were held with Win+E, and the name of an elevated program
+that prevented the hook from receiving the key. They also identify elevated programs that
+requested a File Explorer window and report whether Windows bypasses the registered command.
+
+The switch registers `"<path to arke.exe>" --home` with an empty `DelegateExecute` under
+`HKEY_CURRENT_USER\Software\Classes\CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell\opennewwindow\command`.
+Windows can use this command after Arke exits, including from the File Explorer icon. Windows
+controls the timing then. Some PCs bypass the command, so the shortcut only works while Arke runs.
+Settings reports this limitation. You can pin Arke itself to the taskbar.
+
+**Turn off Win+E before moving or deleting the exe.** The previous values are saved in
+`%APPDATA%\Arke\folder-handler-backup.json` for this Windows account even in portable mode.
+Turning off either switch restores its own values and keeps the backup for the other switch.
+Run `arke.exe --restore-explorer` to undo both. If the exe has already moved, starting it again
+with Win+E enabled updates the registered path.
 
 ## Folders you have no permission to open
 
@@ -128,8 +140,8 @@ only downloads signed with its own key, so a mirror or proxy can't slip in a cha
 
 ## Removing Arke
 
-Settings › About and updates › **Remove Arke from this PC**. It turns off "Open folders in Arke" and
-puts the previous folder handler back, removes the search service if you installed it (Windows asks
+Settings › About and updates › **Remove Arke from this PC**. It restores this copy's
+folder and Win+E registrations, removes the search service if you installed it (Windows asks
 for administrator approval for that part), the shortcuts, saved SFTP, WebDAV and FTP passwords, the jump
 list, `%LOCALAPPDATA%\Arke`, `%APPDATA%\Arke` (unless you tick "Keep my settings") and finally the exe
 itself, then shows what it removed.
@@ -138,7 +150,7 @@ From a terminal or a script: `arke --uninstall`, with `--keep-settings`, `--quie
 the administrator prompt) or `--dry-run` (only lists what it would remove). Installed with Scoop?
 `arke --uninstall` leaves the exe to it; remove it with `scoop uninstall arke`.
 
-Removing an installed Arke by hand instead? Turn "Open folders in Arke" off (or run
+Removing Arke by hand? Turn off both folder handling and Win+E (or run
 `arke --restore-explorer`) **before** deleting the exe, so folders keep opening in File Explorer:
 Windows starts the exe from where it was registered and doesn't fall back to File Explorer when it is
 gone. Already deleted it and folders don't open? Run `arke --restore-explorer` with any copy of Arke,

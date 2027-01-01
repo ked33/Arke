@@ -10,15 +10,19 @@ and Settings › About and updates › Report a problem opens a bug report with 
 
 ### Win+E or the File Explorer icon on the taskbar still opens File Explorer
 
-On some PCs, Windows sends Win+E and the taskbar's File Explorer icon straight to File Explorer,
-without asking the setting Arke uses to take over (a change Windows has been rolling out since late
-2026). Arke still catches Win+E there, but only while it runs: keep **Settings › General › Keep
-running after closing windows** on. After you quit Arke from the notification area, Win+E opens File
-Explorer again; that is expected on these PCs.
+Turn on **Settings › Integration › Win+E opens Arke too** and choose Home, a folder or the
+usual new window location. Win+E works independently of folder handling and background mode.
+While Arke runs, it opens once on release even if you hold E down.
 
-Arke doesn't work around the taskbar icon: unpin File Explorer from the taskbar and pin Arke
-instead. Details:
-[What Arke changes on your system](system-changes.md#open-folders-in-arke).
+On PCs that use the registered command, Windows can start Arke after it exits and controls
+when it starts. The taskbar icon may use the same command. Turn off Win+E before moving or
+deleting a portable copy. If the exe is already gone, run `arke.exe --restore-explorer`
+from another copy.
+
+Some PCs send Win+E and the taskbar icon straight to File Explorer. On these PCs, Win+E
+opens Arke only while it runs. Enable **Settings › General › Keep running after closing
+windows** to keep using it with all windows closed. You can also pin Arke to the taskbar.
+See [What Arke changes on your system](system-changes.md#open-folders-in-arke).
 
 ### Double-clicking a folder on the desktop flashes a File Explorer window
 

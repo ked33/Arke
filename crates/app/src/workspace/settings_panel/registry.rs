@@ -1571,7 +1571,7 @@ pub(super) static ROWS: &[Row] = &[
     )
     .sub()
     .windows()
-    .when(|p| cfg!(windows) && p.s.win_e_opens_arke_now(crate::paths::is_portable()))
+    .when(|p| cfg!(windows) && p.s.win_e_opens_arke)
     .holds(plain!(win_e_location, |s| label_of(
         &startup::win_e_options(s.home_on()),
         &s.win_e_location
@@ -1583,11 +1583,7 @@ pub(super) static ROWS: &[Row] = &[
         startup::win_e_folder,
     )
     .sub()
-    .when(|p| {
-        cfg!(windows)
-            && p.s.win_e_location == WinELocation::Folder
-            && p.s.win_e_opens_arke_now(crate::paths::is_portable())
-    }),
+    .when(|p| cfg!(windows) && p.s.win_e_location == WinELocation::Folder && p.s.win_e_opens_arke),
     Row::new(
         (P::Integration, G::WindowsShell, 30),
         "start-menu",
@@ -1687,7 +1683,7 @@ pub(super) static ROWS: &[Row] = &[
         "uninstall.title",
         about::uninstall,
     )
-    // A portable copy has nothing to uninstall: deleting its folder removes it (#345).
+    // Portable copies turn off Win+E before removing their folder (#345).
     .when(|_| cfg!(windows) && !crate::paths::is_portable()),
 ];
 

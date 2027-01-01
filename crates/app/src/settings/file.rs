@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::migrate::{MIGRATIONS, SETTINGS_VERSION};
+use super::migrate::{Fields, MIGRATIONS, SETTINGS_VERSION, take_fields};
 use super::{Settings, downgrade_material, read};
 use crate::json_store::{self, Parsed};
 
@@ -37,21 +37,22 @@ pub(super) fn read_files_at_start(path: &Path, long: bool) -> std::io::Result<Lo
         session => session,
     };
     let read = json_store::understood(path, bytes.as_deref(), |bytes| {
-        parse_noting(bytes, path).map(|(settings, unread)| Parsed {
-            value: settings,
-            whole: unread.is_empty(),
+        parse_file(bytes, path).map(|file| Parsed {
+            value: (file.settings, file.legacy),
+            whole: file.unread.is_empty(),
         })
     });
-    let state = crate::session_state::from_contents(&session_path, session, bytes.as_deref());
+    let (settings, legacy) = read.value;
+    let state = crate::session_state::from_contents(&session_path, session, Some(legacy));
     if state.moved_out_of_settings
         && !read.uncopied
-        && let Err(err) = save(path, &read.value)
+        && let Err(err) = save(path, &settings)
     {
         // The settings file keeps it: the next start finds it there and moves it again.
         log::warn!("failed to write settings {}: {err}", path.display());
     }
     Ok(LoadedFiles {
-        settings: read.value,
+        settings,
         first_run: read.first,
         uncopied: read.uncopied,
         state,
@@ -84,28 +85,46 @@ pub(crate) fn default_path() -> Option<PathBuf> {
     crate::paths::settings_file()
 }
 
-/// Turns "Open folders in Arke" off in the settings file (for `--restore-explorer`, which runs
+/// Turns off folder and Win+E handling in the settings file (for `--restore-explorer`, which runs
 /// without the UI). A missing file counts as off; an unreadable one is left untouched.
 pub(crate) fn turn_off_takeover(path: &Path) -> bool {
+    disable_handlers(path, true)
+}
+
+/// A portable copy may repair a stale folder handler while Win+E is still in use.
+#[cfg(windows)]
+pub(crate) fn turn_off_folder_handling(path: &Path) -> bool {
+    disable_handlers(path, false)
+}
+
+fn disable_handlers(path: &Path, win_e: bool) -> bool {
     let bytes = match json_store::bytes(path) {
         Ok(Some(bytes)) => bytes,
         Ok(None) => return true,
         Err(_) => return false,
     };
-    let Some((mut settings, unread)) = parse_noting(&bytes, path) else {
+    let Some(Decoded {
+        mut settings,
+        unread,
+        legacy,
+    }) = parse_file(&bytes, path)
+    else {
         return false;
     };
-    if !settings.open_folders_in_arke {
+    if !settings.open_folders_in_arke && !(win_e && settings.win_e_opens_arke) {
         return true;
     }
     settings.open_folders_in_arke = false;
+    if win_e {
+        settings.win_e_opens_arke = false;
+    }
     // What can't be read of it isn't in what is written.
     if !unread.is_empty() && json_store::keep_aside(path).is_err() {
         return false;
     }
     // The write leaves out what an older version kept of the session in the file: it goes to
     // the session file first, as at a start.
-    crate::session_state::read_at_start(&crate::session_state::path_beside(path), Some(&bytes));
+    crate::session_state::read_at_start(&crate::session_state::path_beside(path), Some(legacy));
     save(path, &settings).is_ok()
 }
 
@@ -154,6 +173,17 @@ pub(super) fn parse_settings(bytes: &[u8], path: &Path) -> Option<Settings> {
 /// leading BOM first: Notepad and PowerShell add one for UTF-8 and serde_json rejects it, which
 /// would fall back to defaults and overwrite the user's settings on next save.
 pub(super) fn parse_noting(bytes: &[u8], path: &Path) -> Option<(Settings, Vec<String>)> {
+    parse_file(bytes, path).map(|file| (file.settings, file.unread))
+}
+
+/// Pass the original top-level session fields on to the session reader without reparsing.
+struct Decoded {
+    settings: Settings,
+    unread: Vec<String>,
+    legacy: Fields,
+}
+
+fn parse_file(bytes: &[u8], path: &Path) -> Option<Decoded> {
     let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
     match decode_noting(bytes) {
         Ok(read) => Some(read),
@@ -171,18 +201,20 @@ pub(super) fn parse_noting(bytes: &[u8], path: &Path) -> Option<(Settings, Vec<S
 /// Reads a settings file's contents (without a BOM): the fields, leniently, then the migrations
 /// from the file's version up to this one. Shared by the settings file and imported backups.
 pub(super) fn decode(bytes: &[u8]) -> serde_json::Result<Settings> {
-    decode_noting(bytes).map(|(settings, _)| settings)
+    decode_noting(bytes).map(|file| file.settings)
 }
 
 /// [`decode`], and the keys of the settings that can't be read.
-fn decode_noting(bytes: &[u8]) -> serde_json::Result<(Settings, Vec<String>)> {
-    let (mut settings, unread) = read::from_slice(bytes)?;
+fn decode_noting(bytes: &[u8]) -> serde_json::Result<Decoded> {
+    let mut keys = serde_json::from_slice(bytes)?;
+    let legacy = take_fields(&mut keys);
+    let (mut settings, unread) = read::from_keys(keys);
     // Not a migration: every version writes Acrylic this way, for 0.10's sake.
-    settings.read_backdrop(bytes);
-    settings.keep_folders_opening(bytes);
+    settings.read_backdrop(&legacy);
+    settings.keep_folders_opening(&legacy);
     let from = usize::try_from(settings.version).unwrap_or(usize::MAX);
     for migrate in MIGRATIONS.iter().skip(from) {
-        migrate(&mut settings, bytes);
+        migrate(&mut settings, &legacy);
     }
     settings.check_favorite_groups();
     // A file from a later version (a higher number) loads as this version understands it and
@@ -191,7 +223,11 @@ fn decode_noting(bytes: &[u8]) -> serde_json::Result<(Settings, Vec<String>)> {
     // are written as it understands them: a later version's migration must not change what an
     // existing key means, only move it to a new key.
     settings.version = settings.version.max(SETTINGS_VERSION);
-    Ok((settings, unread))
+    Ok(Decoded {
+        settings,
+        unread,
+        legacy,
+    })
 }
 
 pub(super) fn save(path: &Path, settings: &Settings) -> std::io::Result<()> {

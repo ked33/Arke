@@ -42,17 +42,6 @@ pub(crate) const OLD_KEYS: [&str; 6] = [
     "properties_window",
 ];
 
-/// Whether a `settings.json` (its contents) was written by a version before 0.14.2, which kept
-/// this state in it. A look for the keys in quotes, which spares reading the file a second time.
-pub(crate) fn in_old_settings(bytes: &[u8]) -> bool {
-    OLD_KEYS.iter().any(|key| {
-        let key = key.as_bytes();
-        bytes
-            .windows(key.len() + 2)
-            .any(|w| w[0] == b'"' && w[w.len() - 1] == b'"' && &w[1..w.len() - 1] == key)
-    })
-}
-
 /// How many times a drag is told of the shelf ([`SessionState::shelf_hints`]).
 pub(crate) const SHELF_HINTS_MAX: u8 = 3;
 
@@ -143,15 +132,10 @@ impl SessionState {
     /// Takes what an older version's `settings.json` (its contents) holds of this state, each part
     /// it has in place of this one's: a file that still has any was written by a version before
     /// this one, so after this state was last saved. Returns whether it had any.
-    fn take_from_old_settings(&mut self, bytes: &[u8]) -> bool {
-        // Settings files of this version have none of the keys.
-        if !in_old_settings(bytes) {
-            return false;
-        }
-        let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
-        let Ok(serde_json::Value::Object(mut keys)) = serde_json::from_slice(bytes) else {
-            return false;
-        };
+    fn take_from_old_settings(
+        &mut self,
+        mut keys: serde_json::Map<String, serde_json::Value>,
+    ) -> bool {
         let mut found = false;
         found |= take(&mut keys, "recent", &mut self.recent);
         if take(&mut keys, "net_places", &mut self.net_places) {
@@ -346,7 +330,10 @@ pub(crate) struct Loaded {
 /// [`SessionState::take_from_old_settings`]). That is written to `session.json` at once, so the
 /// settings file can be written without it: the folders and tabs are in one file or the other at
 /// every moment, whatever stops Arke in between.
-pub(crate) fn read_at_start(path: &Path, settings: Option<&[u8]>) -> Loaded {
+pub(crate) fn read_at_start(
+    path: &Path,
+    settings: Option<serde_json::Map<String, serde_json::Value>>,
+) -> Loaded {
     from_contents(path, json_store::bytes(path), settings)
 }
 
@@ -356,7 +343,7 @@ pub(crate) fn read_at_start(path: &Path, settings: Option<&[u8]>) -> Loaded {
 pub(crate) fn from_contents(
     path: &Path,
     contents: std::io::Result<Option<Vec<u8>>>,
-    settings: Option<&[u8]>,
+    settings: Option<serde_json::Map<String, serde_json::Value>>,
 ) -> Loaded {
     let (read, leave_file) = match contents {
         Ok(bytes) => {
@@ -383,7 +370,7 @@ pub(crate) fn from_contents(
         .and_then(|state| state.encode().ok())
         .map(|bytes| hash_of(&bytes));
     let mut state = read.unwrap_or_default();
-    let taken = settings.is_some_and(|bytes| state.take_from_old_settings(bytes));
+    let taken = settings.is_some_and(|fields| state.take_from_old_settings(fields));
     let mut moved = false;
     if taken && !leave_file {
         match state
@@ -711,7 +698,10 @@ mod tests {
     /// A keeper on `path`, read as a start reads it.
     fn start(path: &Path, settings: Option<&[u8]>) -> (SessionKeeper, bool) {
         let keeper = SessionKeeper::new(Some(path.to_path_buf()));
-        let loaded = read_at_start(path, settings);
+        let loaded = read_at_start(
+            path,
+            settings.map(|bytes| serde_json::from_slice(bytes).unwrap()),
+        );
         let moved = loaded.moved_out_of_settings;
         keeper.set_loaded(loaded, true);
         (keeper, moved)
@@ -822,7 +812,11 @@ mod tests {
         let keeper = SessionKeeper::new(Some(path.clone()));
         let held = Err(std::io::ErrorKind::PermissionDenied.into());
         let old_settings = br#"{"recent": ["C:\\older"]}"#;
-        let loaded = from_contents(&path, held, Some(old_settings));
+        let loaded = from_contents(
+            &path,
+            held,
+            Some(serde_json::from_slice(old_settings).unwrap()),
+        );
         assert!(!loaded.moved_out_of_settings, "they stay where they are");
         keeper.set_loaded(loaded, true);
         keeper.remember(Path::new(r"C:\new"), true);
@@ -881,7 +875,7 @@ mod tests {
         let mut s = SessionState::default();
         let old = br#"{"session": {"tabs": [{"panes": ["C:\\a"]}], "active": 0},
             "window": {"x": 7.0, "y": 2.0, "width": 800.0, "height": 600.0}}"#;
-        assert!(s.take_from_old_settings(old));
+        assert!(s.take_from_old_settings(serde_json::from_slice(old).unwrap()));
         assert_eq!(s.session_windows.len(), 1);
         assert_eq!(s.session_windows[0].place.as_ref().map(|p| p.x), Some(7.));
         assert_eq!(s.last_windows()[0].first_folder(), Some(&p(r"C:\a")));

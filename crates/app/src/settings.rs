@@ -31,6 +31,8 @@ mod read;
 
 use export::EXPORT_MARK;
 pub(crate) use export::{BackupError, Programs, export_json, parse_export};
+#[cfg(windows)]
+pub(crate) use file::turn_off_folder_handling;
 use file::{LoadedFiles, Written, read_files_at_start, save_change};
 pub(crate) use file::{
     default_path, home_opens_arke, load, redirection_guard_by_policy, turn_off_takeover,
@@ -1333,8 +1335,7 @@ pub(crate) struct Settings {
     /// Show folders opened from anywhere in Arke instead of File Explorer (`platform/src/windows/takeover.rs`).
     /// Only while Arke runs in the background; needs `keep_running`.
     pub(crate) open_folders_in_arke: bool,
-    /// With `open_folders_in_arke`, Win+E and File Explorer started from the taskbar or Start
-    /// (the same verb) open Arke too. Off: File Explorer started on purpose stays File Explorer.
+    /// Win+E has its own hook and shell command, independent of folder handling and residency.
     pub(crate) win_e_opens_arke: bool,
     pub(crate) win_e_location: WinELocation,
     /// Kept when switching to Home or back to normal startup.
@@ -2217,7 +2218,7 @@ impl Settings {
 
     /// Whether folders other programs open go to Arke now: the choice, while Arke stays in the
     /// background to answer them (#2233). With "Keep running" off the choice is kept as the user
-    /// made it, and the registration, the watcher and the hook stand down until it is back on.
+    /// made it, and the folder verbs and watcher stand down until it is back on.
     /// Every part that acts on the choice asks here, none reads the two switches on its own.
     pub(crate) fn folders_open_in_arke(&self) -> bool {
         self.open_folders_in_arke && self.keep_running
@@ -2230,24 +2231,8 @@ impl Settings {
         self.keep_running |= on;
     }
 
-    /// In portable mode the resident hook can take the key without registering any shell verbs.
-    pub(crate) fn win_e_opens_arke_now(&self, portable: bool) -> bool {
-        self.win_e_opens_arke
-            && if portable {
-                self.keep_running
-            } else {
-                self.folders_open_in_arke()
-            }
-    }
-
-    pub(crate) fn toggle_win_e(&mut self, portable: bool) {
-        let on = !self.win_e_opens_arke_now(portable);
-        self.win_e_opens_arke = on;
-        if on && portable {
-            self.keep_running = true;
-        } else if on {
-            self.open_folders(true);
-        }
+    pub(crate) fn toggle_win_e(&mut self) {
+        self.win_e_opens_arke = !self.win_e_opens_arke;
     }
 
     pub(crate) fn win_e_folder_path(&self) -> Option<&Path> {
@@ -2708,12 +2693,19 @@ mod tests {
     fn ownerless_pins_are_learned_again_once() {
         let path = Path::new("settings.json");
         let old = parse_settings(
-            br#"{"menu_pin_owners": {"Tools / 01_one": "-", "Edit": "verb:Edit"}}"#,
+            br#"{"menu_pin_owners": {"Tools / 01_one": "-", "Edit": "verb:Edit"},
+                "future": {"menu_pin_seen": "menu_pin_seen"}}"#,
             path,
         )
         .unwrap();
         assert_eq!(old.menu_pin_owners["Tools / 01_one"], "", "learned again");
         assert_eq!(old.menu_pin_owners["Edit"], "verb:Edit", "kept");
+        let seen = parse_settings(
+            br#"{"menu_pin_owners": {"Edit": "-"}, "menu_pin_seen": {}}"#,
+            path,
+        )
+        .unwrap();
+        assert_eq!(seen.menu_pin_owners["Edit"], "-");
         let saved = serde_json::to_vec(&old).unwrap();
         let mut back = parse_settings(&saved, path).unwrap();
         back.menu_pin_owners
@@ -2810,9 +2802,9 @@ mod tests {
             ["future_switch"],
             "only the later version's key is kept"
         );
-        let text = String::from_utf8(serde_json::to_vec(&s).unwrap()).unwrap();
+        let saved = to_file(&s).unwrap();
         for key in crate::session_state::OLD_KEYS {
-            assert!(!text.contains(&format!("\"{key}\"")), "{key} in {text}");
+            assert!(saved.get(key).is_none(), "{key} in {saved}");
         }
     }
 
@@ -2836,11 +2828,9 @@ mod tests {
             state.state.recent,
             [PathBuf::from(r"C:\a"), PathBuf::from(r"C:\b")]
         );
-        let text = std::fs::read_to_string(&path).unwrap();
-        assert!(
-            !text.contains("\"recent\"") && !text.contains("session_windows"),
-            "{text}"
-        );
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert!(saved.get("recent").is_none() && saved.get("session_windows").is_none());
         assert!(load(&path).unwrap().show_hidden, "the settings stay");
         let session = std::fs::read_to_string(crate::session_state::path_beside(&path)).unwrap();
         assert!(session.contains(r"C:\\b"), "{session}");
@@ -3250,11 +3240,11 @@ mod tests {
             ..Settings::default()
         };
         let bytes = export_json(&mine).unwrap();
-        let text = String::from_utf8(bytes.clone()).unwrap();
-        assert!(text.contains(EXPORT_MARK));
+        let saved: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert!(saved.get(EXPORT_MARK).is_some());
         // The recent folders and tabs aren't settings: never in an export.
         for key in crate::session_state::OLD_KEYS {
-            assert!(!text.contains(&format!("\"{key}\"")), "{key} in {text}");
+            assert!(saved.get(key).is_none(), "{key} in {saved}");
         }
         let back = parse_export(&bytes).unwrap();
         assert_eq!(back.density, Density::Compact);
@@ -3621,6 +3611,25 @@ mod tests {
 
     /// `--restore-explorer` flips only that switch in the file.
     #[test]
+    fn restoring_explorer_also_turns_off_standalone_win_e() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut settings = Settings {
+            keep_running: false,
+            open_folders_in_arke: false,
+            win_e_opens_arke: true,
+            win_e_location: WinELocation::Folder,
+            win_e_folder: Some(dir.path().to_owned()),
+            ..Settings::default()
+        };
+        save(&path, &settings).unwrap();
+        assert!(turn_off_takeover(&path));
+        settings.win_e_opens_arke = false;
+        assert_eq!(load(&path).unwrap(), settings);
+    }
+
+    /// Other settings survive restoring Explorer.
+    #[test]
     fn restoring_explorer_flips_only_its_switch() {
         let tmp_dir = tempfile::tempdir().unwrap();
         let path = tmp_dir.path().join("settings.json");
@@ -3839,23 +3848,22 @@ mod tests {
     }
 
     #[test]
-    fn win_e_only_needs_the_folder_handler_outside_portable_mode() {
-        for portable in [true, false] {
-            let mut s = Settings {
-                keep_running: false,
-                ..Settings::default()
-            };
-            assert!(!s.win_e_opens_arke_now(portable));
-            s.toggle_win_e(portable);
-            assert!(s.keep_running && s.win_e_opens_arke_now(portable));
-            assert_eq!(s.open_folders_in_arke, !portable);
-            s.keep_running = false;
-            assert!(!s.win_e_opens_arke_now(portable));
-            s.keep_running = true;
-            s.toggle_win_e(portable);
-            assert!(!s.win_e_opens_arke_now(portable));
-            assert!(s.keep_running);
-            assert_eq!(s.open_folders_in_arke, !portable);
+    fn win_e_never_changes_residency_or_folder_handling() {
+        for keep_running in [true, false] {
+            for open_folders_in_arke in [true, false] {
+                let mut s = Settings {
+                    keep_running,
+                    open_folders_in_arke,
+                    ..Settings::default()
+                };
+                let before = s.clone();
+                s.toggle_win_e();
+                assert!(s.win_e_opens_arke);
+                assert_eq!(s.keep_running, keep_running);
+                assert_eq!(s.open_folders_in_arke, open_folders_in_arke);
+                s.toggle_win_e();
+                assert_eq!(s, before);
+            }
         }
     }
 
@@ -4632,6 +4640,69 @@ mod tests {
             serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(saved["network_thumbnails"], false);
         assert!(saved["version"].as_u64().unwrap() >= 4);
+    }
+
+    #[test]
+    fn window_mouse_binding_does_not_turn_keep_running_back_on_at_startup() {
+        use crate::mouse::{MouseAction, MouseGesture, MouseRegion};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut settings = Settings {
+            keep_running: false,
+            open_folders_in_arke: true,
+            win_e_opens_arke: true,
+            ..Settings::default()
+        };
+        settings.bind_mouse(
+            MouseRegion::Window,
+            MouseGesture::Back,
+            0,
+            Some(MouseAction::Up),
+        );
+        save(&path, &settings).unwrap();
+        let files = read_files_at_start(&path, false).unwrap();
+        assert_eq!(files.settings.mouse_shortcuts.len(), 1);
+        assert_eq!(files.settings, settings);
+        assert!(!files.state.moved_out_of_settings);
+        assert!(!files.settings.folders_open_in_arke());
+    }
+
+    #[test]
+    fn only_top_level_session_fields_identify_old_files() {
+        for key in crate::session_state::OLD_KEYS {
+            let mut json = serde_json::json!({
+                "version": 4, "open_folders_in_arke": true, "keep_running": false,
+                "future": { (key): true, "name": key }
+            });
+            let read = |value: &serde_json::Value| {
+                file::decode(&serde_json::to_vec(value).unwrap()).unwrap()
+            };
+            let settings = read(&json);
+            assert!(!settings.keep_running, "{key}");
+            assert_eq!(to_file(&settings).unwrap()["future"], json["future"]);
+            json[key] = serde_json::json!([]);
+            assert!(read(&json).keep_running, "{key}");
+        }
+    }
+
+    /// Cover future switches automatically, including non-default combinations.
+    #[test]
+    fn every_saved_switch_survives_a_round_trip_in_both_positions() {
+        for on in [false, true] {
+            let mut saved = to_file(&Settings::default()).unwrap();
+            for value in saved.as_object_mut().unwrap().values_mut() {
+                if value.is_boolean() {
+                    *value = serde_json::Value::Bool(on);
+                }
+            }
+            let back = file::decode(&serde_json::to_vec(&saved).unwrap()).unwrap();
+            let again = to_file(&back).unwrap();
+            for (key, value) in saved.as_object().unwrap() {
+                if value.is_boolean() {
+                    assert_eq!(again.get(key), Some(value), "{key}");
+                }
+            }
+        }
     }
 
     /// #2542: a file of 0.14.1 or before with folders opening in Arke and "Keep running" off has it

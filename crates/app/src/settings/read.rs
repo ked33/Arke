@@ -143,11 +143,6 @@ impl<'de> Deserialize<'de> for Settings {
     }
 }
 
-/// The settings in `json`, and the keys of the ones that can't be read.
-pub(super) fn from_slice(json: &[u8]) -> serde_json::Result<(Settings, Vec<String>)> {
-    serde_json::from_slice(json).map(from_keys)
-}
-
 /// Defines `from_keys`. Taking [`Settings`] apart names every field, so one left out of the lists
 /// below doesn't compile.
 macro_rules! settings {
@@ -161,7 +156,7 @@ macro_rules! settings {
     ) => {
         /// The settings in `keys`: the defaults, with what the file holds on top. Also the keys
         /// whose value can't be read.
-        fn from_keys(keys: Map<String, Value>) -> (Settings, Vec<String>) {
+        pub(super) fn from_keys(keys: Map<String, Value>) -> (Settings, Vec<String>) {
             let mut file = File { keys, unread: Vec::new(), kept: BTreeMap::new() };
             let mut settings = Settings::default();
             let Settings {
@@ -185,8 +180,8 @@ macro_rules! settings {
             $(own_commands(&mut file, stringify!($commands), $commands);)*
             let File { mut keys, mut unread, kept: left } = file;
             *kept = left;
-            // What is left has no setting here. `HANDLED_KEYS`: migrations read those from the
-            // raw file, or this version writes them itself, so keeping them would write them
+            // What is left has no setting here. Migrations take HANDLED_KEYS before this reader.
+            // A plain serde_json read also drops them, since keeping them would write them
             // twice or bring an old switch back. `OLD_KEYS`: the session an older version kept
             // here, which lives in its own file now (`session_state.rs`). Dropped here, so every
             // way of reading settings (the file, a backup, a plain `serde_json` read) leaves them

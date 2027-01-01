@@ -191,6 +191,7 @@ pub(crate) fn other_copies(exe: &Path) -> Vec<PathBuf> {
             .flatten()
             .map(|root| root.join(r"apps\arke\current\arke.exe")),
     );
+    candidates.extend(crate::platform::windows::folder_handler::registered_win_e_exe());
     candidates.extend(running_copies());
     distinct_others(exe, candidates)
 }
@@ -584,6 +585,9 @@ fn run_step(step: &Step, exe: &Path) -> Outcome {
             if let Err(err) = crate::platform::windows::folder_handler::restore_folder_handler() {
                 return Outcome::Failed(err.to_string());
             }
+            let settings = crate::paths::portable_dir()
+                .map(|dir| dir.join("settings.json"))
+                .or_else(|| settings.clone());
             if settings
                 .as_deref()
                 .is_some_and(|path| !crate::settings::turn_off_takeover(path))

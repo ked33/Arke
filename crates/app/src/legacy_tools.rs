@@ -18,6 +18,8 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use serde_json::{Map, Value};
+
 use crate::settings::Settings;
 
 /// The arguments that make TeraCopy run a copy or move as Arke handed it before.
@@ -45,11 +47,11 @@ const UNINSTALL_KEYS: [&str; 2] = [
     r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\QuickLook",
 ];
 
-/// Converts the old switches of a settings file being read (`bytes`) into `settings`' generic
+/// Converts the old switches of a settings file being read into `settings`' generic
 /// programs ([`migrate_with`]). Tests never look for programs on this machine.
-pub(crate) fn migrate(settings: &mut Settings, bytes: &[u8]) {
+pub(crate) fn migrate(settings: &mut Settings, fields: &Map<String, Value>) {
     let find: fn(Tool) -> Option<PathBuf> = if cfg!(test) { |_| None } else { find };
-    migrate_with(settings, bytes, find);
+    migrate_with(settings, fields, find);
 }
 
 /// Before 0.10 two switches handed work to one program each: `use_teracopy` (copies and moves
@@ -59,18 +61,15 @@ pub(crate) fn migrate(settings: &mut Settings, bytes: &[u8]) {
 /// The old keys are dropped on the next save, so this happens once. TeraCopy not found stays
 /// off: it wasn't used then either. QuickLook was reached over its pipe, wherever it ran
 /// from, so its setting is the pipe form, with the exe as the fallback when it was found.
-fn migrate_with(settings: &mut Settings, bytes: &[u8], find: impl Fn(Tool) -> Option<PathBuf>) {
+fn migrate_with(
+    settings: &mut Settings,
+    map: &Map<String, Value>,
+    find: impl Fn(Tool) -> Option<PathBuf>,
+) {
     const OLD: [(&str, &str, Tool); 2] = [
         ("use_teracopy", "external_copy", Tool::TeraCopy),
         ("space_quicklook", "external_preview", Tool::QuickLook),
     ];
-    let has = |key: &str| bytes.windows(key.len()).any(|w| w == key.as_bytes());
-    if !OLD.iter().any(|(old, ..)| has(old)) {
-        return;
-    }
-    let Ok(serde_json::Value::Object(map)) = serde_json::from_slice(bytes) else {
-        return;
-    };
     for (old, new, tool) in OLD {
         if map.get(old).and_then(serde_json::Value::as_bool) != Some(true) || map.contains_key(new)
         {
@@ -252,7 +251,7 @@ mod tests {
         // Read like a settings file, then converted.
         let parse = |json: &[u8], find: &dyn Fn(Tool) -> Option<PathBuf>| {
             let mut settings: Settings = serde_json::from_slice(json).unwrap();
-            migrate_with(&mut settings, json, find);
+            migrate_with(&mut settings, &serde_json::from_slice(json).unwrap(), find);
             settings
         };
         let old = br#"{"use_teracopy": true, "space_quicklook": true, "show_hidden": true}"#;

@@ -489,13 +489,12 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   you say so.
 - Optionally (experimental) open folders in Arke instead of File Explorer (folders opened from other
   apps included), also "Show in folder" from browsers and "Open file location" from other apps.
-  Turning it on also turns on "Keep running after closing windows", which it needs. File
-  Explorer you start yourself (Win+E, the taskbar, Start) stays File Explorer unless you also turn on
-  "Win+E opens Arke too". On a PC where Windows opens File Explorer
-  directly from its taskbar icon, Settings says so under the option: pin Arke to the taskbar
-  instead (#1281). A copy you didn't install hands folders back to File Explorer whenever it quits,
-  so moving or deleting it never leaves folders that don't open, and renaming or moving Arke's exe
-  on its drive while it runs is followed. See [what it changes](system-changes.md#open-folders-in-arke).
+  Turning it on also turns on "Keep running after closing windows", which it needs. A standalone
+  exe run without installation gives folders back to File Explorer on exit.
+- Set Win+E independently to open Home, a folder or your usual new window location. While Arke
+  runs it opens once on key release. Windows can start Arke after it exits on PCs that use the
+  registered command. Turn off Win+E before moving or deleting the exe.
+  See [what it changes](system-changes.md#open-folders-in-arke).
 - Launchers and scripts (Listary, ALTRun, AutoHotkey, PowerShell) can read Arke's windows, tabs and
   selection, search the whole computer or one folder, open folders and fill in the name being
   typed while renaming, through one JSON interface ([integration](integration.md)).

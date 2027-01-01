@@ -546,10 +546,22 @@ pub fn apply_mode(
     mode: VerbMode,
 ) -> Result<Applied, Error> {
     let mut applied = apply_specs(reg, store, &specs(exe, win_e, mode))?;
-    if !win_e {
-        applied.dropped = drop_win_e(reg, store)?;
+    if !win_e && !other_win_e_owner(reg, exe) {
+        applied.dropped = restore_scope(reg, store, Scope::WinE)?.values;
     }
     Ok(applied)
+}
+
+/// Registers just the two Win+E values. No folder verbs, Home overrides or COM server.
+///
+/// # Errors
+/// As for the full registration, a failed write can be undone from the backup.
+pub fn apply_win_e(
+    reg: &dyn Registry,
+    store: &dyn BackupStore,
+    exe: &Path,
+) -> Result<Applied, Error> {
+    apply_specs(reg, store, &win_e_specs(exe))
 }
 
 /// Registers only Arke's COM class (for the exe at `exe`), with its backup entry, and leaves the
@@ -709,38 +721,15 @@ fn apply_specs(
     Ok(applied)
 }
 
-/// Puts back the Win+E values Arke wrote and forgets them in the backup; the folder verbs stay.
-fn drop_win_e(reg: &dyn Registry, store: &dyn BackupStore) -> Result<usize, Error> {
-    let Some(mut backup) = store.load()? else {
-        return Ok(0);
-    };
-    let class = classes_key(&format!(r"CLSID\{WIN_E_CLSID}"));
-    let under = |key: &str| {
-        key.get(..class.len())
-            .is_some_and(|head| head.eq_ignore_ascii_case(&class))
-    };
-    let (mut win_e, rest): (Vec<BackupEntry>, Vec<BackupEntry>) =
-        backup.entries.drain(..).partition(|e| under(&e.key));
-    in_put_back_order(&mut win_e);
-    if win_e.is_empty() {
-        backup.entries = rest;
-        return Ok(0);
-    }
-    let mut done = 0;
-    for entry in &win_e {
-        check_allowed(&entry.key)?;
-        if put_back(reg, entry)? == PutBack::Changed {
-            done += 1;
-        }
-    }
-    let (mut drop_keys, keep_keys): (Vec<String>, Vec<String>) =
-        backup.created_keys.drain(..).partition(|k| under(k));
-    drop_keys.extend(win_e.iter().flat_map(|e| managed_chain(&e.key)));
-    delete_empty(reg, drop_keys)?;
-    backup.entries = rest;
-    backup.created_keys = keep_keys;
-    store.save(&backup)?;
-    Ok(done)
+/// Independent parts of the per-user registration. Both use the same original backup.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scope {
+    /// Folder verbs, their Home overrides and the COM server.
+    Folders,
+    /// The shell command that starts Arke with --home.
+    WinE,
+    /// Explicit recovery or both switches off.
+    All,
 }
 
 /// What [`put_back`] did with one value.
@@ -783,25 +772,62 @@ fn put_back(reg: &dyn Registry, entry: &BackupEntry) -> Result<PutBack, Error> {
 /// # Errors
 /// A registry or backup call failed; the backup is kept so it can be retried.
 pub fn restore(reg: &dyn Registry, store: &dyn BackupStore) -> Result<Restored, Error> {
-    let mut done = Restored::default();
+    restore_scope(reg, store, Scope::All)
+}
+
+/// Restores one part of a registration without losing the other part's originals.
+/// A partial recovery without a backup requires a recognisable Arke command in that
+/// part. In particular, an empty DelegateExecute alone does not identify Arke.
+///
+/// # Errors
+/// Registry or backup failure. The original backup remains available for a retry.
+pub fn restore_scope(
+    reg: &dyn Registry,
+    store: &dyn BackupStore,
+    scope: Scope,
+) -> Result<Restored, Error> {
     let backup = store.load()?;
-    done.had_backup = backup.is_some();
-    let (mut entries, created) = if let Some(b) = backup {
-        (b.entries, b.created_keys)
-    } else {
-        // No record of the originals: assume there were none.
-        let entries: Vec<BackupEntry> = specs(Path::new("arke.exe"), true, VerbMode::Command)
-            .into_iter()
-            .map(|s| BackupEntry {
-                key: s.key,
-                value: s.value.to_owned(),
-                ours: s.pattern,
-                prior: None,
-            })
-            .collect();
-        let created = entries.iter().flat_map(|e| chain(&e.key)).collect();
-        (entries, created)
+    let mut done = Restored {
+        had_backup: backup.is_some(),
+        ..Restored::default()
     };
+    let mut backup = backup.unwrap_or_default();
+    let class = classes_key(&format!(r"CLSID\{WIN_E_CLSID}"));
+    let is_win_e = |key: &str| {
+        key.get(..class.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(&class))
+    };
+    let selected = |key: &str| scope == Scope::All || (scope == Scope::WinE) == is_win_e(key);
+    let (mut entries, rest): (Vec<_>, Vec<_>) =
+        backup.entries.into_iter().partition(|e| selected(&e.key));
+    backup.entries = rest;
+    // Both parts can create CLSID. The last part to go must still know to remove it.
+    let shared = classes_key("CLSID");
+    let (mut keys, retained): (Vec<_>, Vec<_>) = backup.created_keys.into_iter().partition(|key| {
+        backup.entries.is_empty() || (selected(key) && !key.eq_ignore_ascii_case(&shared))
+    });
+    backup.created_keys = retained;
+    if entries.is_empty() {
+        let exe = Path::new("arke.exe");
+        let specs = match scope {
+            Scope::WinE if win_e_exe(reg).is_some() => win_e_specs(exe),
+            Scope::Folders if folder_exes(reg).next().is_some() => {
+                specs(exe, false, VerbMode::Command)
+            }
+            Scope::All if win_e_exe(reg).is_some() && folder_exes(reg).next().is_none() => {
+                win_e_specs(exe)
+            }
+            Scope::All => specs(exe, win_e_exe(reg).is_some(), VerbMode::Command),
+            _ => return Ok(done),
+        };
+        entries.extend(specs.into_iter().map(|s| BackupEntry {
+            key: s.key,
+            value: s.value.to_owned(),
+            ours: s.pattern,
+            prior: None,
+        }));
+        keys.extend(entries.iter().flat_map(|e| chain(&e.key)));
+    }
     in_put_back_order(&mut entries);
     for entry in &entries {
         check_allowed(&entry.key)?;
@@ -811,11 +837,16 @@ pub fn restore(reg: &dyn Registry, store: &dyn BackupStore) -> Result<Restored, 
             PutBack::Same => {}
         }
     }
-    let mut keys: Vec<String> = created;
     keys.extend(entries.iter().flat_map(|e| managed_chain(&e.key)));
     delete_empty(reg, keys)?;
-    done.kept = keep_home_verbs(reg)?;
-    store.remove()?;
+    if entries.iter().any(|e| !is_win_e(&e.key)) {
+        done.kept = keep_home_verbs(reg)?;
+    }
+    if !backup.entries.is_empty() {
+        store.save(&backup)?;
+    } else if done.had_backup {
+        store.remove()?;
+    }
     Ok(done)
 }
 
@@ -882,41 +913,64 @@ fn delete_empty(reg: &dyn Registry, mut keys: Vec<String>) -> Result<(), Error> 
 /// Whether any folder verb or Win+E is registered to start `exe`. Removing one copy of Arke hands
 /// folders back only when they are this copy's: another copy keeps what it registered.
 pub fn handled_by(reg: &dyn Registry, exe: &Path) -> bool {
+    folders_handled_by(reg, exe) || win_e_handled_by(reg, exe)
+}
+
+/// Whether a folder verb starts this copy, independently of Win+E.
+pub fn folders_handled_by(reg: &dyn Registry, exe: &Path) -> bool {
     command_exes(reg).any(|path| same_exe(&path, exe))
 }
 
-/// The exes the folder verbs' and Win+E's commands start, where Arke wrote them.
+/// The Arke executable the Win+E shell command starts, if any.
+pub fn win_e_exe(reg: &dyn Registry) -> Option<PathBuf> {
+    let key = format!(r"{}\command", home_key(WIN_E_CLSID));
+    let text = reg.read(&key, "").ok()??.as_sz()?;
+    command_exe(&text, " --home").filter(|path| {
+        path.file_name()
+            .is_some_and(|n| is_arke_exe(&n.to_string_lossy()))
+    })
+}
+
+/// Whether this copy owns the Win+E shell command.
+pub fn win_e_handled_by(reg: &dyn Registry, exe: &Path) -> bool {
+    win_e_exe(reg).is_some_and(|path| same_exe(&path, exe))
+}
+
+/// A portable copy can own Win+E while another copy opens folders.
+pub fn other_win_e_owner(reg: &dyn Registry, exe: &Path) -> bool {
+    win_e_exe(reg).is_some_and(|path| !same_exe(&path, exe) && path.exists())
+}
+
+/// The executables named by the folder verbs, excluding the independent Win+E command.
 fn command_exes(reg: &dyn Registry) -> impl Iterator<Item = PathBuf> + '_ {
     FOLDER_VERBS
         .iter()
         .map(|(verb, _)| verb_key(verb))
-        .chain(std::iter::once(classes_key(&format!(
-            r"CLSID\{WIN_E_CLSID}\shell\opennewwindow\command"
-        ))))
         .filter_map(|key| reg.read(&key, "").ok().flatten().and_then(|v| v.as_sz()))
         .filter_map(|command| registered_exe(&command))
 }
 
-/// What a copy of Arke that never registers (a portable one) finds of a registration another run
-/// left, which nothing would ever undo: an Arke exe named by a folder verb, Win+E or Arke's COM
-/// class that is gone (moved or deleted: then no folder opens at all), or that is `exe` itself
-/// (registered before it became portable, and it doesn't answer as the folder handler now).
-/// Another copy of Arke that is still there keeps its registration, and another program's values
-/// are never Arke's. `exists` is asked about each exe named. Only reads.
-pub fn leftover(reg: &dyn Registry, exe: &Path, exists: &dyn Fn(&Path) -> bool) -> Option<PathBuf> {
+fn folder_exes(reg: &dyn Registry) -> impl Iterator<Item = PathBuf> + '_ {
     let server = reg
         .read(&com_class_key(), "")
         .ok()
         .flatten()
         .and_then(|value| value.as_sz())
         .and_then(|text| command_exe(&text, ""));
-    command_exes(reg)
-        .chain(server)
-        .filter(|path| {
-            path.file_name()
-                .is_some_and(|name| is_arke_exe(&name.to_string_lossy()))
-        })
-        .find(|path| same_exe(path, exe) || !exists(path))
+    command_exes(reg).chain(server).filter(|path| {
+        path.file_name()
+            .is_some_and(|name| is_arke_exe(&name.to_string_lossy()))
+    })
+}
+
+/// What a portable copy finds of a folder registration another run left:
+/// an Arke exe named by a folder verb or Arke's COM
+/// class that is gone (moved or deleted: then no folder opens at all), or that is `exe` itself
+/// (registered before it became portable, and it doesn't answer as the folder handler now).
+/// Another copy of Arke that is still there keeps its registration, and another program's values
+/// are never Arke's. `exists` is asked about each exe named. Only reads.
+pub fn leftover(reg: &dyn Registry, exe: &Path, exists: &dyn Fn(&Path) -> bool) -> Option<PathBuf> {
+    folder_exes(reg).find(|path| same_exe(path, exe) || !exists(path))
 }
 
 /// Whether the folder verbs call Arke over COM now (`DelegateExecute` is Arke's class id).
@@ -1648,6 +1702,55 @@ mod tests {
             Some(r#""D:\Other\fm.exe""#)
         );
         assert_eq!(reg.text(OPEN_CMD, ""), None);
+    }
+
+    #[test]
+    fn the_last_scope_restores_the_shared_parent_and_removes_the_backup() {
+        for (first, last) in [(Scope::Folders, Scope::WinE), (Scope::WinE, Scope::Folders)] {
+            let reg = MemoryRegistry::default();
+            let backup = MemoryBackup::default();
+            apply(&reg, &backup, exe()).unwrap();
+            restore_scope(&reg, &backup, first).unwrap();
+            assert_eq!(win_e_handled_by(&reg, exe()), last == Scope::WinE);
+            assert_eq!(folders_handled_by(&reg, exe()), last == Scope::Folders);
+            restore_scope(&reg, &backup, last).unwrap();
+            assert!(reg.snapshot().is_empty(), "{:?}", reg.snapshot());
+            assert!(backup.load().unwrap().is_none());
+        }
+    }
+
+    #[test]
+    fn recovering_win_e_alone_never_changes_home_or_another_programs_command() {
+        for lost in [false, true] {
+            let reg = MemoryRegistry::default();
+            let backup = MemoryBackup::default();
+            reg.put(THIS_PC, "ProgrammaticAccessOnly", "");
+            let before = reg.snapshot();
+            apply_win_e(&reg, &backup, exe()).unwrap();
+            if lost {
+                backup.remove().unwrap();
+            }
+            restore_scope(&reg, &backup, Scope::WinE).unwrap();
+            assert_eq!(reg.snapshot(), before);
+            reg.put(WIN_E_CMD, "", "other");
+            reg.put(WIN_E_CMD, "DelegateExecute", "");
+            let other = reg.snapshot();
+            restore_scope(&reg, &backup, Scope::WinE).unwrap();
+            assert_eq!(reg.snapshot(), other);
+        }
+    }
+
+    #[test]
+    fn a_missing_backup_does_not_leave_either_command_stuck() {
+        let reg = MemoryRegistry::default();
+        let backup = MemoryBackup::default();
+        apply(&reg, &backup, exe()).unwrap();
+        backup.remove().unwrap();
+        restore_scope(&reg, &backup, Scope::Folders).unwrap();
+        assert!(win_e_handled_by(&reg, exe()));
+        assert!(!folders_handled_by(&reg, exe()));
+        restore_scope(&reg, &backup, Scope::WinE).unwrap();
+        assert!(reg.snapshot().is_empty(), "{:?}", reg.snapshot());
     }
 
     #[test]

@@ -64,13 +64,12 @@ pub(super) fn keep_running(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Any
         // Said before it happens, while it would (#34).
         Some(if alone {
             t!("settings.keep_running_alone")
-        } else if p.s.folders_open_in_arke() {
+        } else if !crate::paths::is_portable() && p.s.folders_open_in_arke() {
             t!("settings.keep_running_takeover")
         } else {
             t!("settings.keep_running_desc")
         }),
-        // The integration switches show off while this is off, and keep what they were: they are
-        // on again, as chosen, when it is back on (#2233).
+        // Only folder handling pauses with this switch (#2233).
         switch("keep-running", p.s.keep_running, |st| {
             st.keep_running = !st.keep_running;
         }),
@@ -259,21 +258,16 @@ fn admin_line(row: AnyElement, on: bool, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// The portable copy takes only the key, without enabling the folder handler.
+/// The key has its own registration, including in portable mode.
 pub(super) fn win_e(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
-    let portable = crate::paths::is_portable();
     sub_row_with(
         t!("settings.win_e"),
-        Some(if !p.s.keep_running {
-            t!("settings.also_keeps_running")
-        } else if portable {
-            t!("settings.win_e_portable")
+        Some(if p.panel.direct_launch {
+            t!("settings.win_e_direct")
         } else {
-            t!("settings.win_e_desc")
+            t!("settings.win_e_persistent")
         }),
-        switch("win-e", p.s.win_e_opens_arke_now(portable), move |st| {
-            st.toggle_win_e(portable);
-        }),
+        switch("win-e", p.s.win_e_opens_arke, Settings::toggle_win_e),
     )
 }
 
