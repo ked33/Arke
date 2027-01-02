@@ -572,8 +572,8 @@ impl Explorer {
         if in_box && self.scope() != scope::Scope::Here {
             self.set_scope(scope::Scope::Here, cx);
         }
-        self.folder_search_shortcut = true;
         self.enter_search_box(in_box, window, cx);
+        self.folder_search_shortcut = true;
     }
 
     /// Which scope an empty search box opens on, the one decision every way into the box shares
@@ -602,6 +602,11 @@ impl Explorer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Tab, F6 and clicks start ordinary navigation even if no blur was delivered.
+        // FocusFilter marks its own entry as a shortcut after entering.
+        if !in_box {
+            self.folder_search_shortcut = false;
+        }
         if let Some(wanted) = self.scope_on_entering(in_box, cx) {
             self.set_scope(wanted, cx);
         }

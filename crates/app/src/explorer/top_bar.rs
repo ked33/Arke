@@ -1008,6 +1008,7 @@ impl Explorer {
         let text = self.filter_input.read(cx).text().to_owned();
         let left = self.top_row.summary_text.get().left();
         let offset = text_offset(&text, at.x - left, theme::fs_14(), window);
+        self.folder_search_shortcut = false;
         self.panel.dismissed = false;
         self.filter_input.update(cx, |input, cx| {
             input.select_range(offset..offset, cx);
