@@ -128,6 +128,18 @@ impl Explorer {
             .map(|(name, node)| (name, &node.model))
     }
 
+    pub(super) fn watch_expanded_renames(&self, watches: &mut Vec<service::RenameWatch>) {
+        watches.clear();
+        if self.tree_expanding() {
+            watches.extend(
+                self.tree
+                    .nodes
+                    .values()
+                    .map(|node| node.service.watch_renames()),
+            );
+        }
+    }
+
     /// Whether the row named `name` is expanded.
     pub(super) fn tree_has(&self, name: &str) -> bool {
         self.tree.nodes.contains_key(name)
@@ -656,7 +668,16 @@ impl Explorer {
             } if generation == current => {
                 node.model.set_snapshot(entries, sorted_by, complete) == DeltaOutcome::NeedsRescan
             }
+            IoEvent::Renamed { generation, pairs } if generation == current => {
+                if self.recent.is_some() {
+                    super::remember_renames(&pairs, cx);
+                }
+                return;
+            }
             IoEvent::Delta { generation, delta } if generation == current => {
+                if self.recent.is_some() {
+                    super::recent_marks::History::forget(&node.model.path, &delta.removed, cx);
+                }
                 let removed: Vec<Arc<str>> = delta
                     .removed
                     .iter()

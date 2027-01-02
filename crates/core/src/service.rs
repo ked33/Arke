@@ -115,6 +115,14 @@ pub enum IoEvent {
         /// The shortcut folder.
         path: PathBuf,
     },
+    /// Confirmed renames captured before coalescing while the caller held a
+    /// [`RenameWatch`]. Delivered before the corresponding delta or rescan.
+    Renamed {
+        /// Listing that observed these changes.
+        generation: Gen,
+        /// Old and new paths, in notification order.
+        pairs: Vec<(PathBuf, PathBuf)>,
+    },
     /// Changes in the listed directory, found by watching.
     Delta {
         /// Listing these changes apply to.
@@ -143,6 +151,22 @@ pub struct ListTiming {
 /// Receives [`IoEvent`]s on background threads.
 pub type Sink = Arc<dyn Fn(IoEvent) + Send + Sync>;
 
+#[derive(Default)]
+struct WatchState {
+    id: Option<watch_hub::WatchId>,
+    rename_listeners: usize,
+}
+
+/// Interest in rename pairs from an existing directory watch. Dropping it leaves
+/// normal directory synchronization intact.
+pub struct RenameWatch(Arc<Mutex<WatchState>>);
+
+impl Drop for RenameWatch {
+    fn drop(&mut self) {
+        self.0.lock().rename_listeners -= 1;
+    }
+}
+
 /// Lists and watches directories on background threads (see the module docs).
 pub struct DirService {
     fs: Arc<dyn Fs>,
@@ -153,7 +177,7 @@ pub struct DirService {
     /// Recheck trigger for the current network folder ([`DirService::recheck`]).
     recheck: Arc<Mutex<Option<flume::Sender<()>>>>,
     /// The current folder's watch, to stop when it is left.
-    watch_stop: Arc<Mutex<Option<watch_hub::WatchId>>>,
+    watch_stop: Arc<Mutex<WatchState>>,
     /// The listing this service came with, if it began as a [`ListAhead`].
     ahead: Mutex<ahead::Ahead>,
     /// How often watch and recheck threads woke up (tests check they don't poll).
@@ -277,6 +301,14 @@ impl DirService {
         self
     }
 
+    /// Request [`IoEvent::Renamed`] for as long as the returned guard is held.
+    /// No new OS watch, thread or listing is needed.
+    #[must_use]
+    pub fn watch_renames(&self) -> RenameWatch {
+        self.watch_stop.lock().rename_listeners += 1;
+        RenameWatch(Arc::clone(&self.watch_stop))
+    }
+
     /// Generation of the latest [`Self::navigate`]; events with other generations are stale.
     pub fn current_gen(&self) -> Gen {
         self.current.load(Ordering::Acquire)
@@ -355,7 +387,7 @@ impl DirService {
     fn stop_threads(&self) {
         // Dropping the sender ends the recheck thread's wait.
         drop(self.recheck.lock().take());
-        let stop = self.watch_stop.lock().take();
+        let stop = self.watch_stop.lock().id.take();
         if let Some(id) = stop
             && let Some(hub) = watch_hub::hub()
         {
@@ -385,7 +417,7 @@ struct Job {
     probe: Option<Arc<dyn NetProbe>>,
     cache: Arc<Mutex<NetCache>>,
     recheck: Arc<Mutex<Option<flume::Sender<()>>>>,
-    watch_stop: Arc<Mutex<Option<watch_hub::WatchId>>>,
+    watch_stop: Arc<Mutex<WatchState>>,
     #[cfg(test)]
     wakeups: Arc<std::sync::atomic::AtomicUsize>,
     /// Whether probe or listing decided first; if the probe found the server down, the listing is
@@ -599,7 +631,7 @@ impl Job {
         {
             return false;
         }
-        if let Some(id) = self.watch_stop.lock().take()
+        if let Some(id) = self.watch_stop.lock().id.take()
             && let Some(hub) = watch_hub::hub()
         {
             let _ = hub.send(watch_hub::Msg::Stop(id));
@@ -782,7 +814,7 @@ impl Job {
             if self.is_stale() {
                 return;
             }
-            *stop = Some(id);
+            stop.id = Some(id);
         }
         let fs = Arc::clone(&self.fs);
         let watched = watch_hub::Watched::new(self, dir.to_path_buf(), show_hidden);
@@ -2114,17 +2146,69 @@ mod tests {
     impl Describing {
         /// Waits until the folder is watched, then sends `changes`.
         fn send(&self, changes: Vec<Change>) {
+            self.notify(crate::fs::ChangeEvent::Changed(changes));
+        }
+
+        fn notify(&self, event: crate::fs::ChangeEvent) {
             let deadline = Instant::now() + Duration::from_secs(2);
             loop {
                 let watching = self.on_change.lock().clone();
                 if let Some(on_change) = watching {
-                    on_change(crate::fs::ChangeEvent::Changed(changes));
+                    on_change(event);
                     return;
                 }
                 assert!(Instant::now() < deadline, "never watched");
                 std::thread::sleep(Duration::from_millis(5));
             }
         }
+    }
+
+    #[test]
+    fn a_rename_subscription_preserves_pairs_and_leaves_the_watch_and_deltas_alone() {
+        let fake = FakeFs::new();
+        let dir = PathBuf::from(r"C:\w");
+        fake.insert_dir(&dir, vec![Entry::new("a", EntryKind::File, 1, None, 0)]);
+        let fs = Arc::new(Describing {
+            inner: fake,
+            stats: std::sync::atomic::AtomicUsize::new(0),
+            on_change: Mutex::new(None),
+        });
+        let (svc, events) = service(Arc::clone(&fs) as Arc<dyn Fs>);
+        let generation = svc.navigate(dir.clone(), opts(true));
+        assert!(shows(&events, &["a"]));
+        let rename = |old: &str, new: &str| {
+            let present = |size| {
+                Change::Present(
+                    dir.join(new),
+                    Entry::new(new, EntryKind::File, size, None, 0),
+                )
+            };
+            fs.notify(crate::fs::ChangeEvent::WithRenames(
+                vec![Change::Removed(dir.join(old)), present(1), present(2)],
+                vec![1],
+            ));
+        };
+        rename("a", "b");
+        assert!(shows(&events, &["b"]));
+        let watch = svc.watch_renames();
+        rename("b", "B");
+        assert!(shows(&events, &["B"]));
+        drop(watch);
+        rename("B", "c");
+        assert!(shows(&events, &["c"]));
+        let seen = events.lock();
+        let pairs: Vec<_> = seen
+            .iter()
+            .filter_map(|event| match event {
+                IoEvent::Renamed {
+                    generation: g,
+                    pairs,
+                } if *g == generation => Some(pairs.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(pairs, vec![vec![(dir.join("b"), dir.join("B"))]]);
+        assert_eq!(fs.stats.load(Ordering::SeqCst), 0);
     }
 
     /// Changes the notification described (a new file with its size, a deleted one, a file now

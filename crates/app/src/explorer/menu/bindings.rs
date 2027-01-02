@@ -79,9 +79,21 @@ pub(super) fn submenu_id(name: Option<&str>, pin: Option<&str>) -> Option<String
         .or_else(|| name.map(str::to_owned))
 }
 
-/// An explicitly assigned letter wins over defaults and dynamically arriving Shell rows.
-/// Keep default/default ties under the menu's existing rules. A stale duplicate override
-/// (e.g. two groups merged) must never execute both commands.
+/// Pick the first position after the highlight in display order, wrapping to the
+/// beginning. Only a unique match may execute. No list allocation per keystroke.
+pub(crate) fn access_target<T: Ord + Copy>(
+    positions: impl Iterator<Item = T>,
+    current: Option<T>,
+) -> Option<(T, bool)> {
+    let mut count = 0usize;
+    let target = positions
+        .inspect(|_| count += 1)
+        .min_by_key(|&pos| (Some(pos) <= current, pos))?;
+    Some((target, count == 1))
+}
+
+/// Explicit keys may be shared. Only defaults (including Shell rows arriving later)
+/// yield to an explicit key on this level.
 pub(super) struct Level<'a> {
     keys: &'a Overrides,
     after: bool,
@@ -111,16 +123,12 @@ impl<'a> Level<'a> {
             if value.is_empty() {
                 *access = None;
             } else if let Some(key) = letter(value) {
-                if self.taken.iter().any(|other| other.matches(key)) {
-                    *access = None;
-                } else {
-                    let mut assigned = derive_access(key, label, skip, self.after);
-                    if assigned.at.is_none() {
-                        assigned.key = key;
-                    }
-                    self.taken.push(assigned);
-                    *access = Some(assigned);
+                let mut assigned = derive_access(key, label, skip, self.after);
+                if assigned.at.is_none() {
+                    assigned.key = key;
                 }
+                self.taken.push(assigned);
+                *access = Some(assigned);
             }
         } else if value.is_none_or(|v| !v.is_empty() && letter(v).is_none())
             && access.is_some_and(|a| self.taken.iter().any(|other| other.matches(a.key)))
@@ -585,74 +593,33 @@ fn additional(kind: MenuKind, sections: &mut Vec<Section>) {
     }
 }
 
-/// A whole edit, including any displaced keys, goes through the editor's single undo snapshot.
+/// Access keys edit only their own row. Only a chord can displace another binding.
 #[derive(Clone)]
 pub(crate) struct Change {
     pub(crate) row: Row,
     /// None restores the language default. An empty string disables the key.
     pub(crate) value: Option<String>,
     pub(crate) taken: BTreeMap<String, SharedString>,
-    pub(crate) swap: Option<char>,
     pub(crate) combo: bool,
     pub(crate) swap_chord: Option<String>,
 }
 
 impl Change {
-    pub(crate) fn new(settings: &Settings, row: Row, value: Option<String>) -> Self {
-        let mut change = Self {
+    pub(crate) fn new(row: Row, value: Option<String>) -> Self {
+        Self {
             row,
             value,
             taken: BTreeMap::new(),
-            swap: None,
             combo: false,
             swap_chord: None,
-        };
-        // Reset removes just this override. Native ties are legal, and Level already
-        // gives any explicit override on a neighbouring row priority over a default.
-        if change.value.is_none() {
-            return change;
         }
-        let Some(key) = change.key() else {
-            return change;
-        };
-        let levels: Vec<_> = MenuKind::ALL
-            .into_iter()
-            .flat_map(|kind| sections(kind, settings))
-            .collect();
-        let holders = |id: &str, key: char| {
-            levels
-                .iter()
-                .filter(|level| level.rows.iter().any(|r| r.id == id))
-                .flat_map(|level| level.rows.iter())
-                .filter(|r| {
-                    r.id != id
-                        && r.current(&settings.menu_access_keys)
-                            .is_some_and(|c| c.to_lowercase().eq(key.to_lowercase()))
-                })
-                .map(|r| (r.id.clone(), r.label.clone()))
-                .collect::<BTreeMap<_, _>>()
-        };
-        change.taken = holders(&change.row.id, key);
-        if change.taken.len() == 1
-            && let Some(other) = change.taken.keys().next()
-            && let Some(old) = change.row.current(&settings.menu_access_keys)
-            && old != key
-            && holders(other, old).keys().all(|id| id == &change.row.id)
-        {
-            change.swap = Some(old);
-        }
-        change
     }
 
     pub(crate) fn key(&self) -> Option<char> {
         self.value.as_deref().map_or(self.row.default, letter)
     }
 
-    pub(crate) fn save(&self, keys: &mut Overrides, swap: bool) {
-        for id in self.taken.keys() {
-            let value = if swap { self.swap } else { None };
-            keys.insert(id.clone(), value.map(|c| c.to_string()).unwrap_or_default());
-        }
+    pub(crate) fn save(&self, keys: &mut Overrides) {
         match &self.value {
             Some(text) => {
                 keys.insert(self.row.id.clone(), text.clone());
@@ -692,24 +659,24 @@ mod tests {
     }
 
     #[test]
-    fn conflicting_keys_can_be_swapped_or_reassigned() {
-        let mut settings = Settings::default();
-        settings.menu_access_keys = Overrides::from([
-            ("cut".into(), "8".into()),
-            ("copy".into(), "9".into()),
-        ]);
-        let cut = sections(MenuKind::File, &settings).into_iter()
-            .flat_map(|section| section.rows)
-            .find(|row| row.id == "cut").unwrap();
-        let change = Change::new(&settings, cut, Some("9".into()));
-        assert_eq!(change.taken.len(), 1);
-        assert_eq!(change.swap, Some('8'));
-        let mut keys = settings.menu_access_keys.clone();
-        change.save(&mut keys, true);
+    fn explicit_keys_share_a_level_and_still_take_priority_over_defaults() {
+        let mut keys = Overrides::from([("copy".into(), "9".into())]);
+        let change = Change::new(Row::named("cut", "Cut"), Some("9".into()));
+        assert!(change.taken.is_empty());
+        change.save(&mut keys);
+        assert_eq!(keys["copy"], "9");
         assert_eq!(keys["cut"], "9");
-        assert_eq!(keys["copy"], "8");
-        change.save(&mut keys, false);
-        assert_eq!(keys["copy"], "");
+        let names = [
+            (Some("cut"), "Cut"),
+            (Some("copy"), "Copy"),
+            (None, "Other"),
+        ];
+        let mut access = [None, None, Some(Access { key: '9', at: None })];
+        apply_named(&names, &mut access, &keys);
+        assert_eq!(
+            access.map(|a| a.map(|a| a.key)),
+            [Some('9'), Some('9'), None]
+        );
     }
 
     #[test]
@@ -721,9 +688,9 @@ mod tests {
         ]);
         let mut copy = Row::named("copy", "Copy");
         copy.default = Some('8');
-        let reset = Change::new(&settings, copy, None);
+        let reset = Change::new(copy, None);
         assert!(reset.taken.is_empty());
-        reset.save(&mut settings.menu_access_keys, false);
+        reset.save(&mut settings.menu_access_keys);
         assert_eq!(settings.menu_access_keys, Overrides::from([("cut".into(), "8".into())]));
     }
 

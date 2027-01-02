@@ -384,7 +384,17 @@ impl Explorer {
             } if generation == current => {
                 self.list_failed(path, error, kind, cx);
             }
+            IoEvent::Renamed { generation, pairs } if generation == current => {
+                if self.recent.is_some() {
+                    super::remember_renames(&pairs, cx);
+                }
+            }
             IoEvent::Delta { generation, delta } if generation == current => {
+                if self.recent.is_some()
+                    && let Some(dir) = self.current_path()
+                {
+                    super::recent_marks::History::forget(dir, &delta.removed, cx);
+                }
                 self.folder_contents_changed(cx);
                 self.apply_folder_delta(generation, delta, cx);
             }

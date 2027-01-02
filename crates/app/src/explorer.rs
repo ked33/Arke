@@ -88,7 +88,7 @@ mod preview;
 mod program_marks;
 mod reads;
 mod recent_marks;
-pub(crate) use recent_marks::ClockAdjusted;
+pub(crate) use recent_marks::{ClockAdjusted, remember_renames};
 mod refresh_flash;
 pub(crate) mod restore_undo;
 #[cfg(test)]
@@ -1825,6 +1825,7 @@ impl Explorer {
     fn on_settings_changed(&mut self, settings: Entity<SettingsStore>, cx: &mut Context<Self>) {
         // Every pane of every window runs this at each change: what it needs is read from the
         // shared settings, which are not copied (only the names map, when it changed).
+        let had_marks = self.display.recent_options.is_some();
         let (bar, group, language, remember_views, defaults, show_hidden, hidden_rules) = {
             let settings = &settings.read(cx).settings;
             // Saved SFTP locations may sign in with a key file (settings load after startup).
@@ -1858,6 +1859,12 @@ impl Explorer {
                 (settings.hide_dotfiles, settings.show_protected),
             )
         };
+        if had_marks
+            && self.display.recent_options.is_none()
+            && cx.has_global::<recent_marks::History>()
+        {
+            cx.remove_global::<recent_marks::History>();
+        }
         if !crate::tags::on(cx) {
             self.stop_filling_tags();
         }

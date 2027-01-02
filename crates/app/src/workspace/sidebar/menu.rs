@@ -1367,7 +1367,7 @@ impl Workspace {
         true
     }
 
-    /// A letter or digit: runs the row with that access key (#795), as Windows does. Any key
+    /// A letter or digit: runs a unique match or highlights the next one (#795), as Windows does. Any key
     /// shows the underlines. Ctrl and Alt make it a shortcut of something else.
     fn sidebar_menu_key(
         &mut self,
@@ -1397,19 +1397,21 @@ impl Workspace {
             return;
         }
         cx.stop_propagation();
-        // One row has a key (`assign_access`); a row that can't run now doesn't answer to it.
         let hit = self.menu.as_ref().and_then(|menu| {
-            menu.access.iter().enumerate().find_map(|(ix, access)| {
+            let positions = menu.access.iter().enumerate().filter_map(|(ix, access)| {
                 let (_, action) = menu.items.get(ix)?;
                 (access.is_some_and(|a| a.matches(typed)) && self.menu_row_enabled(action))
                     .then_some(ix)
-            })
+            });
+            crate::explorer::menu_bindings::access_target(positions, menu.highlighted)
         });
-        if let Some(ix) = hit {
+        if let Some((ix, unique)) = hit {
             if let Some(menu) = self.menu.as_mut() {
                 menu.highlighted = Some(ix);
             }
-            self.sidebar_menu_confirm(window, cx);
+            if unique {
+                self.sidebar_menu_confirm(window, cx);
+            }
         }
     }
 

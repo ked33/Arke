@@ -18,6 +18,56 @@ fn scheduled(view: &Entity<Explorer>, cx: &mut VisualTestContext) -> bool {
 }
 
 #[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn renaming_marks_the_new_row_and_forgets_deleted_names(cx: &mut TestAppContext) {
+    let root = r"C:\renamed";
+    let path = Path::new(root);
+    let fs = FakeFs::new();
+    fs.insert_dir(root, vec![file("before.txt", 1), dir("folder")]);
+    let shell = Arc::new(FakeShell::default());
+    apply_to_fake_fs(&fs, &shell);
+    let (view, cx) = setup(cx, fs.clone(), shell, root);
+    wait_until(cx, &view, "root", loaded(root));
+    wait_watcher(&fs, path);
+    change(cx, |s| s.recent_marks = true);
+    draws_marks(cx, "recent: ", &[]);
+    cx.simulate_keystrokes("end f2");
+    cx.simulate_input("after");
+    cx.simulate_keystrokes("enter");
+    wait_until(cx, &view, "rename", |v| {
+        names(v).contains(&"after.txt".to_owned())
+    });
+    draws_marks(cx, "recent: ", &[("after.txt", "Renamed")]);
+
+    // A completed folder rename can be reported after the watcher has updated the row.
+    cx.update(|_, cx| {
+        crate::explorer::remember_renames(&[(path.join("old"), path.join("folder"))], cx);
+    });
+    let both = [("after.txt", "Renamed"), ("folder", "Renamed")];
+    draws_marks(cx, "recent: ", &both);
+    // A tie at the clock's resolution prefers the file. Either way the two share one limit.
+    change(cx, |s| s.recent_limit = 1u32.try_into().unwrap());
+    refresh(cx);
+    let clocks = ["recent-badge-0", "recent-badge-1"]
+        .into_iter()
+        .filter(|&id| cx.debug_bounds(id).is_some())
+        .count();
+    assert_eq!(clocks, 1);
+    change(cx, |s| s.recent_limit = 3u32.try_into().unwrap());
+    draws_marks(cx, "recent: ", &both);
+    fs.remove(path, "after.txt");
+    fs.emit_changed(path, &["after.txt"]);
+    wait_until(cx, &view, "deleted", |v| view_names(v) == ["folder"]);
+    fs.add_file(path, "after.txt", 1);
+    fs.emit_changed(path, &["after.txt"]);
+    wait_until(cx, &view, "reused", |v| view_names(v).len() == 2);
+    draws_marks(cx, "recent: ", &[("folder", "Renamed")]);
+    change(cx, |s| s.recent_marks = false);
+    change(cx, |s| s.recent_marks = true);
+    draws_marks(cx, "recent: ", &[]);
+}
+
+#[gpui::test]
 fn the_range_and_limit_only_accept_positive_values_while_enabled(cx: &mut TestAppContext) {
     let amount = |cx: &mut VisualTestContext| {
         let screen = screen::Screen::read(cx);

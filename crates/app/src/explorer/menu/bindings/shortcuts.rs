@@ -32,9 +32,9 @@ pub(crate) fn shortcut_id<'a>(settings: &'a Settings, chord: &str) -> Option<&'a
 impl Change {
     pub(crate) fn for_key(settings: &Settings, row: Row, value: Option<String>, combo: bool) -> Self {
         if !combo {
-            return Self::new(settings, row, value);
+            return Self::new(row, value);
         }
-        let mut change = Self::new(settings, row, None);
+        let mut change = Self::new(row, None);
         change.combo = true;
         change.value = value.filter(|s| !s.is_empty());
         let Some(key) = &change.value else { return change };
@@ -67,7 +67,7 @@ impl Change {
 
     pub(crate) fn save_into(&self, settings: &mut Settings, swap: bool) {
         if !self.combo {
-            return self.save(&mut settings.menu_access_keys, swap);
+            return self.save(&mut settings.menu_access_keys);
         }
         let keys = &mut settings.menu_shortcuts;
         for id in self.taken.keys() {

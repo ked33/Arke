@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use gpui::{App, Context, KeyDownEvent, Keystroke, Subscription, Window};
 
-use super::access::{AccessHit, access_hit, shift_hit};
+use super::access::{AccessHit, shift_hit};
 use super::{
     MenuConfirm, MenuDismiss, MenuDown, MenuEnd, MenuEntry, MenuHome, MenuLeft, MenuRight, MenuUp,
 };
@@ -110,11 +110,23 @@ impl Explorer {
                     && !key.modifiers.modified()
                     && menu.tags.empty(cx)
                     && let Some(c) = super::bindings::letter(key.key_char.as_deref().unwrap_or(&key.key))
-                    && let AccessHit::Run(command @ super::MenuCommand::ToggleTag(_)) =
-                        access_hit(menu.level(menu.open.len()), menu.highlighted, c)
                 {
-                    this.update(cx, |view, cx| view.run_tag_row(command, cx));
-                    return true;
+                    match menu.access_hit(c) {
+                        AccessHit::Run(command @ super::MenuCommand::ToggleTag(_)) => {
+                            this.update(cx, |view, cx| view.run_tag_row(command, cx));
+                            return true;
+                        }
+                        AccessHit::Move(ix) => {
+                            this.update(cx, |view, cx| {
+                                if let Some(menu) = view.context_menu.open.as_mut() {
+                                    menu.highlight_by_key(ix);
+                                    cx.notify();
+                                }
+                            });
+                            return true;
+                        }
+                        _ => {}
+                    }
                 }
                 view.menu_keeps_from_others(key, window, cx)
             });
@@ -246,7 +258,7 @@ impl Explorer {
         if !self.folder_move(true, true, cx) { self.highlight_edge(true, cx); }
     }
 
-    /// A letter or digit: picks the row with that access key (`access_hit`), as Windows does.
+    /// A letter or digit: picks or cycles the rows with that access key, as Windows does.
     /// Shift counts as the letter; Ctrl and Alt make it a shortcut of something else.
     pub(super) fn menu_key(
         &mut self,
@@ -277,10 +289,7 @@ impl Explorer {
             return;
         }
         cx.stop_propagation();
-        let hit = shift_hit(
-            access_hit(menu.level(menu.open.len()), menu.highlighted, typed),
-            mods.shift,
-        );
+        let hit = shift_hit(menu.access_hit(typed), mods.shift);
         match hit {
             AccessHit::Nothing => {}
             AccessHit::Run(command) => self.run_menu_command(command, window, cx),
@@ -290,6 +299,10 @@ impl Explorer {
                 self.enter_submenu(cx);
             }
             AccessHit::Move(ix) => menu.highlight_by_key(ix),
+            AccessHit::Button(ix, ax) => {
+                menu.highlight_by_key(ix);
+                menu.action = ax;
+            }
         }
     }
 

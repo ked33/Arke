@@ -402,10 +402,8 @@ fn expand_entry(entries: &[MenuEntry]) -> MenuEntry {
     row
 }
 
-/// A button of the icon row whose letter an enabled row of the same menu has keeps no letter: the key
-/// only highlights the row (`access_hit`), so underlining it on the button would promise too much.
-/// Nor does one whose letter another button has: neither would run. Only the buttons `which` picks
-/// give theirs up, to the others and to the ones before them.
+/// Keep automatically assigned button keys distinct from the other defaults.
+/// Explicit overrides are applied afterwards and can share a key with each other.
 fn drop_shadowed_button_keys(entries: &mut [MenuEntry], which: impl Fn(&MenuItem) -> bool) {
     let mut taken: Vec<Access> = entries
         .iter()

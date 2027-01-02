@@ -42,9 +42,9 @@ use windows::Win32::Foundation::{
     INVALID_HANDLE_VALUE, NO_ERROR,
 };
 use windows::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_ACTION_REMOVED, FILE_ACTION_RENAMED_OLD_NAME, FILE_ATTRIBUTE_DIRECTORY,
-    FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OVERLAPPED,
-    FILE_LIST_DIRECTORY, FILE_NOTIFY_CHANGE, FILE_NOTIFY_CHANGE_ATTRIBUTES,
+    CreateFileW, FILE_ACTION_REMOVED, FILE_ACTION_RENAMED_NEW_NAME, FILE_ACTION_RENAMED_OLD_NAME,
+    FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS,
+    FILE_FLAG_OVERLAPPED, FILE_LIST_DIRECTORY, FILE_NOTIFY_CHANGE, FILE_NOTIFY_CHANGE_ATTRIBUTES,
     FILE_NOTIFY_CHANGE_CREATION, FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME,
     FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SECURITY, FILE_NOTIFY_CHANGE_SIZE,
     FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_STANDARD_INFO,
@@ -188,12 +188,18 @@ fn plain_only() -> &'static Mutex<std::collections::HashSet<String>> {
 /// once, and plain records are read from then on (instead of a relist after every change).
 fn read_records(records: Records, raw: &[u8], root: &Path) -> (Read, Records) {
     match records {
-        Records::Plain => (Read::Paths(changed_paths(raw, root)), Records::Plain),
+        Records::Plain => {
+            let (paths, pairs) = changed_paths(raw, root);
+            (Read::Paths(paths, pairs), Records::Plain)
+        }
         Records::Extended { .. } => match extended_records(raw) {
-            Some(records) => (
-                Read::Changes(changes_of(records, root)),
-                Records::Extended { confirmed: true },
-            ),
+            Some(records) => {
+                let (changes, pairs) = changes_of(records, root);
+                (
+                    Read::Changes(changes, pairs),
+                    Records::Extended { confirmed: true },
+                )
+            }
             None => (Read::Rescan, Records::Plain),
         },
     }
@@ -469,9 +475,9 @@ enum Read {
     /// Changes were lost (the buffer overflowed): the folder has to be listed again.
     Rescan,
     /// Plain records: the paths named.
-    Paths(Vec<PathBuf>),
+    Paths(Vec<PathBuf>, Vec<usize>),
     /// Extended records.
-    Changes(Vec<Change>),
+    Changes(Vec<Change>, Vec<usize>),
 }
 
 /// One watch, as its port's thread sees it.
@@ -710,16 +716,19 @@ impl Slot {
     fn deliver(&self, read: Read) {
         let call = || match (&self.sink, read) {
             (Sink::Paths(on_event), Read::Rescan) => on_event(WatchEvent::Rescan),
-            (Sink::Paths(on_event), Read::Paths(paths)) => on_event(WatchEvent::Changed(paths)),
-            (Sink::Paths(on_event), Read::Changes(changes)) => on_event(WatchEvent::Changed(
+            (Sink::Paths(on_event), Read::Paths(paths, _)) => on_event(WatchEvent::Changed(paths)),
+            (Sink::Paths(on_event), Read::Changes(changes, _)) => on_event(WatchEvent::Changed(
                 changes.iter().map(|c| c.path().to_path_buf()).collect(),
             )),
             (Sink::Changes(on_change), Read::Rescan) => on_change(ChangeEvent::Rescan),
-            (Sink::Changes(on_change), Read::Paths(paths)) => on_change(ChangeEvent::Changed(
-                paths.into_iter().map(Change::Unknown).collect(),
-            )),
-            (Sink::Changes(on_change), Read::Changes(changes)) => {
-                on_change(ChangeEvent::Changed(changes));
+            (Sink::Changes(on_change), Read::Paths(paths, pairs)) => {
+                on_change(changed(
+                    paths.into_iter().map(Change::Unknown).collect(),
+                    pairs,
+                ));
+            }
+            (Sink::Changes(on_change), Read::Changes(changes, pairs)) => {
+                on_change(changed(changes, pairs));
             }
         };
         if std::panic::catch_unwind(std::panic::AssertUnwindSafe(call)).is_err() {
@@ -728,8 +737,34 @@ impl Slot {
     }
 }
 
+fn changed(changes: Vec<Change>, pairs: Vec<usize>) -> ChangeEvent {
+    if pairs.is_empty() {
+        ChangeEvent::Changed(changes)
+    } else {
+        ChangeEvent::WithRenames(changes, pairs)
+    }
+}
+
+/// Only trust an adjacent OLD_NAME / NEW_NAME in the same read. An addition after
+/// a deletion, a move across directories or an incomplete pair isn't a rename.
+#[derive(Default)]
+struct RenamePairs {
+    old: bool,
+    indices: Vec<usize>,
+}
+
+impl RenamePairs {
+    fn record(&mut self, ix: usize, action: u32) {
+        if self.old && action == FILE_ACTION_RENAMED_NEW_NAME.0 {
+            self.indices.push(ix);
+        }
+        self.old = action == FILE_ACTION_RENAMED_OLD_NAME.0;
+    }
+}
+
 /// Paths named in a buffer of `FILE_NOTIFY_INFORMATION` records.
-fn changed_paths(raw: &[u8], root: &Path) -> Vec<PathBuf> {
+fn changed_paths(raw: &[u8], root: &Path) -> (Vec<PathBuf>, Vec<usize>) {
+    let mut pairs = RenamePairs::default();
     const HEADER: usize = 12; // NextEntryOffset, Action, FileNameLength
     let mut paths = Vec::new();
     let mut at = 0usize;
@@ -738,13 +773,14 @@ fn changed_paths(raw: &[u8], root: &Path) -> Vec<PathBuf> {
         let Some(name) = raw.get(start..start + name_bytes as usize) else {
             break;
         };
+        pairs.record(paths.len(), u32_at(raw, at + 4).unwrap_or_default());
         paths.push(root.join(OsString::from_wide(&utf16(name))));
         if next == 0 {
             break;
         }
         at += next as usize;
     }
-    paths
+    (paths, pairs.indices)
 }
 
 fn u32_at(raw: &[u8], at: usize) -> Option<u32> {
@@ -833,10 +869,13 @@ fn extended_records(raw: &[u8]) -> Option<Vec<ExtendedRecord>> {
 /// [`Change::Removed`]; the others are described as the records have them, except that a name
 /// with a `~` may be a short 8.3 name (the item is listed under its long one), and a record
 /// without attributes describes nothing: those are [`Change::Unknown`], to be looked up.
-fn changes_of(records: Vec<ExtendedRecord>, root: &Path) -> Vec<Change> {
-    records
+fn changes_of(records: Vec<ExtendedRecord>, root: &Path) -> (Vec<Change>, Vec<usize>) {
+    let mut pairs = RenamePairs::default();
+    let changes = records
         .into_iter()
-        .map(|record| {
+        .enumerate()
+        .map(|(ix, record)| {
+            pairs.record(ix, record.action);
             let path = root.join(OsString::from_wide(&record.name));
             if record.action == FILE_ACTION_REMOVED.0
                 || record.action == FILE_ACTION_RENAMED_OLD_NAME.0
@@ -852,7 +891,8 @@ fn changes_of(records: Vec<ExtendedRecord>, root: &Path) -> Vec<Change> {
                 _ => Change::Unknown(path),
             }
         })
-        .collect()
+        .collect();
+    (changes, pairs.indices)
 }
 
 impl ExtendedRecord {
@@ -1290,13 +1330,25 @@ mod tests {
         };
         record(24, "ab.txt", &mut raw); // 12 + 12 bytes
         record(0, "新しい", &mut raw);
-        let paths = changed_paths(&raw, Path::new(r"C:\w"));
+        let (paths, pairs) = changed_paths(&raw, Path::new(r"C:\w"));
+        assert!(pairs.is_empty());
         assert_eq!(
             paths,
             [PathBuf::from(r"C:\w\ab.txt"), PathBuf::from(r"C:\w\新しい")]
         );
         // A truncated record ends the list instead of reading past the buffer.
-        assert_eq!(changed_paths(&raw[..30], Path::new(r"C:\w")).len(), 1);
+        assert_eq!(changed_paths(&raw[..30], Path::new(r"C:\w")).0.len(), 1);
+        for (old, new, paired) in [
+            (4u32, 5u32, true),
+            (2, 1, false),
+            (3, 5, false),
+            (4, 3, false),
+        ] {
+            raw[4..8].copy_from_slice(&old.to_le_bytes());
+            raw[28..32].copy_from_slice(&new.to_le_bytes());
+            let (_, pairs) = changed_paths(&raw, Path::new(r"C:\w"));
+            assert_eq!(pairs == [1], paired);
+        }
     }
 
     /// The large-fetch listing gives exactly what std's listing does: names, kinds (a junction is
@@ -1751,7 +1803,8 @@ mod tests {
         let records = extended_records(&raw).unwrap();
         assert_eq!(records.len(), 8);
         let root = Path::new(r"C:\w");
-        let changes = changes_of(records, root);
+        let (changes, pairs) = changes_of(records, root);
+        assert_eq!(pairs, [3]);
         let time = |t: u64| filetime(t as u32, (t >> 32) as u32);
 
         let Change::Present(path, entry) = &changes[0] else {
@@ -1904,7 +1957,7 @@ mod tests {
         let on_change: ChangeCallback = Box::new(move |event| {
             let _ = tell.send(match event {
                 ChangeEvent::Rescan => None,
-                ChangeEvent::Changed(changes) => Some(
+                ChangeEvent::Changed(changes) | ChangeEvent::WithRenames(changes, _) => Some(
                     changes
                         .iter()
                         .map(|c| c.path().to_path_buf())
@@ -1993,17 +2046,17 @@ mod tests {
         assert_eq!(records, Records::Plain);
         let (read, records) = read_records(records, &plain, root);
         assert!(
-            matches!(&read, Read::Paths(p) if p == &[root.join("a.txt")]),
+            matches!(&read, Read::Paths(p, _) if p == &[root.join("a.txt")]),
             "read as paths"
         );
         assert_eq!(records, Records::Plain);
         let (read, _) = read_records(records, &plain, root);
-        assert!(matches!(read, Read::Paths(_)), "no second relist");
+        assert!(matches!(read, Read::Paths(..)), "no second relist");
 
         // Readable at first, then not.
         let good = record(1, "b.txt", 1, 0x20, 0, true);
         let (read, records) = read_records(Records::Extended { confirmed: false }, &good, root);
-        assert!(matches!(&read, Read::Changes(c) if c.len() == 1));
+        assert!(matches!(&read, Read::Changes(c, _) if c.len() == 1));
         assert_eq!(records, Records::Extended { confirmed: true });
         let (read, records) = read_records(records, &plain, root);
         assert!(matches!(read, Read::Rescan));
@@ -2036,7 +2089,7 @@ mod tests {
         let seen: Arc<Mutex<Vec<Change>>> = Arc::default();
         let sink = Arc::clone(&seen);
         let on_change: ChangeCallback = Box::new(move |event| {
-            if let ChangeEvent::Changed(changes) = event {
+            if let ChangeEvent::Changed(changes) | ChangeEvent::WithRenames(changes, _) = event {
                 sink.lock().extend(changes);
             }
         });
@@ -2101,7 +2154,7 @@ mod tests {
         let seen: Arc<Mutex<Vec<Change>>> = Arc::default();
         let sink = Arc::clone(&seen);
         let on_change: ChangeCallback = Box::new(move |event| {
-            if let ChangeEvent::Changed(changes) = event {
+            if let ChangeEvent::Changed(changes) | ChangeEvent::WithRenames(changes, _) = event {
                 sink.lock().extend(changes);
             }
         });

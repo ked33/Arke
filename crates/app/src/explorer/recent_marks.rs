@@ -1,5 +1,10 @@
-//! Clocks on items in the directory being displayed. The listing already has both times.
+//! Clocks on items in the directory being displayed, including observed renames.
 //! Rank the listing once, then check just the rows being measured or drawn against its cutoff.
+
+mod renames;
+pub(super) use renames::History;
+use renames::Times;
+pub(crate) use renames::remember_renames;
 
 use std::cell::Cell;
 use std::cmp::Reverse;
@@ -9,7 +14,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use arke_core::Entry;
 use arke_core::pace::Pace;
-use arke_core::service::ListingWake;
+use arke_core::service::{ListingWake, RenameWatch};
 use gpui::{Context, Subscription, Task, Window};
 
 use super::groups::ListOf;
@@ -27,6 +32,7 @@ impl gpui::Global for ClockAdjusted {}
 pub(super) enum Kind {
     Created,
     Modified,
+    Renamed,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -36,11 +42,22 @@ pub(super) struct Mark {
 }
 
 impl Mark {
-    fn of(entry: &Entry, now: SystemTime, period: Duration) -> Option<Self> {
+    fn of(
+        entry: &Entry,
+        now: SystemTime,
+        period: Duration,
+        renamed: Option<&Times>,
+    ) -> Option<Self> {
         // A future time mustn't mask the other, valid one. A copy may keep an old write time.
         let created = entry.created.filter(|&time| time <= now);
         let modified = entry.modified.filter(|&time| time <= now);
-        let (kind, time) = if created >= modified {
+        let renamed = renamed
+            .and_then(|times| times.get(&entry.name))
+            .copied()
+            .filter(|&t| t <= now);
+        let (kind, time) = if renamed > created.max(modified) {
+            (Kind::Renamed, renamed?)
+        } else if created >= modified {
             (Kind::Created, created?)
         } else {
             (Kind::Modified, modified?)
@@ -60,6 +77,7 @@ impl Mark {
         match self.kind {
             Kind::Created => t!("recent_marks.created", time = time).into_owned(),
             Kind::Modified => t!("recent_marks.modified", time = time).into_owned(),
+            Kind::Renamed => t!("recent_marks.renamed", time = time).into_owned(),
         }
     }
 }
@@ -73,7 +91,13 @@ struct Cutoff {
 }
 
 impl Cutoff {
-    fn of(entries: &[Entry], now: SystemTime, period: Duration, limit: usize) -> Self {
+    fn of(
+        entries: &[Entry],
+        now: SystemTime,
+        period: Duration,
+        limit: usize,
+        renamed: Option<&Times>,
+    ) -> Self {
         if entries.len() <= limit {
             return Self::default();
         }
@@ -87,7 +111,7 @@ impl Cutoff {
                     next = Some(time);
                 }
             }
-            let Some(mark) = Mark::of(entry, now, period) else {
+            let Some(mark) = Mark::of(entry, now, period, renamed) else {
                 continue;
             };
             let rank = mark.rank(entry);
@@ -141,6 +165,11 @@ pub(super) struct Frame {
     cutoff: Option<Cutoff>,
     ranking: Option<Task<()>>,
     schedule: Schedule,
+    renamed: Option<Arc<Times>>,
+    _watch: RenameWatch,
+    tree_watches: Vec<RenameWatch>,
+    watched_tree: Option<u64>,
+    _renames: Subscription,
     _clock: Subscription,
     _resume: Subscription,
     _closed: Subscription,
@@ -153,6 +182,7 @@ impl Frame {
         now: SystemTime,
         sampled: Instant,
         period: Duration,
+        watch: RenameWatch,
         window: &Window,
         cx: &mut Context<Explorer>,
     ) -> Self {
@@ -167,6 +197,11 @@ impl Frame {
             cutoff: None,
             ranking: None,
             schedule: Schedule::default(),
+            renamed: None,
+            _watch: watch,
+            tree_watches: Vec::new(),
+            watched_tree: None,
+            _renames: cx.observe_global::<History>(Explorer::recent_renames_changed),
             _clock: cx.observe_global::<ClockAdjusted>(Explorer::recalibrate_recent),
             _resume: cx.on_system_wake(move |cx| {
                 let _ = pane.update(cx, Explorer::recalibrate_recent);
@@ -182,9 +217,6 @@ impl Frame {
     }
 
     fn rank(&mut self, entries: Arc<Vec<Entry>>, limit: usize, cx: &mut Context<Explorer>) {
-        if self.list.as_ref().is_some_and(|list| list.is(&entries)) {
-            return;
-        }
         self.list = Some(ListOf::new(&entries));
         self.ranking = None;
         if entries.len() <= limit {
@@ -195,7 +227,12 @@ impl Frame {
         // Avoid a frame with no badges in small folders. Large folders use GPUI's existing
         // executor. Replacing the listing or dropping this frame cancels its pending task.
         let count = entries.len();
-        let rank = move || RANK_PACE.time(count, || Cutoff::of(&entries, now, period, limit));
+        let renamed = self.renamed.clone();
+        let rank = move || {
+            RANK_PACE.time(count, || {
+                Cutoff::of(&entries, now, period, limit, renamed.as_deref())
+            })
+        };
         if RANK_PACE.fits(count) {
             #[cfg(test)]
             self.visits.set(count);
@@ -224,7 +261,7 @@ impl Frame {
         let cutoff = self.cutoff.as_ref()?;
         #[cfg(test)]
         self.visits.set(self.visits.get() + 1);
-        let mark = Mark::of(entry, self.now, self.period)?;
+        let mark = Mark::of(entry, self.now, self.period, self.renamed.as_deref())?;
         cutoff.includes(entry, mark).then_some(mark)
     }
 
@@ -307,9 +344,17 @@ impl Explorer {
         };
         let now = SystemTime::now();
         let sampled = Instant::now();
-        let frame = self
-            .recent
-            .get_or_insert_with(|| Box::new(Frame::new(now, sampled, period, window, cx)));
+        History::expire(now, period, cx);
+        let mut frame = self.recent.take().unwrap_or_else(|| {
+            Box::new(Frame::new(
+                now,
+                sampled,
+                period,
+                self.dir_service.watch_renames(),
+                window,
+                cx,
+            ))
+        });
         let next = frame.cutoff.as_ref().and_then(|cutoff| cutoff.next);
         if now < frame.now || next.is_some_and(|at| at <= now) {
             frame.list = None;
@@ -320,7 +365,16 @@ impl Explorer {
         frame.schedule.earliest.set(None);
         #[cfg(test)]
         frame.visits.set(0);
-        frame.rank(entries, limit, cx);
+        if !frame.list.as_ref().is_some_and(|list| list.is(&entries)) {
+            frame.renamed = History::snapshot(self, cx);
+            let tree = self.tree_expanding().then(|| self.tree_revision());
+            if frame.watched_tree != tree {
+                self.watch_expanded_renames(&mut frame.tree_watches);
+                frame.watched_tree = tree;
+            }
+            frame.rank(entries, limit, cx);
+        }
+        self.recent = Some(frame);
         let pane = cx.weak_entity();
         cx.defer(move |cx| {
             let _ = pane.update(cx, |pane, _| {
@@ -357,9 +411,43 @@ impl Explorer {
     pub(super) fn recalibrate_recent(&mut self, cx: &mut Context<Self>) {
         if let Some(frame) = &mut self.recent {
             frame.schedule.pending = None;
+            frame.ranking = None;
             frame.list = None;
             self.list_flow.refit_columns();
             cx.notify();
+        }
+    }
+
+    /// An operation can finish after the new listing is already on screen. Its
+    /// identity alone is then insufficient to validate the ranking.
+    fn recent_renames_changed(&mut self, cx: &mut Context<Self>) {
+        let updated = History::snapshot(self, cx);
+        let Some(frame) = &mut self.recent else {
+            return;
+        };
+        // A deadline only removes expired records. As with creation/write
+        // times, this never promotes a row below the cutoff or changes widths.
+        if let (Some(old), Some(new)) = (&frame.renamed, &updated)
+            && Arc::ptr_eq(old, new)
+        {
+            return;
+        }
+        let changed = |times: &Option<Arc<Times>>, other: &Option<Arc<Times>>| {
+            times.as_ref().is_some_and(|times| {
+                times.iter().any(|(name, &time)| {
+                    other.as_ref().and_then(|other| other.get(name)) != Some(&time)
+                        && frame
+                            .now
+                            .duration_since(time)
+                            .ok()
+                            .is_none_or(|age| age < frame.period)
+                })
+            })
+        };
+        if changed(&updated, &frame.renamed) || changed(&frame.renamed, &updated) {
+            self.recalibrate_recent(cx);
+        } else {
+            frame.renamed = updated;
         }
     }
 
@@ -408,7 +496,7 @@ mod tests {
                 let entry = Entry::new("item", kind, 0, modified, 0)
                     .with_created(created)
                     .with_changed(Some(now));
-                Mark::of(&entry, now, period).map(|m| (m.kind, m.time))
+                Mark::of(&entry, now, period, None).map(|m| (m.kind, m.time))
             };
             assert_eq!(mark(None, None), None);
             assert_eq!(mark(None, Some(old)), None);
@@ -430,6 +518,43 @@ mod tests {
     }
 
     #[test]
+    fn a_rename_competes_with_creation_and_writes_and_expires_at_the_same_boundary() {
+        let period = Duration::from_secs(90);
+        let now = UNIX_EPOCH + period * 2;
+        let older = now - Duration::from_secs(1);
+        let entries = [
+            Entry::new("old", EntryKind::File, 1, Some(older), 0),
+            Entry::new("docs", EntryKind::Dir, 0, None, 0),
+            Entry::new("new", EntryKind::File, 1, None, 0).with_created(Some(older)),
+        ];
+        let times = Times::from([(Arc::from("docs"), now), (Arc::from("new"), now)]);
+        let cutoff = Cutoff::of(&entries, now, period, 1, Some(&times));
+        let mark = |entry| Mark::of(entry, now, period, Some(&times)).unwrap();
+        assert_eq!(mark(&entries[1]).kind, Kind::Renamed);
+        assert_eq!(mark(&entries[2]).kind, Kind::Renamed);
+        assert!(!cutoff.includes(&entries[0], mark(&entries[0])));
+        assert!(!cutoff.includes(&entries[1], mark(&entries[1])));
+        assert!(cutoff.includes(&entries[2], mark(&entries[2])));
+        assert_eq!(
+            Mark::of(&entries[1], now + period, period, Some(&times)),
+            None
+        );
+        assert_eq!(
+            Mark::of(&entries[2], older, period, Some(&times))
+                .unwrap()
+                .kind,
+            Kind::Created
+        );
+        let written = Entry::new("new", EntryKind::File, 1, Some(now + period), 0);
+        assert_eq!(
+            Mark::of(&written, now + period, period, Some(&times))
+                .unwrap()
+                .kind,
+            Kind::Modified
+        );
+    }
+
+    #[test]
     fn cutoff_shares_one_limit_and_does_not_fill_it_with_expired_items() {
         let period = Duration::from_secs(600);
         let now = UNIX_EPOCH + period * 2;
@@ -444,11 +569,11 @@ mod tests {
             Entry::new("unknown", EntryKind::File, 0, None, 0),
         ];
         let marked = |limit, at| {
-            let cutoff = Cutoff::of(&entries, at, period, limit);
+            let cutoff = Cutoff::of(&entries, at, period, limit, None);
             entries
                 .iter()
                 .filter_map(|entry| {
-                    let mark = Mark::of(entry, at, period)?;
+                    let mark = Mark::of(entry, at, period, None)?;
                     cutoff.includes(entry, mark).then_some(entry.name.as_ref())
                 })
                 .collect::<Vec<_>>()
@@ -457,7 +582,7 @@ mod tests {
         assert_eq!(marked(2, now), ["z", "a"]);
         assert_eq!(marked(3, now), ["folder", "z", "a"]);
         assert_eq!(marked(usize::MAX, now), marked(3, now));
-        assert_eq!(Cutoff::of(&entries, now, period, 1).next, Some(soon));
+        assert_eq!(Cutoff::of(&entries, now, period, 1, None).next, Some(soon));
         assert_eq!(marked(1, soon), ["future"]);
         assert_eq!(marked(3, now + period), ["future"]);
     }

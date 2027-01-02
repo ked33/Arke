@@ -133,6 +133,7 @@ pub(crate) fn follow_own_renames(pairs: &[(PathBuf, PathBuf)], cx: &mut App) {
     if pairs.is_empty() {
         return;
     }
+    crate::explorer::remember_renames(pairs, cx);
     let renames = Renames::new(pairs.iter().map(|(from, to)| (&**from, &**to)));
     SettingsStore::global(cx).update(cx, |store, cx| {
         store.update(|settings| settings.follow_renames(&renames), cx);

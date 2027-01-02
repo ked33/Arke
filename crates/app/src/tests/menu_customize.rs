@@ -798,7 +798,7 @@ fn the_icon_rows_buttons_take_the_keyboard(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn editing_an_access_key_handles_conflicts_and_undo(cx: &mut TestAppContext) {
+fn editing_a_shared_access_key_changes_only_its_row_and_supports_undo(cx: &mut TestAppContext) {
     let cx = menu_order_page(cx);
     on_row(cx, "menu-editor-access");
     on_row(cx, "access-key-cut");
@@ -812,20 +812,21 @@ fn editing_an_access_key_handles_conflicts_and_undo(cx: &mut TestAppContext) {
     on_row(cx, "access-key-cut");
     cx.simulate_keystrokes("9");
     refresh(cx);
-    assert_eq!(settings(cx).menu_access_keys["cut"], "8");
-    on_row(cx, "access-swap");
-    let swapped = settings(cx).menu_access_keys;
-    assert_eq!(swapped["cut"], "9");
-    assert_eq!(swapped["copy"], "8");
+    let shared = settings(cx).menu_access_keys;
+    assert_eq!(shared["cut"], "9");
+    assert_eq!(shared["copy"], "9");
+    assert!(cx.debug_bounds("access-swap").is_none());
+    assert!(cx.debug_bounds("access-take").is_none());
     on_row(cx, "access-key-copy");
     cx.simulate_keystrokes("backspace");
     refresh(cx);
     assert_eq!(settings(cx).menu_access_keys["copy"], "");
     cx.simulate_keystrokes("ctrl-z");
     refresh(cx);
-    assert_eq!(settings(cx).menu_access_keys, swapped);
+    assert_eq!(settings(cx).menu_access_keys, shared);
     on_row(cx, "access-reset-copy");
     assert!(!settings(cx).menu_access_keys.contains_key("copy"));
+    assert_eq!(settings(cx).menu_access_keys["cut"], "9");
 }
 
 #[gpui::test]

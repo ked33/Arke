@@ -147,6 +147,9 @@ impl Change {
 pub enum ChangeEvent {
     /// These items changed; later changes of one path supersede earlier ones.
     Changed(Vec<Change>),
+    /// Same ordered changes, with indices of the new names in adjacent old/new
+    /// rename pairs. Keep indices, not extra copies of the paths, until batching.
+    WithRenames(Vec<Change>, Vec<usize>),
     /// Events were lost (buffer overflow etc.); relist the directory.
     Rescan,
 }
@@ -911,7 +914,7 @@ mod tests {
             let event = rx
                 .recv_timeout(left)
                 .expect("the folder is watched again after the hold");
-            if let ChangeEvent::Changed(changes) = event
+            if let ChangeEvent::Changed(changes) | ChangeEvent::WithRenames(changes, _) = event
                 && changes
                     .iter()
                     .any(|c| c.path().file_name() == Some(std::ffi::OsStr::new("after.txt")))

@@ -119,49 +119,77 @@ pub(crate) enum AccessHit {
     Open(usize),
     /// Several rows have it: the highlight goes to this one, the next after the highlighted row.
     Move(usize),
+    /// A shared key selected one button of the icon row.
+    Button(usize, usize),
 }
 
-/// Looks `typed` up among the access keys of `entries` (a menu level), whose row `highlighted` is
-/// highlighted. Disabled rows are skipped. Icon buttons count too, but only a lone match runs
-/// them: the highlight can't rest on a button.
+impl super::ContextMenu {
+    pub(super) fn access_hit(&self, typed: char) -> AccessHit {
+        let depth = self.open.len();
+        resolve_access(
+            self.level(depth),
+            self.highlighted,
+            self.action,
+            self.icon_row_on_top(depth),
+            typed,
+        )
+    }
+}
+
+#[cfg(test)]
 pub(crate) fn access_hit(
     entries: &[MenuEntry],
     highlighted: Option<usize>,
     typed: char,
 ) -> AccessHit {
-    let has = |access: Option<Access>| access.is_some_and(|a| a.matches(typed));
-    let mut rows: Vec<usize> = Vec::new();
-    let mut buttons: Vec<MenuCommand> = Vec::new();
-    for (ix, entry) in entries.iter().enumerate() {
-        match entry {
-            MenuEntry::Item(i) if i.enabled && has(i.access) => rows.push(ix),
+    resolve_access(entries, highlighted, 0, false, typed)
+}
+
+/// Order by the position actually drawn. Icons can be above or below the other rows.
+fn resolve_access(
+    entries: &[MenuEntry],
+    highlighted: Option<usize>,
+    action: usize,
+    icons_first: bool,
+    typed: char,
+) -> AccessHit {
+    let has = move |access: Option<Access>| access.is_some_and(|a| a.matches(typed));
+    let current = highlighted.and_then(|ix| {
+        let icon = matches!(entries.get(ix)?, MenuEntry::Actions(_));
+        Some((icon != icons_first, ix, icon.then_some(action)))
+    });
+    let positions = entries.iter().enumerate().flat_map(|(ix, entry)| {
+        let mut buttons: &[super::MenuItem] = &[];
+        let row = match entry {
+            MenuEntry::Item(i) => i.enabled && has(i.access),
             MenuEntry::Submenu {
-                enabled: true,
-                access,
-                ..
-            } if has(*access) => rows.push(ix),
-            MenuEntry::Actions(items) => buttons.extend(
-                items
-                    .iter()
-                    .filter(|i| i.enabled && has(i.access))
-                    .map(|i| i.command),
-            ),
-            _ => {}
-        }
+                enabled, access, ..
+            } => *enabled && has(*access),
+            MenuEntry::Actions(items) => {
+                buttons = items.as_slice();
+                false
+            }
+            MenuEntry::Separator => false,
+        };
+        let row = row.then_some((icons_first, ix, None));
+        row.into_iter()
+            .chain(buttons.iter().enumerate().filter_map(move |(ax, i)| {
+                (i.enabled && has(i.access)).then_some((!icons_first, ix, Some(ax)))
+            }))
+    });
+    let Some(((_, ix, button), unique)) = super::bindings::access_target(positions, current) else {
+        return AccessHit::Nothing;
+    };
+    if !unique {
+        return button.map_or(AccessHit::Move(ix), |ax| AccessHit::Button(ix, ax));
     }
-    match (rows.as_slice(), buttons.as_slice()) {
-        ([], [command]) => AccessHit::Run(*command),
-        ([ix], []) => match &entries[*ix] {
-            MenuEntry::Item(i) => AccessHit::Run(i.command),
-            _ => AccessHit::Open(*ix),
-        },
-        ([first, ..], _) => {
-            let next = highlighted
-                .and_then(|h| rows.iter().copied().find(|&ix| ix > h))
-                .unwrap_or(*first);
-            AccessHit::Move(next)
+    match &entries[ix] {
+        MenuEntry::Item(i) => AccessHit::Run(i.command),
+        MenuEntry::Submenu { .. } => AccessHit::Open(ix),
+        MenuEntry::Actions(items) => {
+            button.map_or(AccessHit::Nothing, |ax| AccessHit::Run(items[ax].command))
         }
-        _ => AccessHit::Nothing,
+        MenuEntry::Separator => AccessHit::Nothing,
     }
 }
 
@@ -552,8 +580,8 @@ mod access_tests {
                     };
                     // Unicode lower case: a Russian letter is Cyrillic, not ASCII.
                     let letter = letter.to_lowercase().next().unwrap_or(letter);
-                    // A row may share its letter with a top-row button: the letter only
-                    // highlights the row (`access_hit`). Two rows or two buttons may not.
+                    // Defaults shared by a row and a button are resolved in decorate.
+                    // Explicit user overrides are independent of these translations.
                     let is_button = |n: &str| BUTTONS.contains(&n);
                     let button = is_button(name);
                     if let Some((_, other)) = seen
@@ -919,6 +947,38 @@ mod access_tests {
         // A row and a button with the same key: the row takes the highlight, nothing runs.
         let entries = [keyed("Cut all", 't', C::Open), buttons];
         assert_eq!(access_hit(&entries, None, 't'), AccessHit::Move(0));
+    }
+
+    #[test]
+    fn shared_keys_cycle_between_buttons_rows_and_submenus_in_display_order() {
+        use MenuCommand as C;
+        let entries = [
+            keyed("Copy path", 'c', C::CopyPath),
+            submenu("Choices", 'C', true),
+            MenuEntry::Actions(vec![
+                button("Copy", 'c', C::Copy, true),
+                button("Disabled", 'c', C::Delete, false),
+                button("Cut", 'C', C::Cut, true),
+            ]),
+        ];
+        let hit = |row, ax, top| resolve_access(&entries, row, ax, top, 'c');
+        assert_eq!(hit(None, 0, true), AccessHit::Button(2, 0));
+        assert_eq!(hit(Some(2), 0, true), AccessHit::Button(2, 2));
+        assert_eq!(hit(Some(2), 2, true), AccessHit::Move(0));
+        assert_eq!(hit(Some(0), 0, true), AccessHit::Move(1));
+        assert_eq!(hit(Some(1), 0, true), AccessHit::Button(2, 0));
+        assert_eq!(hit(None, 0, false), AccessHit::Move(0));
+        assert_eq!(hit(Some(1), 0, false), AccessHit::Button(2, 0));
+        assert_eq!(hit(Some(2), 2, false), AccessHit::Move(0));
+        let buttons = &entries[2..];
+        assert_eq!(
+            resolve_access(buttons, Some(0), 0, true, 'C'),
+            AccessHit::Button(0, 2)
+        );
+        assert_eq!(
+            resolve_access(buttons, Some(0), 2, true, 'C'),
+            AccessHit::Button(0, 0)
+        );
     }
 
     #[test]

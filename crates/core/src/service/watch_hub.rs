@@ -131,6 +131,9 @@ pub(super) struct Watched {
     guard: Option<Box<dyn Send>>,
     /// Names changed since the last batch, with the latest change of each.
     pending: HashMap<OsString, Change>,
+    /// Ordered pairs, independent of the last-change-wins map. Flush with the
+    /// delta so a bulk rename does not wake the UI once per kernel read.
+    renames: Vec<(PathBuf, PathBuf)>,
     first_pending: Option<Instant>,
     last_event: Instant,
     rescan: bool,
@@ -148,6 +151,7 @@ impl Watched {
             show_hidden,
             guard: None,
             pending: HashMap::new(),
+            renames: Vec::new(),
             first_pending: None,
             last_event: Instant::now(),
             rescan: false,
@@ -172,22 +176,59 @@ impl Watched {
     }
 
     fn record(&mut self, event: ChangeEvent, now: Instant) {
-        match event {
-            ChangeEvent::Changed(changes) => {
-                for change in changes {
-                    let path = change.path();
-                    if path.parent() == Some(self.dir.as_path())
-                        && let Some(name) = path.file_name()
-                    {
-                        self.rescan |= matches!(change, Change::Removed(_)) && gone_unnamed(name);
-                        self.pending.insert(name.to_os_string(), change);
+        let changes = match event {
+            ChangeEvent::Changed(changes) => changes,
+            ChangeEvent::WithRenames(changes, indices) => {
+                if self.job.watch_stop.lock().rename_listeners != 0 {
+                    for ix in indices {
+                        let Some(to) = changes.get(ix).map(Change::path) else {
+                            continue;
+                        };
+                        let Some(from) = ix
+                            .checked_sub(1)
+                            .and_then(|i| changes.get(i))
+                            .map(Change::path)
+                        else {
+                            continue;
+                        };
+                        if from.parent() == Some(self.dir.as_path())
+                            && to.parent() == Some(self.dir.as_path())
+                            && from.file_name() != to.file_name()
+                        {
+                            self.renames.push((from.to_path_buf(), to.to_path_buf()));
+                            if self.renames.len() == WATCH_MAX_BATCH {
+                                self.send_renames();
+                            }
+                        }
                     }
                 }
+                changes
             }
-            ChangeEvent::Rescan => self.rescan = true,
+            ChangeEvent::Rescan => {
+                self.rescan = true;
+                Vec::new()
+            }
+        };
+        for change in changes {
+            let path = change.path();
+            if path.parent() == Some(self.dir.as_path())
+                && let Some(name) = path.file_name()
+            {
+                self.rescan |= matches!(change, Change::Removed(_)) && gone_unnamed(name);
+                self.pending.insert(name.to_os_string(), change);
+            }
         }
         self.last_event = now;
         self.first_pending.get_or_insert(now);
+    }
+
+    fn send_renames(&mut self) {
+        if !self.renames.is_empty() {
+            self.job.send(IoEvent::Renamed {
+                generation: self.job.generation,
+                pairs: std::mem::take(&mut self.renames),
+            });
+        }
     }
 
     /// Sends the pending batch: a relist if changes were lost or there are too many (unless the
@@ -202,6 +243,7 @@ impl Watched {
         relists: &mut Relists,
     ) {
         self.first_pending = None;
+        self.send_renames();
         if self.pending.len() > WATCH_MAX_BATCH {
             self.pending.clear();
             self.rescan = true;

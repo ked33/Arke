@@ -2001,6 +2001,29 @@ fn icon_labels() -> [String; 4] {
     ["menu.cut", "menu.copy", "menu.rename", "menu.delete"].map(|key| t!(key).to_string())
 }
 
+#[gpui::test]
+fn two_icon_buttons_can_share_an_access_key_until_enter(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\m", vec![file("a.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\m");
+    wait_until(cx, &view, "load", loaded(r"C:\m"));
+    super::kit::change(cx, |s| {
+        s.menu_access_keys.insert("cut".into(), "8".into());
+        s.menu_access_keys.insert("copy".into(), "8".into());
+    });
+    right_click(&view, cx, Some(0));
+    let [cut, copy, _, _] = icon_labels();
+    assert_eq!(after_keys(cx, "8"), cut);
+    assert_eq!(after_keys(cx, "8"), copy);
+    assert_eq!(after_keys(cx, "8"), cut);
+    assert_eq!(after_keys(cx, "8"), copy);
+    assert!(shell.clipboard().is_none());
+    cx.simulate_keystrokes("enter");
+    wait_shell_in(cx, "Enter pressed Copy", || shell.clipboard().is_some());
+    assert!(view.read_with(cx, |v, _| v.context_menu.open.is_none()));
+}
+
 /// The highlighted row after pressing `keys`.
 fn after_keys(cx: &mut VisualTestContext, keys: &str) -> String {
     cx.simulate_keystrokes(keys);

@@ -224,9 +224,9 @@ fn keys_open_give_access_to_and_run_only_its_loaded_command(cx: &mut TestAppCont
     cx.simulate_keystrokes("escape escape escape");
     super::kit::change(cx, |s| {
         for row in [parent, child] {
-            let change = Change::new(s, row, Some("8".into()));
+            let change = Change::new(row, Some("8".into()));
             assert!(change.taken.is_empty());
-            change.save(&mut s.menu_access_keys, false);
+            change.save(&mut s.menu_access_keys);
         }
     });
     for expanded in [false, true] {

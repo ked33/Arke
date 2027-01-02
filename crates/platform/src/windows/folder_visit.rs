@@ -288,7 +288,9 @@ fn names_folder(change: &Change, folder: &str) -> bool {
 fn about_folder(event: &ChangeEvent, folder: &str) -> bool {
     match event {
         ChangeEvent::Rescan => true,
-        ChangeEvent::Changed(changes) => changes.iter().any(|c| names_folder(c, folder)),
+        ChangeEvent::Changed(changes) | ChangeEvent::WithRenames(changes, _) => {
+            changes.iter().any(|c| names_folder(c, folder))
+        }
     }
 }
 

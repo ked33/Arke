@@ -152,7 +152,7 @@ fn conflict_row(panel: &Panel, change: &Change, cx: &App) -> AnyElement {
             // Re-check in case another window changed the layout or a binding in the meantime.
             let settings = &SettingsStore::global(cx).read(cx).settings;
             let now = Change::for_key(settings, pending.row.clone(), pending.value.clone(), pending.combo);
-            if now.taken == pending.taken && now.swap == pending.swap && now.swap_chord == pending.swap_chord {
+            if now.taken == pending.taken && now.swap_chord == pending.swap_chord {
                 focus_page(&panel, window, cx);
                 save(&panel, &now, swap, cx);
             } else {
@@ -161,9 +161,10 @@ fn conflict_row(panel: &Panel, change: &Change, cx: &App) -> AnyElement {
         }
     };
     let cancel_panel = panel.clone();
-    let old = change.swap.map(|c| c.to_string()).or_else(|| {
-        change.swap_chord.as_deref().map(|key| crate::commands::display(key, cx))
-    });
+    let old = change
+        .swap_chord
+        .as_deref()
+        .map(|key| crate::commands::display(key, cx));
     div()
         .flex()
         .flex_wrap()
@@ -309,7 +310,7 @@ pub(super) fn draw(editor: &Editor, s: &Settings, panel: &Panel, cx: &App) -> An
     let mut body = div().flex().flex_col().px(theme::s_24()).pb(theme::s_16())
         .child(div().text_size(theme::fs_12()).text_color(theme::text_muted())
             .child(t!("menuorder.shortcut_hint").into_owned()));
-    // Shared commands participate in every level's conflict checks, but need only one control.
+    // A shared command needs only one control across levels.
     let mut seen = std::collections::HashSet::new();
     for mut section in sections(editor.kind, s) {
         section.rows.retain(|row| seen.insert(row.id.clone()));
