@@ -1487,10 +1487,10 @@ fn the_icons_commands_are_in_the_palette(cx: &mut TestAppContext) {
         cx.dispatch_action(crate::workspace::ToggleTakeover);
         cx.run_until_parked();
         let on = cx.update(|_, cx| {
-            SettingsStore::global(cx)
-                .read(cx)
-                .settings
-                .folders_open_in_arke()
+            let store = SettingsStore::global(cx);
+            let settings = &store.read(cx).settings;
+            assert!(!settings.keep_running);
+            settings.folders_open_in_arke()
         });
         let said = ws.update(cx, |ws, cx| ws.active_view().read(cx).notice.text.clone());
         (on, said)
@@ -1499,7 +1499,7 @@ fn the_icons_commands_are_in_the_palette(cx: &mut TestAppContext) {
     assert_eq!(
         toggled(cx),
         (true, text(t!("onboarding.on").into_owned())),
-        "on, with Arke kept in the background to answer"
+        "on, without changing background mode"
     );
     assert_eq!(
         toggled(cx),

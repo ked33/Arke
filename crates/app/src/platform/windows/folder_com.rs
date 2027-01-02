@@ -27,7 +27,7 @@
     reason = "The code `windows::core::implement` generates trips these pedantic lints"
 )]
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
@@ -91,7 +91,45 @@ struct Asked {
 }
 
 /// The worker that routes queued folders; started with the first [`serve`].
-static QUEUE: std::sync::OnceLock<flume::Sender<Vec<Asked>>> = std::sync::OnceLock::new();
+static QUEUE: std::sync::OnceLock<Queue> = std::sync::OnceLock::new();
+
+struct Queue {
+    sender: flume::Sender<(Vec<Asked>, Pending)>,
+    pending: AtomicUsize,
+}
+
+/// Covers selection lookup, time in the queue and the entire pipe handoff, including errors.
+struct Pending(&'static AtomicUsize);
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        touch();
+        self.0.fetch_sub(1, Ordering::Release);
+    }
+}
+
+pub(super) fn started() -> bool {
+    QUEUE.get().is_some()
+}
+
+fn idle_delay(pending: usize, elapsed: Duration) -> Duration {
+    if pending != 0 {
+        IDLE_EXIT
+    } else {
+        IDLE_EXIT.saturating_sub(elapsed)
+    }
+}
+
+pub(crate) fn pending_calls() -> usize {
+    QUEUE.get().map_or(0, |q| q.pending.load(Ordering::Acquire))
+}
+
+/// Time until an activation that opened no window can be released.
+pub(crate) fn until_idle() -> Duration {
+    let pending = pending_calls();
+    let last = Duration::from_millis(LAST_CALL_MS.load(Ordering::Relaxed));
+    idle_delay(pending, START.elapsed().saturating_sub(last))
+}
 
 #[implement(
     IExecuteCommand,
@@ -169,6 +207,11 @@ impl IExecuteCommand_Impl for FolderOpen_Impl {
         Ok(())
     }
     fn Execute(&self) -> windows::core::Result<()> {
+        let Some(queue) = QUEUE.get() else {
+            return Err(E_FAIL.into());
+        };
+        queue.pending.fetch_add(1, Ordering::Acquire);
+        let pending = Pending(&queue.pending);
         touch();
         // For the log line of a hidden shell window shown right after (#2324).
         crate::platform::windows::takeover::note_folder_request();
@@ -197,10 +240,10 @@ impl IExecuteCommand_Impl for FolderOpen_Impl {
         if folders.is_empty() {
             return Err(E_FAIL.into());
         }
-        match QUEUE.get() {
-            Some(queue) if queue.send(folders).is_ok() => Ok(()),
-            _ => Err(E_FAIL.into()),
-        }
+        queue
+            .sender
+            .send((folders, pending))
+            .map_err(|_| E_FAIL.into())
     }
 }
 
@@ -300,13 +343,18 @@ impl IClassFactory_Impl for Factory_Impl {
 /// that stays for that long. Doesn't wait: the receiver says whether it worked.
 pub(crate) fn serve() -> flume::Receiver<bool> {
     let (done_tx, done) = flume::bounded::<bool>(1);
-    let (queue, folders) = flume::unbounded::<Vec<Asked>>();
+    let (sender, folders) = flume::unbounded();
+    let queue = Queue {
+        sender,
+        pending: AtomicUsize::new(0),
+    };
     if QUEUE.set(queue).is_err() {
         let _ = done_tx.send(true);
         return done;
     }
+    touch();
     crate::platform::spawn_thread("folder-com-open", move || {
-        while let Ok(folders) = folders.recv() {
+        while let Ok((folders, _pending)) = folders.recv() {
             for folder in folders {
                 open(folder);
             }
@@ -350,14 +398,13 @@ pub(crate) fn forward_until_idle() {
     if !serve().recv().unwrap_or(false) {
         return;
     }
-    touch();
     loop {
-        std::thread::sleep(Duration::from_millis(500));
-        let last = Duration::from_millis(LAST_CALL_MS.load(Ordering::Relaxed));
-        if START.elapsed().saturating_sub(last) >= IDLE_EXIT {
+        let delay = until_idle();
+        if delay.is_zero() {
             log::info!("folder COM: idle, the forwarding Arke exits");
             return;
         }
+        std::thread::sleep(delay);
     }
 }
 
@@ -495,6 +542,9 @@ pub(crate) fn works() -> bool {
     let Ok(exe) = crate::paths::own_exe() else {
         return false;
     };
+    if !started() && !serve().recv_timeout(CHECK_TIMEOUT).unwrap_or(false) {
+        return false;
+    }
     let started = Instant::now();
     let mut child = match std::process::Command::new(exe)
         .arg(CHECK_ARG)
@@ -562,6 +612,14 @@ fn clsid_text() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn idle_shutdown_waits_for_pending_calls_and_the_last_handoff() {
+        assert_eq!(idle_delay(1, PIPE_WAIT), IDLE_EXIT);
+        assert_eq!(idle_delay(0, Duration::ZERO), IDLE_EXIT);
+        assert_eq!(idle_delay(0, IDLE_EXIT), Duration::ZERO);
+        assert_eq!(idle_delay(0, PIPE_WAIT), Duration::ZERO);
+    }
 
     #[test]
     fn the_class_id_is_the_one_the_folder_verbs_name() {

@@ -270,11 +270,6 @@ impl Takeover {
             (true, true) => Self::FoldersAndWinE,
         }
     }
-
-    /// Whether Arke has to keep running in the background for it.
-    pub(crate) const fn needs_background(self) -> bool {
-        !matches!(self, Self::Off)
-    }
 }
 
 /// What the page's third step sets, held until Get started.
@@ -303,17 +298,15 @@ impl Connect {
         }
     }
 
-    /// Whether Arke will keep running in the background: as ticked, and always while it takes
-    /// over from File Explorer.
-    pub(crate) const fn background(&self) -> bool {
-        self.keep_running || self.takeover.needs_background()
-    }
-
     /// Writes it to the settings, as the switches in Settings › Integration would.
-    pub(crate) const fn apply(&self, s: &mut Settings) {
-        s.keep_running = self.background();
-        s.open_folders_in_arke = self.takeover.needs_background();
-        s.win_e_opens_arke = matches!(self.takeover, Takeover::FoldersAndWinE);
+    pub(crate) fn apply(&self, s: &mut Settings) {
+        s.keep_running = self.keep_running;
+        // An existing Win+E-only setup has no matching preset. Leave it intact when
+        // the user revisits the wizard just to change background mode.
+        if self.takeover != Takeover::of(s) {
+            s.open_folders(!matches!(self.takeover, Takeover::Off));
+            s.win_e_opens_arke = matches!(self.takeover, Takeover::FoldersAndWinE);
+        }
         if let Some(start_menu) = self.start_menu {
             s.start_menu = start_menu;
             s.start_menu_offered = true;
@@ -471,7 +464,7 @@ mod tests {
         c.takeover = Takeover::FoldersAndWinE;
         c.start_menu = Some(true);
         c.apply(&mut s);
-        assert!(s.open_folders_in_arke && s.win_e_opens_arke && s.keep_running);
+        assert!(s.open_folders_in_arke && s.win_e_opens_arke && !s.keep_running);
         assert!(s.start_menu && s.start_menu_offered);
         assert_eq!(Takeover::of(&s), Takeover::FoldersAndWinE);
 
@@ -482,5 +475,10 @@ mod tests {
         assert!(!s.start_menu && s.start_menu_offered);
         assert_eq!(Connect::from_settings(&s, true).start_menu, Some(false));
         assert_eq!(Connect::from_settings(&s, false).start_menu, None);
+        s.win_e_opens_arke = true;
+        let mut again = Connect::from_settings(&s, false);
+        again.keep_running = true;
+        again.apply(&mut s);
+        assert!(s.win_e_opens_arke && !s.open_folders_in_arke && s.keep_running);
     }
 }

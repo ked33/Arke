@@ -9,7 +9,7 @@ use super::{BACKDROP_ACRYLIC, BACKDROP_KEY, Material, Settings, SidebarSection};
 /// Schema version of the settings file, written in it as `version`. A file without one is version
 /// 0: written by 0.11.0 or earlier, or by any version that doesn't know the key and so drops it.
 /// Raising it means adding the step to [`MIGRATIONS`].
-pub(super) const SETTINGS_VERSION: u32 = 5;
+pub(super) const SETTINGS_VERSION: u32 = 6;
 
 /// Only top-level keys can trigger migrations. A nested name or string such as the mouse
 /// region "window" must never count as a session from an older version.
@@ -48,6 +48,7 @@ pub(super) const MIGRATIONS: [fn(&mut Settings, &Fields); SETTINGS_VERSION as us
     Settings::migrate_to_3,
     Settings::migrate_to_4,
     Settings::migrate_to_5,
+    Settings::migrate_to_6,
 ];
 
 /// "Open folders from other apps in a tab" before 0.7 (see [`Settings::migrate_single_window`]).
@@ -180,17 +181,16 @@ impl Settings {
         }
     }
 
-    /// Before 0.14.2 folders opened in Arke with "Keep running" off too, when a file had the two
-    /// that way; since then they need it. Such a file has it on, so they still open after the
-    /// update (#2542). Told by the file rather than by its version, which 0.14.2 didn't raise: in
-    /// one of its own the two are as the user left them.
-    pub(super) fn keep_folders_opening(&mut self, fields: &Fields) {
-        if self.open_folders_in_arke
-            && crate::session_state::OLD_KEYS
+    /// Never silently activate a dormant handler on upgrade. Older files with embedded
+    /// session state predate the pause rule (#2542). They already opened folders.
+    fn migrate_to_6(&mut self, fields: &Fields) {
+        let paused = !self.keep_running
+            && !crate::session_state::OLD_KEYS
                 .iter()
-                .any(|key| fields.contains_key(*key))
-        {
-            self.keep_running = true;
+                .any(|key| fields.contains_key(*key));
+        if self.open_folders_in_arke && (paused || crate::paths::is_portable()) {
+            self.open_folders_in_arke = false;
+            self.folders_were_paused = true;
         }
     }
 

@@ -454,20 +454,17 @@ fn folder_handling_waits_for_get_started(cx: &mut TestAppContext) {
     assert!(s.autostart && s.start_menu && s.start_menu_offered);
 }
 
-/// Keep File Explorer: nothing is registered, and keeping Arke in the background can be turned
-/// off; it can't while Arke opens folders.
+/// Opening folders requires no background process.
 #[gpui::test]
-fn keep_running_can_only_go_off_without_taking_over(cx: &mut TestAppContext) {
+fn keep_running_can_go_off_while_taking_over(cx: &mut TestAppContext) {
     let (_ws, cx) = start(cx);
     first_run(cx);
     click(cx, "welcome-name-2");
     click(cx, "welcome-takeover-1");
     click(cx, "welcome-keep-running");
-    click(cx, "welcome-takeover-0");
-    click(cx, "welcome-keep-running");
     click(cx, "welcome-skip");
     let s = settings(cx);
-    assert!(!s.open_folders_in_arke && !s.win_e_opens_arke && !s.keep_running);
+    assert!(s.open_folders_in_arke && !s.win_e_opens_arke && !s.keep_running);
     assert!(!s.start_menu && s.start_menu_offered);
 }
 

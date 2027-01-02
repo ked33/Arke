@@ -1967,7 +1967,7 @@ const NOT_DRAWN: &[(&str, &str)] = &[
     ),
     (
         "platform/windows/folder_handler.rs Wishes",
-        "where the folder handler's thread takes a moved exe and the give-back on quit; never \
+        "where the folder handler's thread takes a moved exe and the shutdown acknowledgement; never \
          drawn",
     ),
     (

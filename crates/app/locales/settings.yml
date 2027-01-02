@@ -3426,23 +3426,23 @@ settings.last_tab_home:
   sk: Otvoriť domovskú stránku
   cs: Otevřít úvodní stránku
 settings.portable:
-  en: "Portable settings stay in data next to arke.exe. Folder handling is off. Enabling Win+E saves its registration and backup in your Windows account."
-  zh-TW: "可攜模式的設定存放在 arke.exe 旁的 data 資料夾，無法接管一般資料夾。啟用 Win+E 會在目前的 Windows 帳戶中註冊並備份原設定。"
-  zh-CN: "便携模式的设置保存在 arke.exe 旁的 data 文件夹中，无法接管普通文件夹。启用 Win+E 会在当前 Windows 账户中注册并备份原设置。"
-  de: "Portable Einstellungen liegen in data neben arke.exe. Die Ordnerübernahme ist aus. Win+E speichert Registrierung und Sicherung im Windows-Konto."
-  es: "Los ajustes portátiles se guardan en data junto a arke.exe. La gestión de carpetas está desactivada. Al activar Win+E, el registro y su copia se guardan en tu cuenta de Windows."
-  pt-BR: "As configurações portáteis ficam em data ao lado de arke.exe. O gerenciamento de pastas fica desativado. Ativar Win+E salva o registro e o backup na conta do Windows."
-  ja: "ポータブル設定は arke.exe の隣の data に保存されます。フォルダーの引き継ぎは無効です。Win+E を有効にすると、現在の Windows アカウントに登録し、元の設定をバックアップします。"
-  ru: "В переносном режиме настройки хранятся в data рядом с arke.exe. Перехват папок отключён. При включении Win+E регистрация и резервная копия сохраняются в учётной записи Windows."
-  fr: "Les réglages portables restent dans data à côté d’arke.exe. La prise en charge des dossiers est désactivée. Activer Win+E enregistre la commande et sa sauvegarde dans votre compte Windows."
-  ko: "포터블 설정은 arke.exe 옆의 data 폴더에 저장되며 폴더 연결은 꺼져 있습니다. Win+E를 켜면 현재 Windows 계정에 명령을 등록하고 기존 설정을 백업합니다."
-  th: "การตั้งค่าแบบพกพาอยู่ใน data ข้าง arke.exe การเปิดโฟลเดอร์แทนระบบถูกปิด เมื่อเปิด Win+E จะลงทะเบียนและสำรองค่าเดิมในบัญชี Windows ของคุณ"
-  vi: "Cài đặt di động nằm trong data cạnh arke.exe. Tính năng tiếp quản thư mục bị tắt. Khi bật Win+E, lệnh được đăng ký và sao lưu trong tài khoản Windows của bạn."
-  it: "Le impostazioni portatili restano in data accanto ad arke.exe. La gestione delle cartelle è disattivata. Attivando Win+E, il comando e il backup vengono salvati nell’account Windows."
-  pl: "Ustawienia przenośne są w data obok arke.exe. Obsługa folderów jest wyłączona. Włączenie Win+E zapisuje rejestrację i kopię zapasową na koncie Windows."
-  uk: "У портативному режимі налаштування зберігаються в data поруч з arke.exe. Перехоплення папок вимкнено. Після ввімкнення Win+E реєстрація та резервна копія зберігаються в обліковому записі Windows."
-  sk: "Prenosné nastavenia sú v priečinku data vedľa arke.exe. Správa priečinkov je vypnutá. Zapnutím Win+E sa registrácia aj záloha uložia do účtu Windows."
-  cs: "Přenosná nastavení jsou ve složce data vedle arke.exe. Správa složek je vypnutá. Zapnutím Win+E se registrace i záloha uloží do účtu Windows."
+  en: "Settings stay in data beside arke.exe. Folder and Win+E registrations and backups use your Windows account."
+  zh-TW: "設定保存在 arke.exe 旁的 data 資料夾。資料夾與 Win+E 的註冊及備份使用目前的 Windows 帳戶。"
+  zh-CN: "设置保存在 arke.exe 旁的 data 文件夹中。文件夹和 Win+E 的接管设置会在当前 Windows 账户中注册并备份。"
+  de: "Die Einstellungen liegen in data neben arke.exe. Registrierungen für Ordner und Win+E sowie ihre Sicherungen gehören zum Windows-Konto."
+  es: "Los ajustes se guardan en data junto a arke.exe. Los registros de carpetas y Win+E y sus copias de seguridad se guardan en la cuenta de Windows."
+  pt-BR: "As configurações ficam em data ao lado de arke.exe. Os registros de pastas e de Win+E e seus backups ficam na conta do Windows."
+  ja: "設定は arke.exe の隣の data に保存されます。フォルダーと Win+E の登録とバックアップには現在の Windows アカウントを使います。"
+  ru: "Настройки хранятся в data рядом с arke.exe. Регистрация папок и Win+E и резервные копии относятся к текущей учётной записи Windows."
+  fr: "Les réglages restent dans data à côté d’arke.exe. Les associations des dossiers et de Win+E et leurs sauvegardes sont liées au compte Windows."
+  ko: "설정은 arke.exe 옆의 data에 저장됩니다. 폴더 및 Win+E 등록과 백업은 현재 Windows 계정에 저장됩니다."
+  th: "การตั้งค่าอยู่ใน data ข้าง arke.exe การลงทะเบียนโฟลเดอร์และ Win+E รวมถึงข้อมูลสำรองจะอยู่ในบัญชี Windows ปัจจุบัน"
+  vi: "Cài đặt nằm trong data bên cạnh arke.exe. Đăng ký thư mục, Win+E và các bản sao lưu thuộc tài khoản Windows hiện tại."
+  it: "Le impostazioni restano in data accanto ad arke.exe. Le registrazioni delle cartelle e di Win+E e i backup sono legati all’account Windows."
+  pl: "Ustawienia są w data obok arke.exe. Rejestracja folderów i Win+E oraz kopie zapasowe są przypisane do konta Windows."
+  uk: "Налаштування містяться в data поруч з arke.exe. Реєстрація папок і Win+E та їхні резервні копії належать обліковому запису Windows."
+  sk: "Nastavenia sú v data vedľa arke.exe. Registrácie priečinkov a Win+E a ich zálohy sa ukladajú v konte Windows."
+  cs: "Nastavení zůstává v data vedle arke.exe. Registrace složek a Win+E a jejich zálohy se ukládají pod účtem Windows."
 settings.sidebar_peek:
   en: Open the collapsed sidebar when the pointer rests on it
   zh-TW: 滑鼠停住時展開收起的側邊欄
@@ -4976,23 +4976,23 @@ settings.keep_running:
   sk: Ponechať spustené po zavretí okien
   cs: Ponechat spuštěné po zavření oken
 settings.keep_running_takeover:
-  en: "Turning this off also stops opening folders in Arke"
-  zh-TW: "關閉後，也會停止用 Arke 開啟資料夾"
-  zh-CN: "关闭后，也会停止用 Arke 打开文件夹"
-  de: "Ohne diese Option werden Ordner auch nicht mehr in Arke geöffnet"
-  es: "Si lo desactiva, las carpetas también dejarán de abrirse en Arke"
-  pt-BR: "Ao desativar, as pastas também deixam de abrir no Arke"
-  ja: "オフにすると、フォルダーを Arke で開く機能もオフになります"
-  ru: "Если выключить, папки также перестанут открываться в Arke"
-  fr: "Si vous désactivez cette option, les dossiers ne s'ouvriront plus dans Arke"
-  ko: "끄면 폴더를 Arke에서 여는 기능도 꺼집니다"
-  th: "การปิดตัวเลือกนี้จะหยุดการเปิดโฟลเดอร์ใน Arke ด้วย"
-  vi: Tắt mục này cũng sẽ ngừng mở thư mục bằng Arke
-  it: Disattivandolo si smette anche di aprire le cartelle in Arke
-  pl: Wyłączenie tej opcji zatrzymuje także otwieranie folderów w Arke
-  uk: Вимкнення також припиняє відкривання папок в Arke
-  sk: Vypnutím sa zastaví aj otváranie priečinkov v Arke
-  cs: Vypnutím se zároveň přestanou otevírat složky v Arke
+  en: "Reopens faster and catches more folders opened directly in File Explorer."
+  zh-TW: "下次開啟更快，也能接管更多直接在檔案總管中開啟的資料夾。"
+  zh-CN: "下次打开更快，也能接管更多直接在资源管理器中打开的文件夹。"
+  de: "Öffnet schneller und übernimmt mehr direkt im Explorer geöffnete Ordner."
+  es: "Se abre antes y detecta más carpetas abiertas directamente en el Explorador."
+  pt-BR: "Abre mais rápido e detecta mais pastas abertas diretamente no Explorador."
+  ja: "次回の起動が速くなり、エクスプローラーで直接開くフォルダーもより多く引き継げます。"
+  ru: "Ускоряет запуск и позволяет перехватывать больше папок, открытых в Проводнике."
+  fr: "Accélère la réouverture et prend en charge davantage de dossiers ouverts dans l’Explorateur."
+  ko: "다시 열 때 더 빠르며 파일 탐색기에서 직접 연 폴더를 더 많이 감지합니다."
+  th: "เปิดครั้งถัดไปได้เร็วขึ้นและรับช่วงโฟลเดอร์ที่เปิดใน File Explorer ได้มากขึ้น"
+  vi: "Mở lại nhanh hơn và tiếp nhận thêm thư mục mở trực tiếp trong File Explorer."
+  it: "Riapre più velocemente e intercetta più cartelle aperte direttamente in Esplora file."
+  pl: "Szybsze uruchamianie i obsługa większej liczby folderów otwieranych w Eksploratorze."
+  uk: "Швидший запуск і перехоплення більшої кількості папок, відкритих у Провіднику."
+  sk: "Rýchlejšie otvorenie a prevzatie viacerých priečinkov otvorených v Prieskumníkovi."
+  cs: "Rychlejší otevření a převzetí více složek otevřených v Průzkumníku."
 settings.keep_running_desc:
   en: "Opens faster next time"
   zh-TW: "下次開啟更快"
@@ -5011,24 +5011,24 @@ settings.keep_running_desc:
   uk: Наступного разу відкриється швидше
   sk: Nabudúce sa otvorí rýchlejšie
   cs: Příště se otevře rychleji
-settings.also_keeps_running:
-  en: "Also turns on “Keep running after closing windows”"
-  zh-TW: "會一併開啟「關閉視窗後繼續在背景執行」"
-  zh-CN: "会一并开启“关闭窗口后继续在后台运行”"
-  de: "Schaltet auch „Nach dem Schließen der Fenster weiterlaufen“ ein"
-  es: "También activa “Seguir en ejecución al cerrar las ventanas”"
-  pt-BR: "Também ativa “Continuar em execução após fechar as janelas”"
-  ja: "「ウィンドウを閉じても実行を続ける」もオンになります"
-  ru: "Также включает «Продолжать работу после закрытия окон»"
-  fr: "Active aussi « Continuer à s'exécuter après la fermeture des fenêtres »"
-  ko: "“창을 닫아도 계속 실행”도 함께 켜집니다"
-  th: "จะเปิด “ทำงานต่อหลังจากปิดหน้าต่าง” ด้วย"
-  vi: "Cũng bật “Tiếp tục chạy sau khi đóng cửa sổ”"
-  it: "Attiva anche “Continua l’esecuzione dopo la chiusura delle finestre”"
-  pl: "Włącza też „Pozostaw uruchomiony po zamknięciu okien”"
-  uk: "Також вмикає «Продовжувати працювати після закриття вікон»"
-  sk: Zapne aj „Ponechať spustené po zavretí okien“
-  cs: Zapne také „Ponechat spuštěné po zavření oken“
+settings.takeover_paused:
+  en: "Previously paused. Turn on to let Windows start Arke for folders even after exit."
+  zh-TW: "先前已暫停。重新啟用後，即使退出，Windows 也能啟動 Arke 開啟資料夾。"
+  zh-CN: "此功能之前已暂停。重新开启后，即使 Arke 已退出，Windows 也能启动它来打开文件夹。"
+  de: "Bisher pausiert. Nach dem Einschalten kann Windows Arke auch nach dem Beenden für Ordner starten."
+  es: "En pausa anteriormente. Actívalo para que Windows pueda iniciar Arke al abrir carpetas incluso después de salir."
+  pt-BR: "Estava pausado. Ative para que o Windows possa iniciar o Arke ao abrir pastas mesmo após sair."
+  ja: "以前は一時停止中でした。有効にすると、終了後も Windows が Arke を起動してフォルダーを開けます。"
+  ru: "Ранее приостановлено. Включите, чтобы Windows могла запускать Arke для открытия папок даже после выхода."
+  fr: "Option précédemment suspendue. Activez-la pour que Windows puisse lancer Arke pour les dossiers même après sa fermeture."
+  ko: "이전에 일시 중지되었습니다. 켜면 종료 후에도 Windows가 Arke를 시작해 폴더를 열 수 있습니다."
+  th: "ก่อนหน้านี้หยุดไว้ เปิดเพื่อให้ Windows เริ่ม Arke เพื่อเปิดโฟลเดอร์แม้หลังออกจากโปรแกรม"
+  vi: "Trước đây đã tạm dừng. Bật để Windows có thể khởi chạy Arke khi mở thư mục ngay cả sau khi thoát."
+  it: "In precedenza in pausa. Attiva per consentire a Windows di avviare Arke per le cartelle anche dopo l’uscita."
+  pl: "Wcześniej wstrzymano. Włącz, aby Windows mógł uruchamiać Arke do otwierania folderów nawet po zamknięciu."
+  uk: "Раніше призупинено. Увімкніть, щоб Windows могла запускати Arke для відкриття папок навіть після виходу."
+  sk: "Predtým pozastavené. Po zapnutí môže Windows spustiť Arke pre priečinky aj po ukončení."
+  cs: "Dříve pozastaveno. Po zapnutí může Windows spustit Arke pro složky i po ukončení."
 settings.takeover:
   en: "Open folders in Arke"
   zh-TW: "用 Arke 開啟資料夾"
@@ -5048,23 +5048,23 @@ settings.takeover:
   sk: Otvárať priečinky v Arke
   cs: Otevírat složky v Arke
 settings.takeover_desc:
-  en: "Folders other apps open, \"Show in folder\" included, open in Arke; turn it off to undo it"
-  zh-TW: "其他程式開的資料夾（含「在資料夾中顯示」）也用 Arke；關閉即還原"
-  zh-CN: "其他程序打开的文件夹（含“在文件夹中显示”）也用 Arke；关闭即还原"
-  de: "Ordner aus anderen Apps, auch „Im Ordner anzeigen“, öffnen in Arke; zum Rückgängigmachen ausschalten"
-  es: "Las carpetas que abren otras aplicaciones, también “Mostrar en carpeta”, se abren en Arke; desactívelo para deshacerlo"
-  pt-BR: "Pastas abertas por outros aplicativos, incluindo \"Mostrar na pasta\", abrem no Arke; desative para desfazer"
-  ja: "他のアプリが開くフォルダー（「フォルダーを開く」を含む）も Arke で開きます。オフで元に戻ります"
-  ru: "Папки, которые открывают другие приложения, включая «Показать в папке», открываются в Arke; отключите, чтобы отменить"
-  fr: "Les dossiers ouverts par d'autres applications, « Afficher dans le dossier » compris, s'ouvrent dans Arke ; désactivez l'option pour annuler"
-  ko: "다른 앱이 여는 폴더('폴더에서 보기' 포함)를 Arke에서 엽니다. 끄면 원래대로 돌아갑니다"
-  th: "โฟลเดอร์ที่แอปอื่นเปิด รวมถึง \"แสดงในโฟลเดอร์\" จะเปิดใน Arke ปิดตัวเลือกนี้เพื่อยกเลิก"
-  vi: Các thư mục mà ứng dụng khác mở, gồm cả “Hiển thị trong thư mục”, sẽ mở trong Arke; tắt đi để hoàn tác
-  it: Le cartelle aperte da altre app, “Mostra nella cartella” incluso, si aprono in Arke; disattivalo per annullare
-  pl: Foldery otwierane przez inne aplikacje, także „Pokaż w folderze”, otwierają się w Arke; wyłącz, aby to cofnąć
-  uk: Папки, які відкривають інші застосунки (зокрема «Показати в папці»), відкриваються в Arke; вимкніть, щоб скасувати
-  sk: Priečinky, ktoré otvárajú iné aplikácie, vrátane „Zobraziť v priečinku“, sa otvoria v Arke; vypnutím to vrátite späť
-  cs: Složky otevírané jinými aplikacemi, včetně příkazu „Zobrazit ve složce“, se otevřou v Arke; vypnutím to vrátíte zpět
+  en: "Open folders from other apps, including “Show in folder”, even after Arke exits. Turn off before moving or deleting Arke to restore the previous handler."
+  zh-TW: "退出後仍能開啟其他程式的資料夾，含「在資料夾中顯示」。移動或刪除 Arke 前請關閉此選項以還原。"
+  zh-CN: "其他程序打开文件夹时（含“在文件夹中显示”），即使 Arke 已退出也能按需启动。关闭此选项可还原设置，请在移动或删除 Arke 前关闭。"
+  de: "Öffnet Ordner aus anderen Apps auch nach dem Beenden, einschließlich „Im Ordner anzeigen“. Vor dem Verschieben oder Löschen von Arke ausschalten."
+  es: "Abre carpetas de otras aplicaciones incluso tras salir, incluido “Mostrar en carpeta”. Desactiva esta opción antes de mover o eliminar Arke."
+  pt-BR: "Abre pastas de outros aplicativos mesmo após sair, incluindo “Mostrar na pasta”. Desative antes de mover ou excluir o Arke."
+  ja: "終了後も他のアプリからフォルダーを開けます（「フォルダーを開く」を含む）。Arke の移動や削除の前にオフにしてください。"
+  ru: "Открывает папки из других программ даже после выхода, включая «Показать в папке». Отключите перед переносом или удалением Arke."
+  fr: "Ouvre les dossiers d’autres applications même après avoir quitté Arke, y compris « Afficher dans le dossier ». Désactivez avant de déplacer ou de supprimer Arke."
+  ko: "종료 후에도 다른 앱의 폴더를 엽니다(“폴더에서 보기” 포함). Arke를 이동하거나 삭제하기 전에 끄세요."
+  th: "เปิดโฟลเดอร์จากแอปอื่นรวมถึง “แสดงในโฟลเดอร์” แม้ออกจากโปรแกรมแล้ว ปิดก่อนย้ายหรือลบ Arke"
+  vi: "Mở thư mục từ ứng dụng khác, kể cả “Hiển thị trong thư mục”, ngay cả sau khi thoát. Tắt trước khi di chuyển hoặc xóa Arke."
+  it: "Apre cartelle da altre app anche dopo l’uscita, incluso “Mostra nella cartella”. Disattiva prima di spostare o eliminare Arke."
+  pl: "Otwiera foldery z innych aplikacji nawet po zamknięciu, w tym „Pokaż w folderze”. Wyłącz przed przeniesieniem lub usunięciem Arke."
+  uk: "Відкриває папки з інших програм навіть після виходу, зокрема «Показати в папці». Вимкніть перед переміщенням або видаленням Arke."
+  sk: "Otvára priečinky z iných aplikácií aj po ukončení vrátane „Zobraziť v priečinku“. Pred presunom alebo odstránením Arke vypnite."
+  cs: "Otevírá složky z jiných aplikací i po ukončení, včetně „Zobrazit ve složce“. Před přesunutím nebo odstraněním Arke vypněte."
 settings.takeover_admin:
   en: "Programs run as administrator, like Task Manager, still open File Explorer"
   zh-TW: "工作管理員等以系統管理員執行的程式還會用檔案總管開"

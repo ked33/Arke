@@ -222,7 +222,7 @@ pub(crate) fn follow_pin_identity(
     .detach();
 }
 
-/// "Open folders in Arke": while the setting is on (and Arke stays in the background), watch for new
+/// "Open folders in Arke": while the setting is on and Arke is running, watch for new
 /// File Explorer windows and show their folders here instead (`platform/src/windows/takeover.rs`). Turning the
 /// setting off stops the watcher at once.
 pub(crate) fn follow_takeover_setting(
@@ -245,8 +245,8 @@ pub(crate) fn follow_takeover_setting(
         if !store.loaded {
             return;
         }
-        // Not in portable mode: it is the folder registration's half (#345).
-        let wanted = store.settings.folders_open_in_arke() && !paths::is_portable();
+        let wanted = store.settings.folders_open_in_arke()
+            && settings::Settings::folder_handling_available();
         platform::tray::set_takeover(wanted);
         let mut watcher = watcher.borrow_mut();
         if wanted && watcher.is_none() {

@@ -941,6 +941,11 @@ pub fn other_win_e_owner(reg: &dyn Registry, exe: &Path) -> bool {
     win_e_exe(reg).is_some_and(|path| !same_exe(&path, exe) && path.exists())
 }
 
+/// A profile with folder handling off must not unregister another live copy.
+pub fn other_folder_owner(reg: &dyn Registry, exe: &Path) -> bool {
+    folder_exes(reg).any(|path| !same_exe(&path, exe) && path.exists())
+}
+
 /// The executables named by the folder verbs, excluding the independent Win+E command.
 fn command_exes(reg: &dyn Registry) -> impl Iterator<Item = PathBuf> + '_ {
     FOLDER_VERBS
@@ -963,10 +968,13 @@ fn folder_exes(reg: &dyn Registry) -> impl Iterator<Item = PathBuf> + '_ {
     })
 }
 
-/// What a portable copy finds of a folder registration another run left:
-/// an Arke exe named by a folder verb or Arke's COM
-/// class that is gone (moved or deleted: then no folder opens at all), or that is `exe` itself
-/// (registered before it became portable, and it doesn't answer as the folder handler now).
+/// Candidates for the uninstaller's check for other copies using the shared backup.
+/// The caller filters out this executable, duplicates and missing files.
+pub fn registered_exes(reg: &dyn Registry) -> impl Iterator<Item = PathBuf> + '_ {
+    folder_exes(reg).chain(win_e_exe(reg))
+}
+
+/// An Arke folder registration pointing at a missing program or this exe itself.
 /// Another copy of Arke that is still there keeps its registration, and another program's values
 /// are never Arke's. `exists` is asked about each exe named. Only reads.
 pub fn leftover(reg: &dyn Registry, exe: &Path, exists: &dyn Fn(&Path) -> bool) -> Option<PathBuf> {

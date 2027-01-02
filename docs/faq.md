@@ -8,6 +8,16 @@ and Settings › About and updates › Report a problem opens a bug report with 
 
 ## Opening folders and Win+E
 
+### Can Arke open folders after I turn off background mode?
+
+Yes. Enable **Open folders in Arke** under **Settings › Integration**. After the last window
+closes and file operations finish, Arke exits. Windows can start it on demand for folder
+commands. Programs that launch File Explorer directly can only be detected while Arke runs.
+If an older version paused folder handling when you turned off background mode, enable it again.
+
+Turn off folder handling and Win+E before moving or deleting Arke. Each switch restores its
+own previous settings. If the program is gone, run `arke.exe --restore-explorer` from another copy.
+
 ### Win+E or the File Explorer icon on the taskbar still opens File Explorer
 
 Turn on **Settings › Integration › Win+E opens Arke too** and choose Home, a folder or the

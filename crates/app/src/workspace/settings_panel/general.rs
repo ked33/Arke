@@ -39,7 +39,7 @@ pub(super) fn language(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyEleme
     )
 }
 
-/// A portable copy writes nothing outside its folder: this says why what would is off (#345).
+/// Portable settings and the account-wide shell integration exceptions.
 /// Only drawn in a portable copy (`registry.rs`).
 pub(super) fn portable_note(_: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
     div()

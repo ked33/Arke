@@ -1523,13 +1523,13 @@ fn tab_from_the_first_home_card_walks_on(cx: &mut TestAppContext) {
     assert!(went[1..].contains(&start), "and comes back: {went:?}");
 }
 
-/// Only folder handling waits for "Keep running" and switches it on when asked (#2233, #2542).
+/// All three switches stay operable and reflect their own value.
 #[gpui::test]
 #[cfg_attr(
     not(windows),
     ignore = "Win+E is Windows' own; other systems don't show its switch"
 )]
-fn win_e_stays_available_when_folder_handling_pauses(cx: &mut TestAppContext) {
+fn folder_handling_win_e_and_background_mode_are_independent(cx: &mut TestAppContext) {
     use crate::settings::SettingsStore;
     let (_ws, cx) = window(cx);
     cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(1400.)));
@@ -1546,18 +1546,13 @@ fn win_e_stays_available_when_folder_handling_pauses(cx: &mut TestAppContext) {
         });
     });
     cx.dispatch_action(crate::workspace::OpenSettings);
-    let warning = t!("settings.keep_running_takeover");
-    let also = t!("settings.also_keeps_running");
     let press = |cx: &mut VisualTestContext, page: &str, id: &'static str| {
         settings_category(cx, page);
         cx.run_until_parked();
-        let said = tree(cx).to_string().contains(&*warning);
         let at = cx.debug_bounds(id).expect(id).center();
         cx.simulate_click(at, gpui::Modifiers::none());
         cx.run_until_parked();
-        said
     };
-    // The integration page's two switches, and whether the page says what they turn on too.
     let integration = |cx: &mut VisualTestContext| {
         settings_category(cx, &t!("settings.page_integration"));
         cx.run_until_parked();
@@ -1574,48 +1569,27 @@ fn win_e_stays_available_when_folder_handling_pauses(cx: &mut TestAppContext) {
         (
             state(&t!("settings.takeover")),
             state(&t!("settings.win_e")),
-            tree.to_string().contains(&*also),
         )
     };
-    assert_eq!(integration(cx), (true, true, false));
-
+    assert_eq!(integration(cx), (true, true));
     let general = t!("settings.page_general").into_owned();
-    assert!(press(cx, &general, "keep-running"), "said before it's off");
-    let s = settings(cx);
-    assert!(!s.keep_running);
-    assert!(
-        s.open_folders_in_arke && s.win_e_opens_arke,
-        "their values are not touched"
-    );
-    assert_eq!(
-        integration(cx),
-        (false, true, true),
-        "Win+E still works and only the folder switch needs the note"
-    );
-    assert!(
-        !press(cx, &general, "keep-running"),
-        "nothing left to warn of"
-    );
-    assert!(settings(cx).keep_running);
-    assert_eq!(integration(cx), (true, true, false), "as they were");
-
-    // Off once more, and each turned on from its own switch.
     let integrated = t!("settings.page_integration").into_owned();
     press(cx, &general, "keep-running");
+    assert!(!settings(cx).keep_running);
+    assert_eq!(integration(cx), (true, true));
     press(cx, &integrated, "takeover");
+    assert_eq!(integration(cx), (false, true));
+    press(cx, &integrated, "win-e");
+    assert_eq!(integration(cx), (false, false));
+    press(cx, &integrated, "takeover");
+    assert_eq!(integration(cx), (true, false));
+    assert!(!settings(cx).keep_running);
+    press(cx, &integrated, "win-e");
+    assert!(!settings(cx).keep_running);
+    assert_eq!(integration(cx), (true, true));
+    press(cx, &general, "keep-running");
     assert!(settings(cx).keep_running);
-    assert_eq!(integration(cx), (true, true, false));
-    press(cx, &integrated, "win-e");
-    assert_eq!(integration(cx), (true, false, false), "off on its own");
-    press(cx, &general, "keep-running");
-    press(cx, &integrated, "win-e");
-    let s = settings(cx);
-    assert!(!s.keep_running && s.open_folders_in_arke && s.win_e_opens_arke);
-    assert_eq!(integration(cx), (false, true, true));
-    press(cx, &general, "keep-running");
-    press(cx, &integrated, "takeover");
-    let s = settings(cx);
-    assert!(s.keep_running && !s.open_folders_in_arke && s.win_e_opens_arke);
+    assert_eq!(integration(cx), (true, true));
 }
 
 /// The node with role `role` named `name`.

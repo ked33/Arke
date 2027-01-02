@@ -1715,7 +1715,7 @@ pub(super) static ROWS: &[Row] = &[
         "uninstall.title",
         about::uninstall,
     )
-    // Portable copies turn off Win+E before removing their folder (#345).
+    // Portable copies turn off both shell integrations before removal (#345).
     .when(|_| cfg!(windows) && !crate::paths::is_portable()),
 ];
 

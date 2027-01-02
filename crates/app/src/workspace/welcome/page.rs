@@ -718,8 +718,6 @@ impl WelcomePage {
             at,
             rows,
         ));
-        // Opening folders in Arke needs it running: the box stays ticked.
-        let needed = connect.takeover.needs_background();
         let check = |id: &'static str,
                      name: Cow<'static, str>,
                      line: Option<Cow<'static, str>>,
@@ -738,17 +736,9 @@ impl WelcomePage {
             .child(check(
                 "welcome-keep-running",
                 t!("settings.keep_running"),
-                Some(if needed {
-                    t!("onboarding.background_needed")
-                } else {
-                    t!("welcome.background_faster")
-                }),
-                connect.background(),
-                |c| {
-                    if !c.takeover.needs_background() {
-                        c.keep_running = !c.keep_running;
-                    }
-                },
+                Some(t!("welcome.background_faster")),
+                connect.keep_running,
+                |c| c.keep_running = !c.keep_running,
             ))
             .children(connect.start_menu.map(|on| {
                 check(

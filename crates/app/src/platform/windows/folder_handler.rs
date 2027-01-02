@@ -22,9 +22,11 @@ pub(crate) struct Handler {
     backup: Arc<dyn BackupStore>,
     /// The exe the registered commands start.
     exe: PathBuf,
-    /// A portable copy can register only Win+E. The backup belongs to the Windows
-    /// account so it stays available when the portable drive is removed.
+    /// Account backup directory for a portable profile. No machine-wide registration.
+    /// The backup stays available when the portable drive is removed.
     portable: Option<PathBuf>,
+    /// This launch came from COM rather than a regular folder command.
+    activated: bool,
     /// Decides whether the folder verbs call Arke over COM (#340); without it (an Arke that is not
     /// resident, which doesn't answer COM) the verbs keep the way they are registered.
     com_check: Option<ComCheck>,
@@ -63,6 +65,7 @@ impl Handler {
             backup,
             exe,
             portable: None,
+            activated: false,
             com_check: None,
             machine_jobs: None,
         }
@@ -133,7 +136,7 @@ impl Handler {
     /// delete and a write, on this thread. Arke's class object is registered by then, so a
     /// request in between still reaches this Arke. Another copy of Arke that registered last
     /// gives way to the copy that runs, as `sync` always did: the setting is the same for every
-    /// copy of this account (a portable copy never gets here).
+    /// non-portable copy of this account.
     pub(crate) fn repair_com_server(&self) {
         let exists = |path: &Path| path.exists();
         let server = match folder_handler::com_server(&*self.registry, &self.exe, &exists) {
@@ -159,8 +162,7 @@ impl Handler {
     }
 
     /// Only folder handling needs COM. The shell starts a cold Arke directly for Win+E.
-    pub(crate) fn sync(&self, wanted: bool, win_e: bool) {
-        let folders = wanted && self.portable.is_none();
+    pub(crate) fn sync(&self, folders: bool, win_e: bool) {
         if (folders || win_e) && !self.has_its_name() {
             log::info!(
                 "folder handler: not registered while this program is {}",
@@ -186,48 +188,87 @@ impl Handler {
                 ),
                 Err(err) => log::warn!("folder handler: cannot register: {err}"),
             }
-        } else if win_e {
-            if self.portable.is_none() {
-                self.restore(Scope::Folders);
+        } else {
+            let saved = self.portable.is_none() && matches!(self.backup.load(), Ok(Some(_)));
+            let folders = folder_handler::folders_handled_by(&*self.registry, &self.exe)
+                || (saved && !folder_handler::other_folder_owner(&*self.registry, &self.exe));
+            if win_e {
+                if folders {
+                    self.restore(Scope::Folders);
+                }
+                self.sync_win_e(true);
+            } else {
+                let key = folder_handler::win_e_handled_by(&*self.registry, &self.exe)
+                    || (saved && !folder_handler::other_win_e_owner(&*self.registry, &self.exe));
+                self.restore_selected(folders, key);
             }
+        }
+    }
+
+    /// Startup, a changed folder choice, or an exe move. All registry work and backup
+    /// access are serialized on the same worker.
+    fn sync_folders(&mut self, previous: Option<bool>, wanted: (bool, bool), was_moved: bool) {
+        let first = previous.is_none();
+        if first
+            && !wanted.0
+            && let Some(dir) = &self.portable
+        {
+            clean_leftover(
+                Arc::clone(&self.registry),
+                dir,
+                self.exe.clone(),
+                &Path::exists,
+                wanted.1,
+            );
+        }
+        let activated = first
+            && !was_moved
+            && self.activated
+            && wanted.0
+            && folder_handler::uses_com(&*self.registry)
+            && matches!(
+                folder_handler::com_server(&*self.registry, &self.exe, &Path::exists),
+                Ok(folder_handler::ComServer::This)
+            );
+        if activated {
+            // The cold launch just reached us. Keep the working class and skip --com-check.
+            let check = self.com_check.take();
+            self.sync(true, wanted.1);
+            self.com_check = check;
+        } else {
+            if (first || was_moved) && wanted.0 && self.has_its_name() {
+                self.repair_com_server();
+            }
+            self.sync(wanted.0, wanted.1);
+        }
+        // The per-user registration first; then, on a thread of its own as it may wait for
+        // an approval prompt, the machine-wide class. After a move it is only looked at:
+        // writing it anew needs administrator approval, which a move doesn't ask for, and
+        // Settings offers "Fix" when it misses this exe.
+        let job = machine_class::job_after(previous, wanted.0)
+            .or_else(|| (was_moved && wanted.0).then_some(machine_class::Job::Check));
+        if let Some(job) = job
+            && let Some(jobs) = &self.machine_jobs
+        {
+            let _ = jobs.send(job);
+        }
+    }
+
+    /// A change to Win+E alone never needs to probe COM or rewrite the folder verbs.
+    fn sync_win_e(&self, enabled: bool) {
+        if enabled {
             if let Err(err) = folder_handler::apply_win_e(&*self.registry, &*self.backup, &self.exe)
             {
                 log::warn!("Win+E: cannot register the shell command: {err}");
             }
-        } else if self.portable.is_some() {
-            if folder_handler::win_e_handled_by(&*self.registry, &self.exe) {
-                self.restore(Scope::WinE);
-            }
-        } else if matches!(self.backup.load(), Ok(Some(_)))
-            || folder_handler::handled_by(&*self.registry, &self.exe)
-        {
-            self.restore(
-                if folder_handler::other_win_e_owner(&*self.registry, &self.exe) {
-                    Scope::Folders
-                } else {
-                    Scope::All
-                },
-            );
+        } else if !folder_handler::other_win_e_owner(&*self.registry, &self.exe) {
+            self.restore(Scope::WinE);
         }
-    }
-
-    /// Arke quits for good ([`give_back_on_quit`]): when folders open in this exe, File Explorer
-    /// opens them again, by the same restore as turning the setting off; the setting stays on, so
-    /// the next start registers again. Another copy's registration stays.
-    fn give_back(&self) {
-        if self.portable.is_some()
-            || !folder_handler::folders_handled_by(&*self.registry, &self.exe)
-        {
-            return;
-        }
-        log::info!("folder handler: Arke quits, File Explorer opens folders until it starts again");
-        self.restore(Scope::Folders);
     }
 
     /// Uninstall and failed updates must leave a second copy's independent command alone.
     fn restore_own(&self) -> bool {
-        let folders = self.portable.is_none()
-            && folder_handler::folders_handled_by(&*self.registry, &self.exe);
+        let folders = folder_handler::folders_handled_by(&*self.registry, &self.exe);
         let key = folder_handler::win_e_handled_by(&*self.registry, &self.exe);
         self.restore_selected(folders, key)
     }
@@ -275,7 +316,7 @@ const fn verbs_without_com() -> VerbMode {
 
 /// Whether this process may register the folder COM server.
 pub(crate) fn shell_allowed() -> bool {
-    !crate::paths::is_portable() && allowed_here(|name| std::env::var_os(name).is_some())
+    allowed_here(|name| std::env::var_os(name).is_some())
 }
 
 /// Live checks can opt into just the hook while leaving shell registration disabled.
@@ -296,9 +337,8 @@ pub(crate) enum Wish {
     Setting(bool, bool),
     /// The exe is at this path now: it was renamed or moved while Arke runs (`exe_follow.rs`).
     Moved(PathBuf),
-    /// Arke is quitting for good: folders go back to File Explorer, the setting stays as it is
-    /// ([`give_back_on_quit`]). Answered once done; nothing is registered after it in this run.
-    GiveBack(flume::Sender<()>),
+    /// Finish all pending registration changes before the process exits.
+    Finish(flume::Sender<()>),
 }
 
 /// Where the folder handler's thread takes its wishes ([`Wish`]); kept by the resident Arke.
@@ -311,10 +351,10 @@ impl Wishes {
         let _ = self.0.send(Wish::Moved(exe));
     }
 
-    /// Gives folders back to File Explorer and waits until that is done, or the thread is gone.
-    pub(crate) fn give_back(&self) {
+    /// Wait for the last switch change, including a restore immediately before quitting.
+    fn finish(&self) {
         let (done, finished) = flume::bounded(1);
-        if self.0.send(Wish::GiveBack(done)).is_ok() {
+        if self.0.send(Wish::Finish(done)).is_ok() {
             let _ = finished.recv();
         }
     }
@@ -332,7 +372,6 @@ pub(crate) fn follow_setting(
     cx: &mut App,
 ) -> Wishes {
     let (tx, rx) = flume::unbounded::<Wish>();
-    let portable = handler.portable.is_some();
     crate::platform::spawn_thread("folder-handler", move || run(handler, &rx));
     let wishes = Wishes(tx.clone());
     let mut applied: Option<(bool, bool)> = None;
@@ -341,9 +380,8 @@ pub(crate) fn follow_setting(
         if !store.loaded {
             return;
         }
-        // Only ordinary folder handling needs a background process (#2233).
         let wanted = (
-            !portable && store.settings.folders_open_in_arke(),
+            store.settings.folders_open_in_arke(),
             store.settings.win_e_opens_arke,
         );
         if applied.replace(wanted) != Some(wanted) {
@@ -356,21 +394,21 @@ pub(crate) fn follow_setting(
     wishes
 }
 
-/// The folder handler's thread: does each wish in turn until Arke gives folders back or quits.
+/// The folder handler's thread: serializes moves, switch changes and shutdown.
 /// Of the wishes waiting together, a move comes first (so the registration names the new path),
-/// then the latest setting, then the give-back.
+/// then the latest setting, then the shutdown acknowledgement.
 fn run(mut handler: Handler, rx: &flume::Receiver<Wish>) {
     // What the last sync made of the setting; `None` before the first, at startup.
     let mut last: Option<(bool, bool)> = None;
     while let Ok(first) = rx.recv() {
         let mut setting = None;
         let mut moved = None;
-        let mut give_back = None;
+        let mut finish = None;
         for wish in std::iter::once(first).chain(rx.try_iter()) {
             match wish {
                 Wish::Setting(on, win_e) => setting = Some((on, win_e)),
                 Wish::Moved(exe) => moved = Some(exe),
-                Wish::GiveBack(done) => give_back = Some(done),
+                Wish::Finish(done) => finish = Some(done),
             }
         }
         let was_moved = moved.is_some();
@@ -385,37 +423,16 @@ fn run(mut handler: Handler, rx: &flume::Receiver<Wish>) {
         // anew and every value checked, for the new path. No setting waiting: the one in force.
         let setting = setting.or_else(|| last.filter(|_| was_moved));
         if let Some(wanted) = setting {
-            // Serialize portable cleanup and registration on the same worker and backup.
-            if last.is_none()
-                && let Some(dir) = &handler.portable
-            {
-                clean_leftover(
-                    Arc::clone(&handler.registry),
-                    dir,
-                    handler.exe.clone(),
-                    &Path::exists,
-                    wanted.1,
-                );
-            }
-            if (last.is_none() || was_moved) && wanted.0 && handler.has_its_name() {
-                handler.repair_com_server();
-            }
-            handler.sync(wanted.0, wanted.1);
-            // The per-user registration first; then, on a thread of its own as it may wait for
-            // an approval prompt, the machine-wide class. After a move it is only looked at:
-            // writing it anew needs administrator approval, which a move doesn't ask for, and
-            // Settings offers "Fix" when it misses this exe.
-            let job = machine_class::job_after(last.map(|(on, _)| on), wanted.0)
-                .or_else(|| (was_moved && wanted.0).then_some(machine_class::Job::Check));
-            if let Some(job) = job
-                && let Some(jobs) = &handler.machine_jobs
-            {
-                let _ = jobs.send(job);
+            if !was_moved && last.is_some_and(|old| old.0 == wanted.0) && handler.has_its_name() {
+                if last != Some(wanted) {
+                    handler.sync_win_e(wanted.1);
+                }
+            } else {
+                handler.sync_folders(last.map(|(on, _)| on), wanted, was_moved);
             }
             last = Some(wanted);
         }
-        if let Some(done) = give_back {
-            handler.give_back();
+        if let Some(done) = finish {
             let _ = done.send(());
             return;
         }
@@ -430,24 +447,25 @@ pub(crate) fn follow_registration(store: &Entity<SettingsStore>, resident: bool,
         return;
     };
     if !resident {
-        follow_setting(store, handler, cx);
+        let wishes = follow_setting(store, handler, cx);
+        cx.set_global(wishes);
         return;
     }
     // Only the resident Arke asks for approval to register the class machine-wide: one prompt
     // for one change, whichever window it was made in.
     let exe = handler.exe.clone();
+    let mut handler = handler.with_com_check(Arc::new(super::folder_com::works));
+    handler.activated = super::folder_com::started();
     let handler = if handler.portable.is_some() {
         handler
     } else {
         let machine = Arc::new(machine_class::SystemMachine::this_exe());
         let jobs = machine_class::start(machine, cx);
-        handler
-            .with_com_check(Arc::new(super::folder_com::works))
-            .with_machine_jobs(jobs)
+        handler.with_machine_jobs(jobs)
     };
     let wishes = follow_setting(store, handler, cx);
     // The resident Arke runs on for days: when its exe is renamed or moved meanwhile, the
-    // registration follows it, and a copy that wasn't installed gives folders back when it quits.
+    // registration follows it, even if the next open is a cold launch.
     let follows = wishes.clone();
     super::exe_follow::follow(
         Arc::new(arke_core::fs::RealFs),
@@ -458,31 +476,10 @@ pub(crate) fn follow_registration(store: &Entity<SettingsStore>, resident: bool,
     cx.set_global(wishes);
 }
 
-/// Whether a copy of Arke gives folders back to File Explorer when it quits ([`give_back_on_quit`]):
-/// one that wasn't installed (an exe run from where it was downloaded or copied to), which may be
-/// moved or deleted while it isn't running, and then no folder would open. Not when an update
-/// restarts it, as it comes straight back. An installed copy (the installer's, winget's, Scoop's)
-/// stays where it is and keeps folders while it isn't running.
-pub(crate) fn gives_back_on_quit(
-    installed: bool,
-    reason: Option<crate::update_quiet::QuitReason>,
-) -> bool {
-    !installed && reason != Some(crate::update_quiet::QuitReason::Update)
-}
-
-/// Arke is quitting (`lib.rs`, before an update goes in): a copy that wasn't installed hands folders
-/// back to File Explorer ([`gives_back_on_quit`]), by the same restore as turning the setting off,
-/// which stays on, so the next start registers again. Only the resident Arke (others never
-/// registered [`Wishes`]); after the registry work that was asked for before, on its thread, and
-/// waited for, as the process ends right after. A crash skips it: folders stay Arke's.
-pub(crate) fn give_back_on_quit(reason: Option<crate::update_quiet::QuitReason>, cx: &App) {
-    let installed =
-        crate::update::installed_by_setup() || crate::update::package_manager().is_some();
-    if !gives_back_on_quit(installed, reason) {
-        return;
-    }
+/// Both registrations outlive Arke. Drain the worker before exit or replacing this exe.
+pub(crate) fn finish_registration(cx: &App) {
     if let Some(wishes) = cx.try_global::<Wishes>() {
-        wishes.give_back();
+        wishes.finish();
     }
 }
 
@@ -530,12 +527,8 @@ pub(crate) fn restore_cli() -> bool {
     )
 }
 
-/// A portable copy at `exe` starts ([`follow_registration`]): when the per-user registration names
-/// an Arke exe that is gone, or this one (`folder_handler::leftover`), File Explorer opens folders
-/// again, the way `--restore-explorer` does it: by the backup and settings of the copy that
-/// registered (`dir`, `%APPDATA%\Arke`, where a copy that isn't portable keeps them), which turns
-/// that setting off, and with only Arke's own values removed, never another program's. Nothing is
-/// registered. Returns whether it restored.
+/// A portable profile with folder handling off may find its own or a missing
+/// registration. Leave an installed copy and its preferences alone.
 fn clean_leftover(
     registry: Arc<dyn Registry>,
     dir: &Path,
@@ -552,8 +545,7 @@ fn clean_leftover(
         return false;
     };
     log::warn!(
-        "portable: folders are registered to {} ({}), which a portable copy never registers: \
-         File Explorer opens them again",
+        "portable: restoring folder registration for {} ({})",
         left.file_name()
             .map_or_default(|name| name.to_string_lossy().into_owned()),
         if exists(&left) { "this exe" } else { "gone" }
@@ -565,7 +557,8 @@ fn clean_leftover(
         Scope::Folders
     };
     let restored = folder_handler::restore_scope(&*registry, &backup, scope).is_ok();
-    crate::settings::turn_off_folder_handling(&dir.join("settings.json")) && restored
+    (exists(&left) || crate::settings::turn_off_folder_handling(&dir.join("settings.json")))
+        && restored
 }
 
 /// Restore this copy and stale registrations. A portable copy keeps its own preferences
@@ -577,8 +570,10 @@ fn restore_from(
     portable: Option<&Path>,
 ) -> bool {
     let backup = Arc::new(FileBackup(dir.join(folder_handler::BACKUP_FILE)));
-    let folders =
-        portable.is_none() || folder_handler::leftover(&*registry, &exe, &Path::exists).is_some();
+    let folders = !folder_handler::other_folder_owner(&*registry, &exe);
+    let stale = folders
+        && folder_handler::leftover(&*registry, &exe, &Path::exists)
+            .is_some_and(|path| !path.exists());
     let key = !folder_handler::other_win_e_owner(&*registry, &exe);
     let handler = Handler::new(registry, backup, exe);
     let restored = handler.restore_selected(folders, key);
@@ -587,15 +582,18 @@ fn restore_from(
         None => crate::settings::turn_off_takeover(&settings),
         Some(data) => {
             let own = crate::settings::turn_off_takeover(&data.join("settings.json"));
-            (!folders || crate::settings::turn_off_folder_handling(&settings)) && own
+            (!stale || crate::settings::turn_off_folder_handling(&settings)) && own
         }
     };
     disabled && restored
 }
 
 /// An otherwise unknown portable copy may still need the shared backup after uninstall.
-pub(crate) fn registered_win_e_exe() -> Option<PathBuf> {
-    Handler::real().and_then(|handler| folder_handler::win_e_exe(&*handler.registry))
+pub(crate) fn registered_exes() -> Vec<PathBuf> {
+    let Some(handler) = Handler::real() else {
+        return Vec::new();
+    };
+    folder_handler::registered_exes(&*handler.registry).collect()
 }
 
 /// Why File Explorer could not be made the folder handler again.
@@ -848,9 +846,8 @@ mod tests {
         );
     }
 
-    /// #2233: only ordinary folders wait for "Keep running". Win+E can still start this exe.
     #[gpui::test]
-    fn the_registration_waits_for_keep_running_and_keeps_the_choice(cx: &mut TestAppContext) {
+    fn both_handlers_survive_background_changes_and_restore_independently(cx: &mut TestAppContext) {
         let reg = Arc::new(MemoryRegistry::default());
         let backup = Arc::new(MemoryBackup::default());
         reg.put(DIR_CMD, "", r#""D:\Other\fm.exe" "%1""#);
@@ -879,7 +876,17 @@ mod tests {
         wait_for(cx, "both registered", || {
             reg.text(WIN_E_CMD, "DelegateExecute").is_some()
         });
+        let both = reg.snapshot();
         change(cx, |st| st.keep_running = false);
+        change(cx, |st| st.toggle_win_e());
+        wait_for(cx, "only folders remain", || {
+            reg.text(WIN_E_CMD, "").is_none()
+        });
+        assert!(reg.text(COM_SERVER, "").is_some());
+        assert!(reg.text(EXPLORE_CMD, "").is_some());
+        change(cx, |st| st.toggle_win_e());
+        wait_for(cx, "both without background", || reg.snapshot() == both);
+        change(cx, |st| st.open_folders(false));
         wait_for(cx, "only Win+E remains", || {
             backup.load().unwrap().is_some_and(|b| b.entries.len() == 2)
         });
@@ -892,16 +899,10 @@ mod tests {
             Some(r#""C:\Apps\Arke\arke.exe" --home"#)
         );
         assert_eq!(reg.text(COM_SERVER, ""), None);
-        let kept = cx.update(|cx| store.read(cx).settings.clone());
-        assert!(
-            kept.open_folders_in_arke && kept.win_e_opens_arke,
-            "the choice is kept"
-        );
-
+        change(cx, |st| st.open_folders(true));
+        wait_for(cx, "registered again", || reg.snapshot() == both);
+        assert!(!cx.update(|cx| store.read(cx).settings.keep_running));
         change(cx, |st| st.keep_running = true);
-        wait_for(cx, "registered again", || {
-            reg.text(EXPLORE_CMD, "").is_some()
-        });
         change(cx, |st| {
             st.open_folders_in_arke = false;
             st.win_e_opens_arke = false;
@@ -911,7 +912,7 @@ mod tests {
     }
 
     #[test]
-    fn a_portable_copy_only_registers_win_e_and_leaves_other_folders_alone() {
+    fn a_portable_copy_with_only_win_e_leaves_other_folders_alone() {
         let dir = tempfile::tempdir().unwrap();
         let reg = Arc::new(MemoryRegistry::default());
         let backup = Arc::new(MemoryBackup::default());
@@ -923,10 +924,9 @@ mod tests {
             Arc::clone(&backup) as Arc<dyn BackupStore>,
             PathBuf::from(r"E:\My Tools\arke.exe"),
         )
-        .with_com_check(Arc::new(|| panic!("portable mode must never check COM")));
+        .with_com_check(Arc::new(|| panic!("Win+E alone must never check COM")));
         handler.portable = Some(dir.path().to_path_buf());
-        handler.sync(true, true);
-        handler.give_back();
+        handler.sync(false, true);
         assert_eq!(
             reg.text(WIN_E_CMD, "").as_deref(),
             Some(r#""E:\My Tools\arke.exe" --home"#)
@@ -946,7 +946,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_standalone_exe_keeps_win_e_when_quitting_and_repairs_its_path(cx: &mut TestAppContext) {
+    fn a_standalone_exe_keeps_both_when_quitting_and_repairs_its_path(cx: &mut TestAppContext) {
         let reg = Arc::new(MemoryRegistry::default());
         let backup = Arc::new(MemoryBackup::default());
         reg.put(WIN_E_CMD, "", r#""D:\Other\fm.exe""#);
@@ -958,21 +958,22 @@ mod tests {
             reg.text(WIN_E_CMD, "DelegateExecute").as_deref() == Some("")
                 && reg.text(DIR_CMD, "").is_some()
         });
-        wishes.give_back();
-        assert_eq!(reg.text(DIR_CMD, ""), None);
-        assert_eq!(reg.text(COM_SERVER, ""), None);
+        wishes.finish();
+        let exe = Path::new(r"C:\Tools\arke.exe");
+        assert!(folder_handler::folders_handled_by(&*reg, exe));
+        assert!(reg.text(COM_SERVER, "").is_some());
         assert_eq!(
             reg.text(WIN_E_CMD, "").as_deref(),
             Some(r#""C:\Tools\arke.exe" --home"#)
         );
-        assert_eq!(backup.load().unwrap().unwrap().entries.len(), 2);
+        assert!(backup.load().unwrap().unwrap().entries.len() > 2);
         let moved = Handler::new(
             Arc::clone(&reg) as Arc<dyn Registry>,
             Arc::clone(&backup) as Arc<dyn BackupStore>,
             PathBuf::from(r"D:\New\arke.exe"),
         );
-        moved.sync(false, true);
-        moved.give_back();
+        moved.sync(true, true);
+        assert!(folder_handler::folders_handled_by(&*reg, &moved.exe));
         assert_eq!(
             reg.text(WIN_E_CMD, "").as_deref(),
             Some(r#""D:\New\arke.exe" --home"#)
@@ -1490,74 +1491,73 @@ mod tests {
         assert_eq!(reg.snapshot(), registered);
     }
 
-    /// A copy that wasn't installed quits: folders go back to File Explorer, the setting stays
-    /// on, and the next start registers again.
     #[gpui::test]
-    fn quitting_gives_folders_back_and_the_next_start_takes_them_again(cx: &mut TestAppContext) {
-        const EXE: &str = r"C:\Users\me\Desktop\arke.exe";
+    fn quitting_drains_a_pending_opt_out_before_the_process_stops(cx: &mut TestAppContext) {
         let reg = Arc::new(MemoryRegistry::default());
         let backup = Arc::new(MemoryBackup::default());
         reg.put(DIR_CMD, "", r#""D:\Other\fm.exe" "%1""#);
         let before = reg.snapshot();
-        let (wishes, store) = start_on(cx, &reg, &backup, EXE);
-        wait_for(cx, "registered", || {
-            reg.text(DIR_CMD, "").is_some_and(|t| t.contains(EXE))
-        });
-
-        wishes.give_back();
-        assert_eq!(reg.snapshot(), before, "File Explorer opens folders again");
+        let (wishes, store) = start_on(cx, &reg, &backup, r"C:\Users\me\Desktop\arke.exe");
+        wait_for(cx, "registered", || reg.text(COM_SERVER, "").is_some());
+        cx.update(|cx| store.update(cx, |s, cx| s.update(|st| st.open_folders(false), cx)));
+        wishes.finish();
+        assert_eq!(reg.snapshot(), before);
         assert!(backup.load().unwrap().is_none());
-        assert!(
-            cx.update(|cx| store.read(cx).settings.open_folders_in_arke),
-            "the setting stays on"
-        );
-
-        // The next start, with the setting on, registers again.
-        let _next = start_on(cx, &reg, &backup, EXE);
-        wait_for(cx, "registered again", || {
-            reg.text(DIR_CMD, "").is_some_and(|t| t.contains(EXE))
-        });
     }
 
-    /// Quitting gives back only what is this exe's: another copy's registration stays.
     #[test]
-    fn quitting_leaves_the_registration_of_another_copy() {
+    fn a_portable_profile_registers_folders_and_retains_the_other_switch() {
+        for key_first in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let reg = Arc::new(MemoryRegistry::default());
+            let backup = Arc::new(MemoryBackup::default());
+            let exe = dir.path().join("arke.exe");
+            std::fs::write(&exe, b"").unwrap();
+            reg.put(DIR_CMD, "", r#""D:\Other\fm.exe" "%1""#);
+            let before = reg.snapshot();
+            let mut handler = Handler::new(reg.clone(), backup.clone(), exe.clone())
+                .with_com_check(Arc::new(|| true));
+            handler.portable = Some(dir.path().to_owned());
+            handler.sync_folders(None, (true, true), false);
+            assert!(folder_handler::uses_com(&*reg));
+            assert!(folder_handler::win_e_handled_by(&*reg, &exe));
+            assert!(handler.machine_jobs.is_none());
+            let registered = reg.snapshot();
+            let other = Handler::new(
+                reg.clone(),
+                backup.clone(),
+                dir.path().join("other").join("arke.exe"),
+            );
+            other.sync(false, false);
+            assert_eq!(
+                reg.snapshot(),
+                registered,
+                "another profile starts with both off"
+            );
+            handler.sync(key_first, !key_first);
+            assert_eq!(folder_handler::folders_handled_by(&*reg, &exe), key_first);
+            assert_eq!(folder_handler::win_e_handled_by(&*reg, &exe), !key_first);
+            handler.sync(false, false);
+            assert_eq!(reg.snapshot(), before);
+            assert!(backup.load().unwrap().is_none());
+        }
+    }
+
+    #[test]
+    fn a_successful_cold_activation_needs_no_probe_or_registry_writes() {
         let reg = Arc::new(MemoryRegistry::default());
         let backup = Arc::new(MemoryBackup::default());
-        folder_handler::apply(
-            &*reg,
-            &*backup,
-            Path::new(r"C:\Program Files\Arke\arke.exe"),
-        )
-        .unwrap();
-        let registered = reg.snapshot();
-        Handler::new(
-            Arc::clone(&reg) as Arc<dyn Registry>,
-            Arc::clone(&backup) as Arc<dyn BackupStore>,
-            PathBuf::from(r"C:\Users\me\Desktop\arke.exe"),
-        )
-        .give_back();
-        assert_eq!(reg.snapshot(), registered);
-        assert!(backup.load().unwrap().is_some());
-    }
-
-    /// Only a copy that wasn't installed gives folders back, and not when an update restarts it.
-    #[test]
-    fn only_a_copy_that_was_not_installed_gives_folders_back() {
-        use crate::update_quiet::QuitReason;
-        for reason in [
-            Some(QuitReason::User),
-            Some(QuitReason::Other),
-            Some(QuitReason::Update),
-            None,
-        ] {
-            assert!(!gives_back_on_quit(true, reason), "installed: {reason:?}");
-            assert_eq!(
-                gives_back_on_quit(false, reason),
-                reason != Some(QuitReason::Update),
-                "{reason:?}"
-            );
-        }
+        let exe = PathBuf::from(r"C:\Tools\arke.exe");
+        folder_handler::apply_mode(&*reg, &*backup, &exe, true, VerbMode::Com).unwrap();
+        let writes = reg.writes();
+        let mut handler = Handler::new(reg.clone(), backup, exe)
+            .with_com_check(Arc::new(|| panic!("unexpected COM probe")));
+        handler.activated = true;
+        handler.sync_folders(None, (true, true), false);
+        assert_eq!(reg.writes(), writes);
+        handler.sync_win_e(false);
+        assert!(folder_handler::uses_com(&*reg));
+        assert_eq!(reg.text(WIN_E_CMD, ""), None);
     }
 
     #[gpui::test]

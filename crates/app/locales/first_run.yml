@@ -1672,33 +1672,6 @@ onboarding.takeover_all:
   cs: Také Win+E
 
 
-onboarding.background_needed:
-  en: "Needed to open folders in Arke"
-  zh-TW: "用 Arke 開啟資料夾時需要開著"
-  zh-CN: "用 Arke 打开文件夹时必须开启"
-  de: "Nötig, um Ordner in Arke zu öffnen"
-  es: "Necesario para abrir carpetas en Arke"
-  pt-BR: "Necessário para abrir pastas no Arke"
-  ja: "フォルダーを Arke で開くには必要です"
-  ru: "Нужно, чтобы открывать папки в Arke"
-  fr: "Nécessaire pour ouvrir les dossiers dans Arke"
-  ko: "Arke에서 폴더를 열려면 필요합니다"
-  th: "จำเป็นสำหรับการเปิดโฟลเดอร์ใน Arke"
-  vi: Cần có để mở thư mục bằng Arke
-  it: Necessario per aprire le cartelle in Arke
-  pl: Wymagane do otwierania folderów w Arke
-  uk: Потрібно для відкриття папок в Arke
-  sk: Potrebné na otváranie priečinkov v Arke
-  cs: Potřebné pro otevírání složek v Arke
-
-
-
-
-
-
-
-
-
 onboarding.whats_new_title:
   en: "New: the welcome page"
   zh-TW: "新功能：歡迎頁"

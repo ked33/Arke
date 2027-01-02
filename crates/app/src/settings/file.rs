@@ -111,10 +111,13 @@ fn disable_handlers(path: &Path, win_e: bool) -> bool {
     else {
         return false;
     };
-    if !settings.open_folders_in_arke && !(win_e && settings.win_e_opens_arke) {
+    if !settings.open_folders_in_arke
+        && !settings.folders_were_paused
+        && !(win_e && settings.win_e_opens_arke)
+    {
         return true;
     }
-    settings.open_folders_in_arke = false;
+    settings.open_folders(false);
     if win_e {
         settings.win_e_opens_arke = false;
     }
@@ -211,7 +214,6 @@ fn decode_noting(bytes: &[u8]) -> serde_json::Result<Decoded> {
     let (mut settings, unread) = read::from_keys(keys);
     // Not a migration: every version writes Acrylic this way, for 0.10's sake.
     settings.read_backdrop(&legacy);
-    settings.keep_folders_opening(&legacy);
     let from = usize::try_from(settings.version).unwrap_or(usize::MAX);
     for migrate in MIGRATIONS.iter().skip(from) {
         migrate(&mut settings, &legacy);

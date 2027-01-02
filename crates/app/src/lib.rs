@@ -566,7 +566,8 @@ fn app_main(mut args: Args) {
         return;
     }
 
-    let background = args.background || args.embedding;
+    let embedding = args.embedding;
+    let background = args.background || embedding;
     let bench = args
         .window_bench()
         .map(|mode| Bench::new(mode, args.bench_out));
@@ -582,8 +583,13 @@ fn app_main(mut args: Args) {
         .as_deref()
         .filter(|_| !background && bench.is_none())
         .and_then(explorer::ahead::ColdStart::begin);
-    // The folder verbs may call the resident Arke over COM (#340).
-    if resident && bench.is_none() && platform::takeover::registration_allowed() {
+    // COM activation must answer immediately. Other Windows launches can wait for
+    // an actual opt-in before allocating the two COM threads.
+    if resident
+        && bench.is_none()
+        && (!cfg!(windows) || embedding)
+        && platform::takeover::registration_allowed()
+    {
         let _ = platform::takeover::serve();
     }
     log::info!(
@@ -752,8 +758,7 @@ fn app_main(mut args: Args) {
                 platform::takeover::take_name_back();
             }
             cx.on_app_quit(|cx| {
-                // Before the update goes in, which uses up why Arke quits.
-                platform::takeover::give_back_on_quit(update_quiet::quit_reason(), cx);
+                platform::takeover::finish_registration(cx);
                 update_quiet::on_quit(cx);
                 platform::sys::before_quit();
                 // The process ends right after: the last lines (why it quit) go in the file first.
@@ -808,6 +813,10 @@ fn app_main(mut args: Args) {
         if let Some(listener) = listener {
             start_resident_service(cx, listener, services, api_queue);
             resident::watch(cx);
+            #[cfg(windows)]
+            if !benchmarking && (embedding || !first_window_opened) {
+                resident_service::quit_if_unopened(cx);
+            }
             if background {
                 resident::enter(cx);
             }

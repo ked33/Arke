@@ -1,7 +1,6 @@
 //! The rows about how Arke starts and runs: starting with Windows, the tray and staying in the
 //! background (General), where a new window opens and the single window (Tabs and windows), and
-//! opening folders in place of File Explorer, Win+E and the Start menu (Integration). A portable
-//! copy writes nothing outside its folder, so what would is dimmed there (#345).
+//! opening folders in place of File Explorer, Win+E and the Start menu (Integration).
 
 use std::borrow::Cow;
 use std::path::Path;
@@ -61,15 +60,13 @@ pub(super) fn keep_running(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Any
     card(
         Icon::Power,
         t!("settings.keep_running"),
-        // Said before it happens, while it would (#34).
         Some(if alone {
             t!("settings.keep_running_alone")
-        } else if !crate::paths::is_portable() && p.s.folders_open_in_arke() {
+        } else if p.s.folders_open_in_arke() {
             t!("settings.keep_running_takeover")
         } else {
             t!("settings.keep_running_desc")
         }),
-        // Only folder handling pauses with this switch (#2233).
         switch("keep-running", p.s.keep_running, |st| {
             st.keep_running = !st.keep_running;
         }),
@@ -186,30 +183,24 @@ pub(super) fn single_window(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> Any
 /// Explorer (the approval to register Arke for them was declined, or the setting was on before
 /// Arke asked), a line under it says so, with "Fix" to ask again (#451, #629).
 pub(super) fn takeover(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
-    // Off, with its choice kept, while Arke doesn't stay in the background (#2233): it can't
-    // answer then, so nothing is registered, and the lines below have nothing to say. Turned on
-    // there it keeps Arke running too, and says so first (#2542).
-    // A portable copy never opens folders in Arke, whatever its settings file says (one copied
-    // from a copy that wasn't portable may say on): shown off, so the dimmed switch never looks
-    // on with no way to turn it off.
-    let portable = crate::paths::is_portable();
-    let active = p.s.folders_open_in_arke() && !portable;
+    let available = Settings::folder_handling_available();
+    let active = available && p.s.folders_open_in_arke();
     let row = card(
         Icon::Folder,
         t!("settings.takeover"),
-        Some(if p.s.keep_running {
-            t!("settings.takeover_desc")
+        Some(if p.s.folders_were_paused {
+            t!("settings.takeover_paused")
         } else {
-            t!("settings.also_keeps_running")
+            t!("settings.takeover_desc")
         }),
         switch("takeover", active, |st| {
             st.open_folders(!st.folders_open_in_arke());
         }),
     );
-    unless_portable(icon_line(
-        admin_line(row, active, cx),
-        active && p.panel.direct_launch,
-    ))
+    needs(
+        available,
+        icon_line(admin_line(row, active, cx), active && p.panel.direct_launch),
+    )
 }
 
 /// `row` with the line about the taskbar's File Explorer icon under it, where Windows sends that

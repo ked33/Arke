@@ -56,7 +56,7 @@ pub(crate) const fn key_hook_allowed() -> bool {
 pub(crate) use super::port::takeover::{forward_until_idle, is_server_start_arg, serve};
 #[cfg(windows)]
 pub(crate) use super::windows::folder_com::{
-    forward_until_idle, is_embedding_arg as is_server_start_arg, serve,
+    forward_until_idle, is_embedding_arg as is_server_start_arg, pending_calls, serve, until_idle,
 };
 
 // "Show in folder" while Arke is the folder handler: what the caller selects, collected for the
@@ -98,17 +98,11 @@ pub(crate) use super::port::takeover::{
 };
 #[cfg(windows)]
 pub(crate) use super::windows::folder_handler::{
-    describe as describe_registration, follow_registration, give_back_for_missing,
-    give_back_on_quit, restore_cli, shell_allowed as registration_allowed,
+    describe as describe_registration, finish_registration, follow_registration,
+    give_back_for_missing, restore_cli, shell_allowed as registration_allowed,
 };
-/// Arke is quitting: elsewhere the registration names no program by its path, so nothing is
-/// given back.
 #[cfg(not(windows))]
-pub(crate) const fn give_back_on_quit(
-    _reason: Option<crate::update_quiet::QuitReason>,
-    _cx: &gpui::App,
-) {
-}
+pub(crate) const fn finish_registration(_cx: &gpui::App) {}
 /// The installer left this program under another name (#3043): elsewhere it never does.
 #[cfg(not(windows))]
 pub(crate) const fn take_name_back() {}

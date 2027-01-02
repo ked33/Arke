@@ -16,14 +16,64 @@ use crate::{api, instance, settings, update_quiet};
 /// on.
 pub(crate) fn quit_with_last_window(resident: bool, cx: &mut App) {
     cx.on_window_closed(move |cx, _| {
-        let keep = resident
-            && settings::SettingsStore::global(cx)
-                .read(cx)
-                .settings
-                .keep_running;
-        if !keep && cx.windows().is_empty() {
-            log::info!("last window closed, not staying in the background: quitting");
-            update_quiet::quit(update_quiet::QuitReason::User, cx);
+        if !cx.windows().is_empty() {
+            return;
+        }
+        if resident {
+            let store = settings::SettingsStore::global(cx);
+            let store = store.read(cx);
+            // A close during settings load must not lock in the default keep-running
+            // value. A request already on its way may itself open a new window.
+            #[cfg(windows)]
+            if !store.loaded
+                || (!store.settings.keep_running && crate::platform::takeover::pending_calls() > 0)
+            {
+                quit_if_unopened(cx);
+                return;
+            }
+            if store.settings.keep_running {
+                return;
+            }
+        }
+        log::info!("last window closed, not staying in the background: quitting");
+        update_quiet::quit(update_quiet::QuitReason::User, cx);
+    })
+    .detach();
+}
+
+/// An activated COM server can hand an unsupported target back to Explorer without
+/// ever creating a window. In that case on_window_closed will never fire. Use the
+/// existing COM activity clock only until the first window or a decision to stay.
+#[cfg(windows)]
+pub(crate) fn quit_if_unopened(cx: &mut App) {
+    cx.spawn(async move |cx| {
+        loop {
+            let delay = crate::platform::takeover::until_idle();
+            if !delay.is_zero() {
+                cx.background_executor().timer(delay).await;
+            }
+            let done = cx.update(|cx| {
+                if !cx.windows().is_empty()
+                    || update_quiet::quit_reason().is_some()
+                    || crate::finish_first::waiting(cx)
+                {
+                    return true;
+                }
+                let store = settings::SettingsStore::global(cx);
+                let store = store.read(cx);
+                if store.loaded && store.settings.keep_running {
+                    return true;
+                }
+                if !crate::platform::takeover::until_idle().is_zero() {
+                    return false;
+                }
+                log::info!("no window after shell activation, quitting");
+                update_quiet::quit(update_quiet::QuitReason::User, cx);
+                true
+            });
+            if done {
+                return;
+            }
         }
     })
     .detach();

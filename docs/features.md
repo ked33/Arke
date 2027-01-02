@@ -489,8 +489,9 @@ used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
   you say so.
 - Optionally (experimental) open folders in Arke instead of File Explorer (folders opened from other
   apps included), also "Show in folder" from browsers and "Open file location" from other apps.
-  Turning it on also turns on "Keep running after closing windows", which it needs. A standalone
-  exe run without installation gives folders back to File Explorer on exit.
+  Windows can start Arke on demand even with background mode off. Only a running Arke
+  can catch programs that launch File Explorer directly. Turn off folder handling before
+  moving or deleting Arke.
 - Set Win+E independently to open Home, a folder or your usual new window location. While Arke
   runs it opens once on key release. Windows can start Arke after it exits on PCs that use the
   registered command. Turn off Win+E before moving or deleting the exe.

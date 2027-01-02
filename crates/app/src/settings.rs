@@ -1374,8 +1374,10 @@ pub(crate) struct Settings {
     /// Keep running in the background after the last window closes, for faster reopening.
     pub(crate) keep_running: bool,
     /// Show folders opened from anywhere in Arke instead of File Explorer (`platform/src/windows/takeover.rs`).
-    /// Only while Arke runs in the background; needs `keep_running`.
     pub(crate) open_folders_in_arke: bool,
+    /// An older profile had this choice paused. Explain why it requires a new opt-in.
+    #[serde(skip)]
+    pub(crate) folders_were_paused: bool,
     /// Win+E has its own hook and shell command, independent of folder handling and residency.
     pub(crate) win_e_opens_arke: bool,
     pub(crate) win_e_location: WinELocation,
@@ -1720,6 +1722,7 @@ impl Default for Settings {
             remember_folder_views: true,
             keep_running: true,
             open_folders_in_arke: false,
+            folders_were_paused: false,
             win_e_opens_arke: false,
             win_e_location: WinELocation::default(),
             win_e_folder: None,
@@ -2270,19 +2273,19 @@ impl Settings {
         self.hidden_sections.contains(&section)
     }
 
-    /// Whether folders other programs open go to Arke now: the choice, while Arke stays in the
-    /// background to answer them (#2233). With "Keep running" off the choice is kept as the user
-    /// made it, and the folder verbs and watcher stand down until it is back on.
-    /// Every part that acts on the choice asks here, none reads the two switches on its own.
-    pub(crate) fn folders_open_in_arke(&self) -> bool {
-        self.open_folders_in_arke && self.keep_running
+    /// Windows portable profiles can opt in to shell integration for this account.
+    pub(crate) fn folder_handling_available() -> bool {
+        cfg!(windows) || !crate::paths::is_portable()
     }
 
-    /// Turns [`Self::folders_open_in_arke`] on or off, as every switch for it does. On keeps Arke
-    /// in the background as well, which it needs (#2542); off leaves that as it is.
+    /// The shell can start Arke even when the last window closed the process.
+    pub(crate) const fn folders_open_in_arke(&self) -> bool {
+        self.open_folders_in_arke
+    }
+
     pub(crate) const fn open_folders(&mut self, on: bool) {
         self.open_folders_in_arke = on;
-        self.keep_running |= on;
+        self.folders_were_paused = false;
     }
 
     pub(crate) fn toggle_win_e(&mut self) {
@@ -4786,7 +4789,7 @@ mod tests {
         assert_eq!(files.settings.mouse_shortcuts.len(), 1);
         assert_eq!(files.settings, settings);
         assert!(!files.state.moved_out_of_settings);
-        assert!(!files.settings.folders_open_in_arke());
+        assert!(files.settings.folders_open_in_arke());
     }
 
     #[test]
@@ -4803,7 +4806,9 @@ mod tests {
             assert!(!settings.keep_running, "{key}");
             assert_eq!(to_file(&settings).unwrap()["future"], json["future"]);
             json[key] = serde_json::json!([]);
-            assert!(read(&json).keep_running, "{key}");
+            assert!(settings.folders_were_paused, "{key}");
+            let old = read(&json);
+            assert!(!old.keep_running && old.folders_open_in_arke(), "{key}");
         }
     }
 
@@ -4827,21 +4832,49 @@ mod tests {
         }
     }
 
-    /// #2542: a file of 0.14.1 or before with folders opening in Arke and "Keep running" off has it
-    /// on, which they need since 0.14.2; one 0.14.2 wrote, where the user may have turned it off
-    /// knowing that, stays as it is (#2233).
     #[test]
-    fn folders_still_open_in_arke_after_an_update() {
+    fn only_previously_paused_folder_handlers_need_a_new_opt_in() {
         let read =
             |json: &str| parse_settings(json.as_bytes(), Path::new("settings.json")).unwrap();
         let old = read(
             r#"{"version": 4, "recent": [], "open_folders_in_arke": true, "keep_running": false}"#,
         );
-        assert!(old.keep_running && old.folders_open_in_arke());
-        let since = read(r#"{"version": 4, "open_folders_in_arke": true, "keep_running": false}"#);
-        assert!(!since.keep_running && since.open_folders_in_arke);
-        let unused = read(r#"{"version": 4, "recent": [], "keep_running": false}"#);
-        assert!(!unused.keep_running, "nothing needs it");
+        assert!(!old.keep_running && old.folders_open_in_arke());
+        let mut paused = read(
+            r#"{"version": 5, "open_folders_in_arke": true, "keep_running": false, "win_e_opens_arke": true}"#,
+        );
+        assert!(!paused.folders_open_in_arke() && paused.folders_were_paused);
+        assert!(!paused.keep_running && paused.win_e_opens_arke);
+        paused.open_folders(true);
+        assert!(!paused.folders_were_paused);
+        let current = file::decode(&serde_json::to_vec(&paused).unwrap()).unwrap();
+        assert!(
+            current.folders_open_in_arke() && !current.keep_running && current.win_e_opens_arke
+        );
+        let active = read(r#"{"version": 5, "open_folders_in_arke": true}"#);
+        assert!(active.folders_open_in_arke() && active.keep_running);
+    }
+
+    #[test]
+    fn all_folder_key_and_residency_combinations_round_trip_independently() {
+        for keep_running in [false, true] {
+            for win_e_opens_arke in [false, true] {
+                let mut s = Settings {
+                    keep_running,
+                    win_e_opens_arke,
+                    ..Settings::default()
+                };
+                for folders in [true, false] {
+                    s.open_folders(folders);
+                    let saved = to_file(&s).unwrap();
+                    assert!(saved.get("folders_were_paused").is_none());
+                    let loaded = file::decode(&serde_json::to_vec(&saved).unwrap()).unwrap();
+                    assert_eq!(loaded.folders_open_in_arke(), folders);
+                    assert_eq!(loaded.keep_running, keep_running);
+                    assert_eq!(loaded.win_e_opens_arke, win_e_opens_arke);
+                }
+            }
+        }
     }
 
     /// Names saved under the path keys of version 1 (a drive root as `z:`, a `\\?\` path, letter

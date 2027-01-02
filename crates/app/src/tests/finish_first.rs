@@ -32,6 +32,9 @@ fn copying(cx: &mut TestAppContext, taken: bool) -> (Arc<FakeShell>, flume::Send
         crate::resident_service::quit_with_last_window(true, cx);
         SettingsStore::global(cx).update(cx, |store, cx| {
             store.settings.keep_running = false;
+            store.settings.open_folders(true);
+            store.settings.win_e_opens_arke = true;
+            assert!(!store.settings.keep_running);
             store.mark_loaded(cx);
         });
     });

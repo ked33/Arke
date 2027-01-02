@@ -56,20 +56,22 @@ administrator). Declined, only those programs keep using File Explorer.
 put back exactly when you turn the setting off or run `arke --restore-explorer`. Turning it off or
 removing Arke asks to remove the COM class again.
 
-**A copy you didn't install** (an exe run from where you downloaded or copied it, not the
-installer's, winget's or Scoop's) puts the folder verbs back each time it quits, without turning the
-setting off: while it isn't running, folders open in File Explorer, so moving or deleting the exe
-never leaves folders that don't open. The next time it starts, it registers again. An update that
-restarts it keeps the registration. While Arke runs, renaming its exe or moving it to another folder
-of the same drive is followed: the registration names the new place at once. Programs running as
-administrator need the approval again for that place ("Fix" under the setting).
+**After closing the last window**, “Keep running after closing windows” decides whether
+the process stays open. The folder registration survives exit, including for a standalone
+exe. Windows can start Arke on demand. Turning off either integration restores its previous
+values without changing the other one.
 
-**Portable mode** uses a `data` folder, `portable` or `portable.txt` beside the exe. It keeps
-preferences in `data` and leaves ordinary folder handling and machine-wide COM registration
-disabled. It can still undo a stale folder registration from a missing copy or from before
-the current copy became portable.
+**Before moving or deleting the exe**, turn off folder handling and Win+E. A missing exe can
+prevent folders from opening. If this happens, run another copy with `arke.exe --restore-explorer`.
+Starting the moved copy with the options still enabled updates the paths. While Arke runs it
+also follows a rename or a move on the same drive. Programs running as administrator may
+need approval again for that place (“Fix” under the setting).
 
-Arke also keeps watching for new File Explorer windows for the cases the registration can't reach,
+**Portable mode** uses a `data` folder, `portable` or `portable.txt` beside the exe. Preferences
+stay in `data`. Both integrations are opt-in and use the current Windows account and its
+backup. Portable mode does not install the machine-wide COM class.
+
+While running, Arke also watches for new File Explorer windows for the cases the registration can't reach,
 such as `explorer.exe /select,...`. It hides such a window, opens its folder in Arke and closes the
 window, or shows it again if Arke can't open the folder; when a program running as administrator
 asked for it, the window is hidden the moment it appears. Clicking the taskbar's File Explorer icon

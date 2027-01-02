@@ -191,7 +191,7 @@ pub(crate) fn other_copies(exe: &Path) -> Vec<PathBuf> {
             .flatten()
             .map(|root| root.join(r"apps\arke\current\arke.exe")),
     );
-    candidates.extend(crate::platform::windows::folder_handler::registered_win_e_exe());
+    candidates.extend(crate::platform::windows::folder_handler::registered_exes());
     candidates.extend(running_copies());
     distinct_others(exe, candidates)
 }

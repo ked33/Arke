@@ -163,6 +163,7 @@ macro_rules! settings {
                 version,
                 other,
                 kept,
+                folders_were_paused: _, // runtime migration notice, never read from disk
                 $($plain,)* $($lenient,)* $($list,)* $($unset_or_list,)* $($sections,)*
                 $($commands,)*
             } = &mut settings;
