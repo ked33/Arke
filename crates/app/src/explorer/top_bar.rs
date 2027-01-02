@@ -41,7 +41,7 @@ use gpui::{
 use super::layout::{self, SearchBox};
 use super::scope::Scope;
 use super::toolbar::{ToolbarKeys, ToolbarStop as _};
-use super::{Explorer, ExplorerEvent, FocusFilter, GoUp};
+use super::{Explorer, ExplorerEvent, GoUp};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::layout::{Item, marks};
@@ -853,7 +853,7 @@ impl Explorer {
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                 // Not a click on the bar, which would start editing the path.
                 cx.stop_propagation();
-                this.focus_filter(&FocusFilter, window, cx);
+                this.enter_search_box(false, window, cx);
             }))
             .into_any_element()
     }

@@ -1188,6 +1188,8 @@ pub(crate) struct Explorer {
     /// The keyboard in the row's flyouts, Sort and View options.
     flyout: toolbar::FlyoutKeys,
     filter_input: Entity<TextInput>,
+    /// A folder search shortcut focused this input. Tab traversal must still reach the list.
+    folder_search_shortcut: bool,
     /// What the search box holds: its tokens, then its text (without an uncommitted IME
     /// composition).
     pub(crate) query: String,
@@ -1561,6 +1563,7 @@ impl Explorer {
         let path_input = cx.new(|cx| TextInput::new(t!("path.placeholder").to_string(), cx));
         let input_focus = path_input.read(cx).focus_handle(cx);
         let filter_input = cx.new(|cx| TextInput::new(t!("filter.placeholder").to_string(), cx));
+        let filter_focus = filter_input.read(cx).focus_handle(cx);
         // Thumbnail and system icon cache is shared app-wide; repaint when new images load.
         let media = MediaStore::global(&services, cx);
         let settings = SettingsStore::global(cx);
@@ -1581,6 +1584,9 @@ impl Explorer {
                 }
             }),
             cx.subscribe_in(&filter_input, window, Self::on_filter_event),
+            cx.on_blur(&filter_focus, window, |this, _, _| {
+                this.folder_search_shortcut = false;
+            }),
             // Quick Look is a transient overlay: switching to another window closes it, so it's
             // never found still open (and taking over clicks) on return.
             cx.observe_window_activation(window, |this, window, cx| {
@@ -1671,6 +1677,7 @@ impl Explorer {
             toolbar: toolbar::ToolbarKeys::new(cx.focus_handle()),
             flyout: toolbar::FlyoutKeys::new(cx.focus_handle()),
             filter_input,
+            folder_search_shortcut: false,
             query: String::new(),
             filter_terms: Vec::new(),
             filter: filters::ListFilter::default(),

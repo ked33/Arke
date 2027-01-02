@@ -430,7 +430,8 @@ fn tab_passes_the_search_panel_and_crosses_the_pane_row(cx: &mut TestAppContext)
     let panel = super::search::panel_read;
     let on = super::search::panel_name;
 
-    cx.simulate_keystrokes("ctrl-f");
+    // Enter by traversing the window. A search shortcut reserves Tab for changing scope.
+    cx.simulate_keystrokes("shift-tab");
     assert_eq!(stop(cx), "search");
     assert!(!panel(cx).0, "the box has the keyboard");
     cx.simulate_keystrokes("tab");

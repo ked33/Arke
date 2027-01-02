@@ -363,6 +363,35 @@ fn ctrl_f_turns_the_path_box_into_the_search_box(cx: &mut TestAppContext) {
     assert_eq!(bounds(cx, "path-bar"), path);
 }
 
+/// Esc from the subfolder shortcut restores the path in one step, before or after typing.
+#[gpui::test]
+fn escape_closes_a_subfolder_shortcut_search(cx: &mut TestAppContext) {
+    use crate::explorer::scope::Scope;
+    let (_ws, view, cx) = open_in_title(cx, 1500., NavPlace::SidebarTop);
+    for query in ["", "item"] {
+        cx.simulate_keystrokes("ctrl-shift-f");
+        settle(cx);
+        if !query.is_empty() {
+            cx.simulate_input(query);
+            settle(cx);
+        }
+        assert!(searching(cx, &view) && drawn(cx, "path-search-box"));
+        view.read_with(cx, |v, _| {
+            assert_eq!(v.scope(), Scope::Subfolders);
+            assert_eq!(v.query, query);
+        });
+
+        cx.simulate_keystrokes("escape");
+        settle(cx);
+        assert!(!searching(cx, &view));
+        assert!(drawn(cx, "path-bar") && !drawn(cx, "path-search-box"));
+        view.read_with(cx, |v, _| {
+            assert!(v.query.is_empty());
+            assert_eq!(v.scope(), Scope::Here);
+        });
+    }
+}
+
 /// The magnifier opens the search, as Ctrl+F does; the × clears it and brings the path back.
 #[gpui::test]
 fn the_magnifier_and_the_close_button(cx: &mut TestAppContext) {

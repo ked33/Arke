@@ -917,7 +917,7 @@ fn search_box_scopes_reach_the_whole_computer(cx: &mut TestAppContext) {
     );
 }
 
-/// The search panel works from the keyboard: Tab from the box onto the scopes, arrows between
+/// The search panel works from the keyboard: Alt+Down from the box onto the scopes, arrows between
 /// rows, Enter opens a filter's menu and picks, Delete removes the filter, Space switches
 /// Contents (the box takes focus to type), letters go on into the box, Esc closes the panel.
 #[gpui::test]
@@ -1247,9 +1247,43 @@ fn filter_menu_closes_on_a_press_outside(cx: &mut TestAppContext) {
     assert_eq!(menu(cx), None, "its own button's right end closes it");
 }
 
-/// Tab passes the search panel by, as File Explorer's search box does (#795): a screen reader
-/// user tabbing round reaches the files. Enter in the empty box, or
-/// Alt+Down, moves into the panel instead, and Esc closes it.
+/// Tab after either folder search shortcut changes the scope without selecting the text.
+#[gpui::test]
+fn tab_switches_folder_scopes_and_keeps_the_caret(cx: &mut TestAppContext) {
+    use super::kit::searching;
+    use crate::explorer::scope::Scope;
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\k", vec![file("report.txt", 1)]);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\k");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\k"));
+
+    for (key, start, other) in [
+        ("ctrl-f", Scope::Here, Scope::Subfolders),
+        ("ctrl-shift-f", Scope::Subfolders, Scope::Here),
+    ] {
+        cx.simulate_keystrokes(key);
+        assert_eq!(view.read_with(cx, |v, _| v.scope()), start);
+        cx.simulate_keystrokes("tab");
+        assert!(searching(cx, &view));
+        assert_eq!(view.read_with(cx, |v, _| v.scope()), other);
+        cx.simulate_input("rep");
+        cx.simulate_keystrokes("tab");
+        assert!(searching(cx, &view));
+        assert_eq!(view.read_with(cx, |v, _| v.active_scope()), start);
+        cx.simulate_input("ort");
+        view.read_with(cx, |v, _| assert_eq!(v.query, "report"));
+        cx.simulate_keystrokes("escape");
+    }
+
+    cx.simulate_keystrokes("ctrl-k");
+    assert!(searching(cx, &view));
+    cx.simulate_keystrokes("tab");
+    assert!(!searching(cx, &view));
+    assert_eq!(view.read_with(cx, |v, _| v.scope()), Scope::Computer);
+}
+
+/// Tab stays out of the panel. Enter in the empty box or Alt+Down moves into it, and Esc closes it.
 #[gpui::test]
 fn tab_passes_the_search_panel_by(cx: &mut TestAppContext) {
     use crate::explorer::scope::{PanelItem, Scope};
@@ -1264,7 +1298,6 @@ fn tab_passes_the_search_panel_by(cx: &mut TestAppContext) {
     assert!(panel_shown(cx), "the panel shows under the focused box");
     cx.simulate_keystrokes("tab");
     cx.run_until_parked();
-    // On to the list is the workspace's part (`sidebar_keys.rs`); this view has none.
     assert!(!panel_read(cx).0, "Tab doesn't stop in the panel");
 
     cx.dispatch_action(FocusFilter);

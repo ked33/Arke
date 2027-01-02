@@ -6,9 +6,10 @@
 //! (`explorer/filters.rs`) and, for "this PC", index status (building, live updates, rebuild,
 //! background service).
 //!
-//! Keyboard: Tab passes the panel by, from the box to the window's next stop, as in File
-//! Explorer (#795). Alt+Down, or Enter in the empty box, moves into it on the selected scope;
-//! arrows move inside it ([`PanelItem`], [`step`]), Tab leaves it for the next stop and Shift+Tab
+//! Keyboard: in a box opened by a folder search shortcut, Tab switches between this folder and
+//! subfolders. Otherwise it moves to the window's next stop (#795). Alt+Down, or Enter in the
+//! empty box, moves into the panel on the selected scope.
+//! Arrows move inside it ([`PanelItem`], [`step`]), Tab leaves it for the next stop and Shift+Tab
 //! for the box, Enter or Space activates, Delete removes a filter, Esc closes a menu and then the
 //! panel. The scopes are a radio group: Left and Right select. Typing goes on into the box.
 //!
@@ -70,11 +71,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
     let filter = Some("FilterBar");
     let panel = Some(PANEL_CONTEXT);
     cx.bind_keys([
-        // Tab in the filter box goes on to the window's next stop, past the search panel, as
-        // File Explorer's search box does: the keyboard reaches the list without stopping in
-        // the panel (#795). Alt+Down, the key that opens a drop-down, moves into the panel (and
-        // so does Enter in the empty box, `on_filter_event`). Shift+Tab goes to the previous
-        // stop (`workspace.rs`).
+        // Shift+Tab still goes to the previous stop (`workspace.rs`).
         KeyBinding::new("tab", BoxNext, filter),
         KeyBinding::new(OPTIONS_KEY, PanelEnter, filter),
         KeyBinding::new("up", PanelUp, panel),
@@ -509,8 +506,14 @@ impl Explorer {
         el.on_action(cx.listener(|this, _: &PanelEnter, window, cx| {
             this.enter_panel(window, cx);
         }))
-        .on_action(cx.listener(|_, _: &BoxNext, _, cx| {
-            cx.emit(ExplorerEvent::StepStop(true));
+        .on_action(cx.listener(|this, _: &BoxNext, _, cx| {
+            if this.folder_search_shortcut && !this.shows_shelf() && this.scope() != Scope::Computer
+            {
+                // Leave the caret and selection alone so typing continues where it stopped.
+                this.toggle_folder_scope(cx);
+            } else {
+                cx.emit(ExplorerEvent::StepStop(true));
+            }
         }))
     }
 

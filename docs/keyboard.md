@@ -344,8 +344,8 @@ opens the path in the same tab, and Esc goes back to Home.
 | Down | From the box, move into the results |
 | Backspace | At the start of the box, remove the last filter token (type, size, date) |
 | Space | After a filter typed in the box (`ext:pdf`, `size:>1mb`...), make it a token |
-| Esc | In the box, clear the text and its filter tokens |
-| Tab | From the box on to the file list, past the search panel |
+| Esc | Clear the text and filter tokens. In a subfolder search opened by shortcut, return to the file list in one press |
+| Tab | After a folder search shortcut, switch between this folder and its subfolders while keeping the text and caret. Otherwise move on to the file list |
 | Alt+Down, or Enter in the empty box | Into the search panel (scope and filters) |
 | Tab, Shift+Tab | In the search panel: on to the file list, back to the box |
 | Up, Down, Left, Right, Home, End | Move inside the panel; the scopes are a radio group, Left and Right choose one |

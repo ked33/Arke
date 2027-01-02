@@ -480,16 +480,15 @@ impl Explorer {
                 }
             }
             InputEvent::Cancel => {
-                // The search box in the path box (tabs in the title bar): Esc empties it first and
-                // keeps it, as a query keeps it there; Esc in the empty box brings the path back.
-                if self.display.search_in_path && self.search_held() {
+                // A shortcut's subfolder search closes in one step, even before the first
+                // character. Other searches in the path box still clear their contents first.
+                let close = self.folder_search_shortcut && self.scope() == scope::Scope::Subfolders;
+                if !close && self.display.search_in_path && self.search_held() {
                     self.reset_filter(cx);
                     cx.notify();
-                    return;
+                } else {
+                    self.close_path_search(window, cx);
                 }
-                self.reset_filter(cx);
-                window.focus(&self.list_focus, cx);
-                cx.notify();
             }
         }
     }
@@ -573,6 +572,7 @@ impl Explorer {
         if in_box && self.scope() != scope::Scope::Here {
             self.set_scope(scope::Scope::Here, cx);
         }
+        self.folder_search_shortcut = true;
         self.enter_search_box(in_box, window, cx);
     }
 
@@ -614,6 +614,7 @@ impl Explorer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.folder_search_shortcut = true;
         self.set_scope(scope::Scope::Subfolders, cx);
         self.focus_filter_input(window, cx);
     }
@@ -624,6 +625,7 @@ impl Explorer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.folder_search_shortcut = false;
         self.set_scope(scope::Scope::Computer, cx);
         self.focus_filter_input(window, cx);
     }
@@ -634,13 +636,18 @@ impl Explorer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.folder_search_shortcut = true;
+        self.toggle_folder_scope(cx);
+        self.focus_filter_input(window, cx);
+    }
+
+    pub(super) fn toggle_folder_scope(&mut self, cx: &mut Context<Self>) {
         let next = if self.scope() == scope::Scope::Here {
             scope::Scope::Subfolders
         } else {
             scope::Scope::Here
         };
         self.set_scope(next, cx);
-        self.focus_filter_input(window, cx);
     }
 
     pub(super) fn focus_filter_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {

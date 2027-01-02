@@ -637,7 +637,7 @@ impl Workspace {
             Region::Search => {
                 if !self.focus_page_search(window, cx) {
                     view.update(cx, |e, cx| {
-                        e.focus_filter(&crate::explorer::FocusFilter, window, cx);
+                        e.enter_search_box(false, window, cx);
                     });
                 }
             }
