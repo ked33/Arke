@@ -85,6 +85,10 @@ pub(super) struct SortFlyout {
 }
 
 impl SortFlyout {
+    pub(super) const fn is_open(&self) -> bool {
+        self.open
+    }
+
     pub(super) fn new(focus: FocusHandle) -> Self {
         Self {
             open: false,

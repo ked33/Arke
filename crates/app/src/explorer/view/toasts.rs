@@ -9,7 +9,7 @@ use gpui::{
     prelude::*, svg,
 };
 
-use super::super::{ErrorAction, Explorer};
+use super::super::{ErrorAction, Explorer, TypedList};
 use super::Tone;
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
@@ -62,6 +62,38 @@ pub(in crate::explorer) fn bind_keys(cx: &mut App) {
         KeyBinding::new("space", AdminToastContinue, Some(ADMIN_CONTEXT)),
         KeyBinding::new("escape", AdminToastSkip, Some(ADMIN_CONTEXT)),
     ]);
+}
+
+/// A folder or the Recycle Bin can give its focused list the card's keys while the answers
+/// are visible. Its normal key context stays on the parent, so the card gets first choice.
+pub(crate) fn with_admin_keys<T: TypedList>(
+    list: gpui::Stateful<gpui::Div>,
+    proceed: impl Fn(&mut T, &mut Context<T>) + 'static,
+    skip: impl Fn(&mut T, &mut Context<T>) + 'static,
+    cx: &mut Context<T>,
+) -> gpui::Stateful<gpui::Div> {
+    list.key_context(ADMIN_CONTEXT)
+        .on_action(once(cx.listener(
+            move |this, _: &AdminToastContinue, window, cx| {
+                // Check at the press: type-to-select can expire between frames.
+                if !this.keyboard().is_focused(window) || this.typing().under_way() {
+                    cx.propagate();
+                    return;
+                }
+                this.key_pressed();
+                proceed(this, cx);
+            },
+        )))
+        .on_action(once(cx.listener(
+            move |this, _: &AdminToastSkip, window, cx| {
+                if !this.keyboard().is_focused(window) {
+                    cx.propagate();
+                    return;
+                }
+                this.key_pressed();
+                skip(this, cx);
+            },
+        )))
 }
 
 /// The keyboard's way to the error toast (#795): its buttons' focus handles, and whether the
@@ -369,22 +401,18 @@ impl Explorer {
         {
             return list;
         }
-        list.key_context(ADMIN_CONTEXT)
-            .on_action(once(cx.listener(
-                move |this, _: &AdminToastContinue, _, cx| {
-                    // Check at the press: type-to-select can expire between frames.
-                    if this.typing.under_way() || this.similar_focused() {
-                        cx.propagate();
-                        return;
-                    }
-                    this.press.rename_wait = None;
+        with_admin_keys(
+            list,
+            move |this: &mut Self, cx| {
+                if this.similar_focused() {
+                    cx.propagate();
+                } else {
                     this.continue_admin(id, cx);
-                },
-            )))
-            .on_action(once(cx.listener(move |this, _: &AdminToastSkip, _, cx| {
-                this.press.rename_wait = None;
-                decline_admin(id, cx);
-            })))
+                }
+            },
+            move |_, cx| decline_admin(id, cx),
+            cx,
+        )
     }
 
     #[expect(

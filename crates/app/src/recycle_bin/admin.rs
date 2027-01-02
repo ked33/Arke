@@ -77,6 +77,11 @@ fn record_of(now: &str) -> Option<PathBuf> {
 }
 
 impl AdminAsk {
+    /// The buttons and their shortcuts are available together.
+    pub(super) fn asks(&self) -> bool {
+        matches!(self.phase, Phase::Asking | Phase::NotApproved)
+    }
+
     pub(super) fn new(items: Vec<RecycledItem>, failure: SharedString) -> Self {
         Self {
             items,
@@ -134,7 +139,7 @@ impl RecycleBin {
         if Self::busy(cx).is_some() {
             return;
         }
-        let Some(ask) = self.admin.as_mut().filter(|a| a.phase != Phase::Approving) else {
+        let Some(ask) = self.admin.as_mut().filter(|a| a.asks()) else {
             return;
         };
         ask.phase = Phase::Approving;
@@ -213,7 +218,7 @@ impl RecycleBin {
 
     /// Skip (or the card's ✕): the items stay in the bin, and the delete's failure is reported.
     pub(super) fn decline_admin(&mut self, cx: &mut Context<Self>) {
-        if let Some(ask) = self.admin.take().filter(|a| a.phase != Phase::Approving) {
+        if let Some(ask) = self.admin.take_if(|a| a.asks()) {
             self.failure_keys.take = true;
             self.failure = Some(ask.failure);
         }
@@ -228,8 +233,7 @@ impl RecycleBin {
         let ask = self.admin.as_ref()?;
         let sentence = ask.sentence();
         let status = ask.status();
-        let asks = ask.phase != Phase::Approving;
-        let answers = asks.then(|| {
+        let answers = ask.asks().then(|| {
             div()
                 .ml_auto()
                 .flex()

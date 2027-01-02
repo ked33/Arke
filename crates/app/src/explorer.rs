@@ -227,7 +227,7 @@ pub(crate) use view::shells::{
     has_ring, item_list, row_height, row_shell, scrolled, tile_line, tile_name, tile_shell,
     tile_visual,
 };
-pub(crate) use view::toasts::{error_toast_keyed, toast_width};
+pub(crate) use view::toasts::{error_toast_keyed, toast_width, with_admin_keys};
 
 use crate::bench::Bench;
 use crate::media::MediaStore;

@@ -1089,8 +1089,8 @@ impl RecycleBin {
         cx.notify();
     }
 
-    /// Esc unwinds one level at a time (dialog -> Sort flyout -> selection -> filter -> leave the
-    /// page). An open menu has the key itself.
+    /// Esc unwinds one level at a time. The menu and the administrator card take their own
+    /// Escape before the selection, filter or page can be dismissed.
     fn close(&mut self, cx: &mut Context<Self>) {
         if self.ask.is_some() {
             self.dismiss_ask(cx);
@@ -1480,13 +1480,8 @@ impl RecycleBin {
         let page = div()
             .id("recycle-bin")
             .a11y_list(|| t!("recycle.title").into_owned(), self.row_count())
-            .key_context(if self.keys_in_bar(window) {
-                CONTEXT
-            } else {
-                PAGE_CONTEXTS
-            })
             .track_focus(&self.focus);
-        Self::key_actions(page, cx)
+        let page = Self::key_actions(page, cx)
             .relative()
             .size_full()
             .flex()
@@ -1500,8 +1495,31 @@ impl RecycleBin {
             )
             .child(body)
             .children(self.render_toasts(cx))
-            .children(self.render_ask(cx))
-            .into_any_element()
+            .children(self.render_ask(cx));
+        if focused
+            && self.admin.as_ref().is_some_and(admin::AdminAsk::asks)
+            && self.ask.is_none()
+            && !self.sort_flyout.is_open()
+            && !self.menu_open(cx)
+            && !cx.has_active_drag()
+        {
+            return div()
+                .size_full()
+                .key_context(PAGE_CONTEXTS)
+                .child(crate::explorer::with_admin_keys(
+                    page,
+                    Self::continue_admin,
+                    Self::decline_admin,
+                    cx,
+                ))
+                .into_any_element();
+        }
+        page.key_context(if self.keys_in_bar(window) {
+            CONTEXT
+        } else {
+            PAGE_CONTEXTS
+        })
+        .into_any_element()
     }
 
     /// The Icons view's grid across the list as it was laid out last (before the first layout,

@@ -446,6 +446,43 @@ fn emptying_the_bin_shows_progress_and_can_be_cancelled(cx: &mut TestAppContext)
     );
 }
 
+/// The permanent-delete confirmation comes first. Space on the subsequent permission card
+/// asks the system. After a refusal, Escape skips the item and leaves the failure visible.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn space_and_escape_answer_the_bins_admin_card(cx: &mut TestAppContext) {
+    use crate::op_center::JobState;
+    let shell = Arc::new(FakeShell::default());
+    shell.elevation.store(true, Ordering::Relaxed);
+    shell.refuse_elevation.store(true, Ordering::Relaxed);
+    shell.fail_delete.lock().push((
+        PathBuf::from(r"C:\o\locked.txt"),
+        FailReason::AccessDenied,
+        Vec::new(),
+    ));
+    let (_, cx) = open_recycle_page(cx, &shell, &["locked.txt"]);
+    click_row(cx, "locked.txt");
+    cx.simulate_keystrokes("delete");
+    assert!(asking(cx));
+    answer(cx, true);
+    wait_screen(cx, "permission requested", |cx| {
+        cx.debug_bounds("recycle-admin-continue").is_some()
+    });
+    assert!(matches!(purge_job(cx), Some((JobState::Failed(_), ..))));
+    assert!(bin_alerts(cx).is_empty());
+    cx.simulate_keystrokes("space");
+    wait_screen(cx, "permission refused", |cx| {
+        matches!(purge_job(cx), Some((JobState::Cancelled, ..)))
+            && cx.debug_bounds("recycle-admin-skip").is_some()
+    });
+    cx.simulate_keystrokes("escape");
+    assert!(cx.debug_bounds("recycle-admin").is_none());
+    assert!(cx.debug_bounds("recycle-error-action-0").is_some());
+    assert_eq!(bin_rows(cx), ["locked.txt"]);
+    assert!(shell.elevated.lock().is_empty());
+    assert!(shell.purged.lock().is_empty());
+}
+
 /// Items that can't be deleted (a file in use) don't stop the others. The error toast names them
 /// and the program holding them, the operation center records the failure, the failed item stays
 /// in the bin, and Close dismisses the toast.
