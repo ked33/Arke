@@ -156,6 +156,92 @@ fn a_refused_item_turns_the_card_into_a_request(cx: &mut TestAppContext) {
     drop(release);
 }
 
+/// Two refused moves stack in the same pane. Escape skips just the bottom one, leaving the
+/// selection alone. Held keys can't answer the other card; a fresh Space continues its move.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn space_and_escape_answer_one_move_card_at_a_time(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    let dest = PathBuf::from(r"C:\Lertaro");
+    fs.insert_dir(
+        r"C:\src",
+        vec![file("a.txt", 1), file("b.txt", 1), file("c.txt", 1)],
+    );
+    fs.insert_dir(&dest, Vec::new());
+    let shell = Arc::new(FakeShell::default());
+    shell.elevation.store(true, Ordering::Relaxed);
+    let paths = ["a.txt", "b.txt", "c.txt"].map(|name| Path::new(r"C:\src").join(name));
+    *shell.deny_settled.lock() = paths.to_vec();
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\src");
+    wait_until(cx, &view, "load", loaded(r"C:\src"));
+    for sources in [&paths[..1], &paths[1..]] {
+        view.update(cx, |v, cx| {
+            v.run_transfer(sources.to_vec(), dest.clone(), true, cx)
+        });
+        wait_until(cx, &view, "refused move", |v| v.running.count() == 0);
+        cx.run_until_parked();
+        assert!(last_job(cx).2.is_some_and(|ask| ask.asks()));
+    }
+    assert!(cx.debug_bounds("toast-admin-skip").is_some());
+    // A modified Space still opens Quick Look, which gets first use of Escape.
+    cx.simulate_keystrokes("home shift-space");
+    assert!(view.update(cx, |v, _| v.quick_look.open));
+    cx.simulate_keystrokes("escape");
+    assert!(!view.update(cx, |v, _| v.quick_look.open));
+    assert!(last_job(cx).2.is_some_and(|ask| ask.asks()));
+    cx.simulate_keystrokes("ctrl-a escape");
+    assert!(last_job(cx).2.is_none(), "the newest request was skipped");
+    assert_eq!(view.update(cx, |v, _| v.selection.len()), 3);
+    for key in ["escape", "space"] {
+        cx.simulate_event(gpui::KeyDownEvent {
+            keystroke: gpui::Keystroke::parse(key).unwrap().with_simulated_ime(),
+            is_held: true,
+            prefer_character_input: false,
+        });
+    }
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("toast-admin-continue").is_some());
+    assert!(cx.debug_bounds("toast-admin-skip").is_none());
+    assert!(elevated(&shell).is_empty());
+
+    cx.simulate_keystrokes("space");
+    wait_until(cx, &view, "continued move", |v| {
+        v.running.count() == 0 && !elevated(&shell).is_empty()
+    });
+    let ran = elevated(&shell);
+    assert_eq!(ran.len(), 1);
+    assert_eq!(
+        ran[0].op,
+        FileOp::Move {
+            sources: paths[..1].to_vec(),
+            dest
+        }
+    );
+    assert!(!view.update(cx, |v, _| v.quick_look.open));
+    assert!(!cx.update(|_, cx| OpCenter::asking_admin(cx)));
+}
+
+/// A text field and a name being typed keep Space. A single item's Escape is Close, and
+/// another Escape belongs to the file list again.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn an_admin_card_leaves_text_entry_alone(cx: &mut TestAppContext) {
+    let (view, cx, shell) = refusing_folder(cx, &[]);
+    cx.simulate_keystrokes("ctrl-a delete");
+    wait_until(cx, &view, "refused", |v| v.running.count() == 0);
+    cx.run_until_parked();
+    cx.simulate_keystrokes("ctrl-l space escape");
+    assert!(last_job(cx).2.is_some_and(|ask| ask.asks()));
+    cx.simulate_keystrokes("l space");
+    assert!(last_job(cx).2.is_some_and(|ask| ask.asks()));
+    cx.simulate_keystrokes("ctrl-a escape");
+    assert!(last_job(cx).2.is_none());
+    assert!(elevated(&shell).is_empty());
+    assert_eq!(view.update(cx, |v, _| v.selection.len()), 1);
+    cx.simulate_keystrokes("escape");
+    assert_eq!(view.update(cx, |v, _| v.selection.len()), 0);
+}
+
 /// A "no" at the system's prompt changes nothing: the card asks again, saying so, with no error.
 /// Asked again and approved, the item goes, with nothing more to undo.
 #[gpui::test]
@@ -187,7 +273,7 @@ fn a_no_at_the_prompt_asks_again(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("toast-admin-continue").is_some());
 
     shell.refuse_elevation.store(false, Ordering::Relaxed);
-    click(cx, "toast-admin-continue");
+    cx.simulate_keystrokes("space");
     wait_until(cx, &view, "done", |v| {
         v.running.count() == 0 && elevated(&shell).len() == 1
     });

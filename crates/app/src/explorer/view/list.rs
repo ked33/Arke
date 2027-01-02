@@ -1930,7 +1930,7 @@ impl Explorer {
             .id("file-list")
             .debug_selector(|| "file-list".to_owned())
             .a11y_list(|| self.list_a11y_label(), count)
-            .key_context("FileList")
+            .when(focused && self.pane.active, |list| self.admin_toast_keys(list, cx))
             .track_focus(&self.list_focus)
             .relative()
             .flex()

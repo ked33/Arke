@@ -14,7 +14,8 @@ use super::Tone;
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::keynav::step_around;
-use crate::op_center::{AdminAsk, AdminPhase, ToastDelays};
+use crate::op_center::{AdminAsk, AdminPhase, OpCenter, ToastDelays};
+use crate::press_guard::once;
 use crate::theme;
 
 /// How long regular toasts stay before closing
@@ -39,12 +40,16 @@ gpui::actions!(
         /// Shift+Tab or Left in the error toast: its previous button.
         ToastPrev,
         /// Escape in the error toast: back to the list; the toast stays.
-        ToastLeave
+        ToastLeave,
+        /// Space and Escape answer the administrator request in the focused pane.
+        AdminToastContinue,
+        AdminToastSkip
     ]
 );
 
 /// The key context of the error toast while the keyboard is on its buttons.
 const TOAST_CONTEXT: &str = "Toast";
+const ADMIN_CONTEXT: &str = "AdminToast";
 
 pub(in crate::explorer) fn bind_keys(cx: &mut App) {
     let toast = Some(TOAST_CONTEXT);
@@ -54,6 +59,8 @@ pub(in crate::explorer) fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-tab", ToastPrev, toast),
         KeyBinding::new("left", ToastPrev, toast),
         KeyBinding::new("escape", ToastLeave, toast),
+        KeyBinding::new("space", AdminToastContinue, Some(ADMIN_CONTEXT)),
+        KeyBinding::new("escape", AdminToastSkip, Some(ADMIN_CONTEXT)),
     ]);
 }
 
@@ -177,7 +184,7 @@ impl Explorer {
         // progress so both match: what is done beside Cancel, and the time left and the speed on
         // a line of their own under it, so neither is cut off in a long language. The second line
         // is there from the start, so the toast doesn't grow when they become known.
-        let job = crate::op_center::OpCenter::jobs(cx)
+        let job = OpCenter::jobs(cx)
             .iter()
             .find(|job| Arc::ptr_eq(&job.progress, progress))
             .map(|job| {
@@ -335,6 +342,51 @@ impl Explorer {
             .into_any_element()
     }
 
+    /// Give only the bottommost unanswered card in this pane the list's Space and Escape.
+    /// Capture the same job id as its buttons, so a late key can't answer a different job.
+    pub(super) fn admin_toast_keys(
+        &self,
+        list: gpui::Stateful<gpui::Div>,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let pane = cx.entity_id();
+        let Some(id) = OpCenter::jobs(cx).iter().rev().find_map(|job| {
+            let ask = job.admin.as_ref()?;
+            (ask.pane == pane && ask.asks()).then_some(job.id)
+        }) else {
+            return list;
+        };
+        if self.confirm_dialog.is_open()
+            || self.quick_look.open
+            || self.context_menu.open.is_some()
+            || self.renaming.is_some()
+            || self.ops_list.is_open()
+            || self.view_options.is_open()
+            || self.sort_options.is_open()
+            || self.photos.jump_open
+            || cx.has_active_drag()
+            || super::super::tagging::carried(cx).is_some()
+        {
+            return list;
+        }
+        list.key_context(ADMIN_CONTEXT)
+            .on_action(once(cx.listener(
+                move |this, _: &AdminToastContinue, _, cx| {
+                    // Check at the press: type-to-select can expire between frames.
+                    if this.typing.under_way() || this.similar_focused() {
+                        cx.propagate();
+                        return;
+                    }
+                    this.press.rename_wait = None;
+                    this.continue_admin(id, cx);
+                },
+            )))
+            .on_action(once(cx.listener(move |this, _: &AdminToastSkip, _, cx| {
+                this.press.rename_wait = None;
+                decline_admin(id, cx);
+            })))
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "each toast and its actions, in order"
@@ -346,7 +398,7 @@ impl Explorer {
         // on the system's prompt after Continue. A compression or extraction that makes what is
         // to be moved then shows as any other.
         let admin: Vec<(u64, AdminAsk, Arc<crate::shell::OpProgress>, &'static str)> =
-            crate::op_center::OpCenter::jobs(cx)
+            OpCenter::jobs(cx)
                 .iter()
                 .filter_map(|job| {
                     let ask = job.admin.as_ref()?;
@@ -770,8 +822,7 @@ fn admin_card(id: u64, ask: &AdminAsk, cx: &mut Context<Explorer>) -> AnyElement
             .flex_none()
             // Cancel: the items stay as they are, and the job is the failure it was.
             .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                crate::op_center::OpCenter::decline_admin(cx, id);
-                cx.notify();
+                decline_admin(id, cx);
             }))
     });
     let body = div()
@@ -871,12 +922,17 @@ fn admin_answers(id: u64, several: bool, cx: &mut Context<Explorer>) -> AnyEleme
                 Button::new(("toast-admin-skip", ix), t!("elevate.skip").into_owned())
                     .selector("toast-admin-skip")
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                        crate::op_center::OpCenter::decline_admin(cx, id);
-                        cx.notify();
+                        decline_admin(id, cx);
                     })),
             )
         })
         .into_any_element()
+}
+
+/// Skip and a single item's Close both leave the refused items where they are.
+fn decline_admin(id: u64, cx: &mut Context<Explorer>) {
+    OpCenter::decline_admin(cx, id);
+    cx.notify();
 }
 
 /// A toast that rises in when it first shows up.
@@ -930,7 +986,7 @@ fn pause_button<V: 'static>(
         .selector("toast-ops-pause")
         .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
             cx.stop_propagation();
-            crate::op_center::OpCenter::set_paused(cx, &progress, !paused);
+            OpCenter::set_paused(cx, &progress, !paused);
             cx.notify();
         }))
         .into_any_element()

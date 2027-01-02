@@ -719,6 +719,9 @@ impl Explorer {
     fn render_list_appearing(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         const FLOOR: f32 = 0.4;
         let list = div()
+            // The focused list inside can give an administrator request its own, deeper
+            // key context without changing any of the list's other bindings.
+            .key_context("FileList")
             .flex()
             .flex_col()
             .flex_1()
